@@ -1,26 +1,17 @@
 from utils_main import *
 
-# Example usage in main function:
- 
 
-# Set the print precision for NumPy arrays
-np.set_printoptions(precision=7)  # Set to 4 decimal places
+## inputs 
+obj_file_name = '3DScan_009_03_mesh_open_high_clean'
+gender = 'male'  ## choose between "male", "female", and "neutral"
 
+# model to use 
 
+# model = 'smpl' ## choose between "smpl", smplx, and "smplh"
 
-# Method 1: Using NumPy (simplest, just vertices)
-def save_vertices_numpy(vertices, filename):
-    """
-    Save vertices as a NumPy file (.npy)
-    
-    Parameters:
-    vertices: numpy array of shape (N, 3)
-    filename: output filename (will add .npy if not present)
-    """
-    if not filename.endswith('.npy'):
-        filename += '.npy'
-    np.save(filename, vertices)
-    print(f"Vertices saved to {filename}")
+model_name = "smplh"
+# Initialize configuration
+config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
 
 
 def main():

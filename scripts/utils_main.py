@@ -89,7 +89,7 @@ from body_visualizer.tools.vis_tools import colors
 # Configuration parameters
 class Config:
     """Configuration class to hold all parameters."""
-    def __init__(self):
+    def __init__(self,obj_file_name,gender,model_name):
         # Paths
         self.support_dir = '../support_data/'
         self.results_dir = '../results/'
@@ -98,7 +98,8 @@ class Config:
         # Model parameters
         self.num_betas = 16  # Number of body shape parameters
         self.num_dmpls = 8   # Number of DMPL parameters
-        self.subject_gender = 'male'  # Gender for the body model
+        self.subject_gender = gender  # Gender for the body model
+        self.model_name = model_name  # Model name (e.g., 'smpl', 'smplx', 'smplh')
         
         # Optimization parameters
         self.learning_rate = 0.01
@@ -114,14 +115,14 @@ class Config:
                            ,'3DScan_107_01_x2_mesh_open', '3DScan_107_03_mesh_open','3DScan_118_01_mesh_open','3DScan_118_03_mesh_open']
         
         
-        self.file_name =   self.file_options[0]  # Change index to select different file
+        self.file_name =  obj_file_name# self.file_options[0]  # Change index to select different file
         self.ply_file = f"{self.support_dir}{self.file_name}.ply"
 
-        file_index = 0
-        self.obj_file =  f"{self.support_dir}{self.obj_options[file_index]}.obj"    ## 0, 4
-        self.parameter_file = f"{self.results_dir}{self.obj_options[file_index]}_parameters.pt"
-        self.correspondence_file = f"{self.results_dir}{self.obj_options[file_index]}_correspondence.npy"
-        self.error_file = f"{self.results_dir}{self.obj_options[file_index]}_error.png"
+        #file_index = 0
+        self.obj_file =  f"{self.support_dir}{obj_file_name}.obj"    ## 0, 4
+        self.parameter_file = f"{self.results_dir}{obj_file_name}_parameters.pt"
+        self.correspondence_file = f"{self.results_dir}{obj_file_name}_correspondence.npy"
+        self.error_file = f"{self.results_dir}{obj_file_name}_error.png"
         
         # Frame selection
         self.fID =  0 # Frame ID to use from the motion sequence
@@ -133,8 +134,6 @@ class Config:
         }
       
 
-# Initialize configuration
-config = Config()
 print_gpu_memory()
 
 def load_body_model(config):
@@ -149,7 +148,7 @@ def load_body_model(config):
         faces: Face indices for the model mesh
     """
     # Construct paths to model files
-    bm_fname = osp.join(config.support_dir, f'body_models/smplh/{config.subject_gender}/model.npz')
+    bm_fname = osp.join(config.support_dir, f'body_models/{config.model_name}/{config.subject_gender}/model.npz')
     dmpl_fname = osp.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
     
     # Load body model
@@ -5193,3 +5192,27 @@ def create_focused_correspondence_view(smpl_vertices, aligned_input_vertices, co
         print(f"Could not display interactive plot: {e}")
     
     return output_path
+
+
+
+# Example usage in main function:
+ 
+
+# Set the print precision for NumPy arrays
+np.set_printoptions(precision=7)  # Set to 4 decimal places
+
+
+
+# Method 1: Using NumPy (simplest, just vertices)
+def save_vertices_numpy(vertices, filename):
+    """
+    Save vertices as a NumPy file (.npy)
+    
+    Parameters:
+    vertices: numpy array of shape (N, 3)
+    filename: output filename (will add .npy if not present)
+    """
+    if not filename.endswith('.npy'):
+        filename += '.npy'
+    np.save(filename, vertices)
+    print(f"Vertices saved to {filename}")
