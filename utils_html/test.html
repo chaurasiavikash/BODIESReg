@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Babylon.js OBJ Viewer</title>
+    <style>
+        html, body { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; }
+        #renderCanvas { width: 100%; height: 100%; touch-action: none; }
+        #loadBtn { position: fixed; top: 10px; left: 10px; z-index: 1; }
+    </style>
+</head>
+<body>
+
+    <button id="loadBtn">Load OBJ File</button>
+    <canvas id="renderCanvas"></canvas>
+
+    <!-- Babylon.js Engine & Loaders -->
+    <script src="utils/babylon.custom.js"></script>
+    <script src="babylon.objFileLoader.js"></script>
+
+    <script>
+        // Initialize Babylon.js scene
+        const canvas = document.getElementById('renderCanvas');
+        const engine = new BABYLON.Engine(canvas, true);
+        const scene = new BABYLON.Scene(engine);
+
+        // Setup camera
+        const camera = new BABYLON.ArcRotateCamera("camera", 
+            -Math.PI / 2, Math.PI / 2.5, 10, 
+            new BABYLON.Vector3(0, 1, 0), scene);
+        camera.attachControl(canvas, true);
+
+        // Light setup
+        const light = new BABYLON.HemisphericLight("light", new BABYLON.Vector3(1, 1, 0), scene);
+        light.intensity = 0.7;
+
+        // Function to load OBJ file
+        function loadOBJFile(file) {
+            console.log("Selected file:", file.name);
+
+            const reader = new FileReader();
+            reader.onload = function (event) {
+                let fileContent = event.target.result; // Read file as text
+
+                // Ensure OBJ file is formatted correctly (remove vertex colors)
+                fileContent = fileContent.replace(/v\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)/g, 'v $1 $2 $3');
+
+                // Create a Blob and URL
+                const blob = new Blob([fileContent], { type: 'text/plain' });
+                const url = URL.createObjectURL(blob);
+
+                // Create a virtual file for Babylon.js
+                const virtualFile = new File([blob], file.name, { type: "text/plain" });
+
+                // Use ImportMeshAsync to load the OBJ file
+                BABYLON.SceneLoader.ImportMeshAsync(
+                    null,
+                    "",
+                    virtualFile,
+                    scene
+                ).then(result => {
+                    console.log("OBJ file successfully loaded.");
+
+                    // Adjust camera and position
+                    const mesh = result.meshes[0];
+                    mesh.position = BABYLON.Vector3.Zero();
+                    scene.createDefaultCameraOrLight(true, true, true);
+                    scene.activeCamera.attachControl(canvas, true);
+                }).catch(error => {
+                    console.error("Error loading OBJ:", error);
+                });
+            };
+
+            reader.readAsText(file); // Read the file as text
+        }
+
+        // File selection handler
+        document.getElementById('loadBtn').addEventListener('click', () => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = '.obj';
+
+            input.onchange = e => {
+                const file = e.target.files[0];
+                if (file) {
+                    loadOBJFile(file);
+                }
+            };
+            input.click();
+        });
+
+        // Render loop
+        engine.runRenderLoop(() => scene.render());
+
+        // Resize handler
+        window.addEventListener('resize', () => engine.resize());
+    </script>
+
+</body>
+</html>

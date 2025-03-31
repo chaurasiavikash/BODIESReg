@@ -1,0 +1,27 @@
+colour==0.1.5
+configer==1.3.1
+dash==2.18.1
+dotmap==1.3.30
+imageio==2.36.0
+loguru==0.7.2
+matplotlib==3.10.1
+mediapipe==0.10.21
+numpy==1.24.3
+omegaconf==2.3.0
+open3d==0.18.0
+opencv-contrib-python==4.8.0.76
+opencv-python==4.8.0.76
+plotly==5.24.1
+pymeshlab==2023.12.post3
+pyrender==0.1.45
+# pytorch3d handled separately
+pytorch_lightning==2.5.1
+PyYAML==6.0.2
+scipy==1.15.2
+scikit-image==0.22.0
+supercap==0.3.1
+tables==3.10.1  # Changed from 3.10.2 to 3.10.1 which is available
+tqdm==4.65.2
+transforms3d==0.4.2
+trimesh==4.5.1
+ttkthemes==3.2.2

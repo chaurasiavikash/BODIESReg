@@ -1,0 +1,684 @@
+/* Font setup */
+@font-face {
+  font-family: 'Roboto';
+  src: url('Roboto-Regular.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+}
+
+body {
+  font-family: 'Roboto', sans-serif;
+}
+
+/* Base styles */
+* {
+  margin: 0;
+  padding: 0;
+  -webkit-user-select: none;
+}
+
+:active {
+  cursor: pointer;
+}
+
+html, body {
+  background-color: #111;
+  color: #fff;
+  font-family: 'Roboto', sans-serif;
+  font-size: 16px;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+/* Main container */
+.container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background-color: #f6ebeb;
+  z-index: 1;
+}
+
+/* Sidebar styling */
+.leftbar, .rightbar {
+  text-align: center;
+  font-family: Monospace;
+  position: fixed;
+  height: 100%;
+  background: none;
+  transition: width 0.9s;
+  overflow-y: auto;
+  overflow-x: hidden;
+  z-index: 1000;
+  padding-right: 2px;
+  box-sizing: border-box;
+}
+
+.leftbar {
+  left: 0;
+  width: 200px;
+  display: flex;
+  flex-direction: column;
+}
+
+.rightbar {
+  right: 0;
+  width: 12.3%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start; /* Changed from center to flex-start */
+  align-items: center;
+  padding-top: 20px; /* Added padding to start from top */
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 15px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #fff;
+  border-radius: 10px;
+}
+
+/* Content areas */
+.content {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+}
+
+.contentE, .contentK {
+  position: absolute;
+  background-color: transparent;
+  z-index: 2;
+}
+
+.contentE {
+  top: 0;
+  left: 12%;
+  width: 76%;
+  height: 35vh;
+}
+
+.contentK {
+  top: 10%;
+  left: 14%;
+  width: 30vw;
+  height: 18.54vh;
+}
+
+.contentPath {
+  position: absolute;
+  top: 10%;
+  right: 3px;
+  width: 30%;
+  height: 18.54%;
+  background-color: transparent;
+  z-index: 2;
+}
+
+/* Canvas elements */
+#renderCanvas, #renderCanvas2D {
+  width: 100%;
+  height: 100%;
+}
+
+/* Typography */
+h1 {
+  font-size: 2.5em;
+}
+
+h2 {
+  font-size: 2em;
+}
+
+p {
+  margin-bottom: 10px;
+}
+
+/* Links */
+a {
+  color: #0ff;
+}
+
+a:link {
+  text-decoration: none;
+}
+
+a:visited {
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: none;
+  color: #077;
+}
+
+a:active {
+  text-decoration: none;
+  color: #077;
+}
+
+.sidelink {
+  display: block;
+  font-size: 20px;
+  text-align: right;
+  margin-bottom: 20px;
+}
+
+/* Interactive elements */
+.touchElement, .slider {
+  stroke: none;
+  fill: #555;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+
+.default-visible {
+  opacity: 1;
+  transition: opacity 1s;
+}
+
+.slider {
+  fill: #fff;
+  font-family: Monospace;
+  font-size: 16px;
+}
+
+.textElement text {
+  text-anchor: middle;
+  text-align: center;
+  fill: #fff;
+  font-family: Monospace;
+  font-size: 16px;
+  color: red;
+  opacity: 0;
+}
+
+/* Hover effects for elements visibility */
+.leftbar:hover .touchElement,
+.leftbar:hover .slider,
+.rightbar:hover .touchElement,
+.rightbar:hover .slider,
+.leftbar:hover .textElement text,
+.rightbar:hover .textElement text,
+.leftbar:hover .button,
+.rightbar:hover .button {
+  opacity: 1;
+  transition: opacity 1s;
+}
+
+/* Info elements */
+.tetSwitch, #info_m, #info_n {
+  fill: #fff;
+  opacity: 0.7;
+}
+
+#buttNumOf_m_Minus:hover ~ #info_m {
+  opacity: 1;
+}
+
+#buttNumOf_m_Plus:hover ~ #info_m {
+  opacity: 1;
+}
+
+#buttNumOf_n_Minus:hover ~ #info_n {
+  opacity: 1;
+}
+
+#buttNumOf_n_Plus:hover ~ #info_n {
+  opacity: 1;
+}
+
+#info_m, #info_n {
+  font-family: Monospace;
+  text-anchor: middle;
+}
+
+#infoNumOf_m, #infoNumOf_n {
+  font-size: 18px;
+}
+
+.separator {
+  stroke-linecap: square;
+  stroke-width: 10;
+  stroke: #111;
+}
+
+/* Modal styling */
+.modal-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+  display: none;
+}
+
+.modal-content {
+  padding: 20px;
+  border-radius: 5px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  text-align: center;
+  position: absolute;
+  top: 0;
+  left: 12%;
+  width: 78%;
+  height: 15%;
+  background-color: transparent;
+  z-index: 2;
+}
+
+.modal-button {
+  background-color: #007bff;
+  border: none;
+  border-radius: 5px;
+  padding: 10px 20px;
+  color: #fff;
+  margin: 10px;
+  cursor: pointer;
+}
+
+.modal-button:hover {
+  background-color: #0056b3;
+}
+
+/* Cursor animations */
+.cursor {
+  width: 20px;
+  height: 20px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  position: absolute;
+  animation: cursorAnim 0.5s infinite alternate;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.cursor::after {
+  content: "";
+  width: 20px;
+  height: 20px;
+  position: absolute;
+  border: 10px solid gray;
+  border-radius: 50%;
+  opacity: 0.5;
+  top: -10px;
+  left: -10px;
+  animation: cursorAnim2 0.5s infinite alternate;
+}
+
+@keyframes cursorAnim {
+  from {
+    transform: scale(1);
+  }
+
+  to {
+    transform: scale(0.7);
+  }
+}
+
+@keyframes cursorAnim2 {
+  from {
+    transform: scale(1);
+  }
+
+  to {
+    transform: scale(0.4);
+  }
+}
+
+@keyframes cursorAnim3 {
+  0% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(3);
+  }
+
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+.expand {
+  animation: cursorAnim3 0.5s forwards;
+  border: 1px solid red;
+}
+
+#magnifier {
+  position: absolute;
+  border: 1px solid #000;
+  border-radius: 50%;
+  width: 100px;
+  height: 100px;
+  overflow: hidden;
+  z-index: 10;
+  pointer-events: none;
+}
+
+/* Button styling */
+.button {
+  background-color: #555;
+  border: none;
+  color: #fff;
+  height: 40px;
+  margin: 10px 0;
+  text-align: center;
+  text-decoration: none;
+  display: inline-block;
+  font-size: 16px;
+  font-family: Monospace;
+  outline: none;
+  width: 180px;
+  position: relative;
+  cursor: pointer;
+  border-radius: 12px;
+  opacity: 0.7;
+  transition: opacity 0.5s;
+  margin-left: auto;
+  margin-right: auto; /* Added for centering in rightbar */
+}
+
+/* Ensure buttons in rightbar are centered */
+.rightbar .button {
+  display: block;
+  width: 90%;
+}
+
+.button:not(:hover) {
+  opacity: 0;
+}
+
+/* KEY FIX: Only apply glow effect to buttons, not entire sidebar */
+.button::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  z-index: -1;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
+  background: linear-gradient(45deg, red, #FF7300, #FFFB00, #48FF00, #00FFD5, #002BFF, #FF00C8, red);
+  background-size: 400%;
+  border-radius: 8px;
+  filter: blur(5px);
+  animation: glowing 20s linear infinite;
+  opacity: 0;
+  transition: opacity 0.3s ease-in-out;
+}
+
+/* Only show glow when hovering directly over button */
+.button:hover::before {
+  opacity: 1;
+}
+
+.button:active::after {
+  background: transparent;
+}
+
+.button:active {
+  color: #000;
+  font-weight: 700;
+}
+
+/* Glowing animation */
+@keyframes glowing {
+  0% {
+    background-position: 0 0;
+  }
+
+  50% {
+    background-position: 300% 0;
+  }
+
+  100% {
+    background-position: 0 0;
+  }
+}
+
+/* KEY FIX: Only apply these effects to individual elements, not parent containers */
+/* Slider glow effect */
+.slider::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  z-index: -1;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
+  background: linear-gradient(45deg, red, #FF7300, #FFFB00, #48FF00, #00FFD5, #002BFF, #FF00C8, red);
+  background-size: 400%;
+  border-radius: 10px;
+  filter: blur(8px);
+  animation: glowing 20s linear infinite;
+  opacity: 0;
+  transition: opacity 0.3s ease-in-out;
+  box-sizing: border-box;
+}
+
+/* Only show slider glow when hovering directly over slider */
+.slider:hover::before {
+  opacity: 1;
+}
+
+/* Touch element glow effect */
+.touchElement::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  z-index: -1;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
+  background: linear-gradient(45deg, red, #FF7300, #FFFB00, #48FF00, #00FFD5, #002BFF, #FF00C8, red);
+  background-size: 400%;
+  border-radius: 10px;
+  filter: blur(8px);
+  animation: glowing 20s linear infinite;
+  opacity: 0;
+  transition: opacity 0.3s ease-in-out;
+  box-sizing: border-box;
+}
+
+/* Only show touch element glow when hovering directly over it */
+.touchElement:hover::before {
+  opacity: 1;
+}
+
+/* Remove any sidebar-level pseudo-elements that might be causing the glow */
+.leftbar::before, .rightbar::before {
+  display: none;
+}
+
+.glow-effect:hover {
+  filter: url(#colorful-glow);
+  cursor: pointer;
+}
+
+/* Simulated hover state */
+.simulated-hover, .simulated-hover .touchElement, .simulated-hover .slider, .simulated-hover .button, .simulated-hover .textElement text {
+  opacity: 1;
+  transition: opacity 1s;
+}
+
+/* Energy slider styling */
+.energySlider {
+  position: absolute;
+  left: 10%;
+  top: 0%;
+  z-index: 3000;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+
+.energySlider:hover {
+  opacity: 1;
+}
+
+/* WebKit slider customization */
+.energySlider::-webkit-slider-thumb {
+  background: rgb(112, 204, 144);
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.energySlider::-webkit-slider-runnable-track {
+  -webkit-appearance: none;
+  background: rgb(168, 190, 135);
+}
+
+/* Mozilla slider customization */
+.energySlider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  background: rgb(111, 208, 155);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.energySlider::-moz-range-progress {
+  background: rgb(162, 192, 117);
+}
+
+/* Scrollbar styles for sidebars */
+.leftbar::-webkit-scrollbar,
+.rightbar::-webkit-scrollbar {
+  width: 10px;
+}
+
+.leftbar::-webkit-scrollbar-thumb,
+.rightbar::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}
+
+.leftbar:hover::-webkit-scrollbar-thumb,
+.rightbar:hover::-webkit-scrollbar-thumb {
+  background-color: #888;
+}
+
+/* SVG styling */
+svg {
+  width: 90%;
+  height: auto;
+}
+
+svg text {
+  font-size: 20px;
+}
+
+.leftbar svg {
+  width: 95%;
+  height: auto;
+  min-width: 120px;
+  min-height: 55px;
+}
+
+.leftbar text {
+  font-size: 14px;
+}
+
+/* Responsive styles */
+@media (max-width: 768px) {
+  .contentE {
+    left: 5%;
+    width: 90%;
+    height: 50vh;
+  }
+
+  .contentK {
+    top: 45%;
+    left: 5%;
+    width: 50%;
+    height: 50vh;
+  }
+  
+  .button {
+    font-size: 0.9em;
+  }
+}
+
+@media (max-width: 600px) {
+  .button {
+    width: 100%;
+    font-size: 14px;
+    height: 35px;
+  }
+  
+  svg {
+    width: 80%;
+  }
+  
+  svg text {
+    font-size: 15px;
+  }
+  
+  #infoNumOf_n, #infoNumOf_m {
+    font-size: 15px !important;
+  }
+  
+  .textElement text {
+    font-size: 12px !important;
+  }
+  
+  #alphaSlider text, #speedSlider text, #hingeLengthSlider text {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .contentE {
+    width: 95%;
+    left: 2.5%;
+    height: 40vh;
+  }
+  
+  .contentK {
+    width: 50%;
+    left: 2.5%;
+    height: 40vh;
+  }
+  
+  .button {
+    font-size: 0.8em;
+  }
+}
+
+@media (max-width: 400px) {
+  .leftbar text {
+    font-size: 8px;
+  }
+  
+  #alphaSlider text, #speedSlider text, #hingeLengthSlider text {
+    font-size: 8px;
+  }
+}
+
+@media (max-height: 800px) {
+  svg text {
+    font-size: 3vh;
+  }
+  
+  #infoNumOf_n, #infoNumOf_m {
+    font-size: 22px !important;
+  }
+  
+  .textElement text {
+    font-size: 3vh !important;
+  }
+}

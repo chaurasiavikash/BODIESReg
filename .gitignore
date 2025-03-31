@@ -1,0 +1,66 @@
+# Ignore entire support_data content
+support_data/**/*
+!support_data/**/
+!support_data/*/.gitkeep
+
+# Alternatively, if you want to be more specific:
+# support_data/3DScan_009_03_mesh_open_high_clean.obj
+
+# Python Virtual Environment
+venv/
+env/
+.env/
+.venv/
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Large file types
+*.obj
+*.ply
+*.stl
+*.fbx
+*.max
+*.blend
+*.3ds
+*.dae
+
+# Machine Learning and Large Data Files
+*.pth
+*.pt
+*.weights
+*.h5
+*.hdf5
+*.npy
+*.npz
+
+# Model and Large Binary Files
+*.model
+*.pkl
+*.zip
+*.tar
+*.tar.gz
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+
+# IDE and Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Logs
+*.log
+
+# Operating System files
+.DS_Store
+Thumbs.db
