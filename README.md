@@ -1,88 +1,133 @@
-# AMASS: Archive of Motion Capture as Surface Shapes
+# 🧑‍🔬 FastReg: Efficient Human Mesh Registration
 
-![alt text](support_data/github_data/datasets_preview.png "Samples of bodies in AMASS recovered from Motion Capture sequences")
+## 📌 Overview
 
-[AMASS](http://amass.is.tue.mpg.de) is a large database of human motion unifying different optical marker-based motion capture datasets by representing them within a common framework and parameterization. 
- AMASS is readily useful for animation, visualization, and generating training data for deep learning.
+FastReg is an advanced human mesh registration framework designed to accurately align 3D human scans with parametric body models. The project leverages state-of-the-art techniques in computer vision and geometric processing to provide robust mesh alignment.
 
-Here we provide tools and tutorials to use AMASS in your research projects. More specifically:
-- Following the recommended splits of data by AMASS, we provide three non-overlapping train/validation/test splits.
-- AMASS uses an extended version of [SMPL+H](http://mano.is.tue.mpg.de/) with [DMPLs](https://smpl.is.tue.mpg.de/). 
-Here we show how to load different components and visualize a body model with AMASS data.
-- AMASS is also compatible with [SMPL](http://smpl.is.tue.mpg.de) and [SMPL-X](https://smpl-x.is.tue.mpg.de/) body models. 
-We show how to use the body data from AMASS to animate these models.
-## Table of Contents
-  * [Installation](#installation)
-  * [Body Models](#body-models)
-  * [Tutorials](#tutorials)
-  * [Citation](#citation)
-  * [License](#license)
-  * [Contact](#contact)
+## 🚀 Key Features
 
-## Installation
-**Requirements**
-- Python 3.7
-- [PyTorch 1.7.1](https://pytorch.org/get-started)
-- [Human Body Prior](https://github.com/nghorbani/human_body_prior)
-- [Pyrender](https://pyrender.readthedocs.io/en/latest/install/index.html#osmesa) for visualizations
+### Comprehensive Registration Pipeline
+1. **Input Flexibility**: 
+   - Accept clean 3D human scans in any pose
+   - Specify gender: Male, Female, or Neutral
 
-Clone this repo and run the following from the root folder:
+2. **Advanced Processing Steps**:
+   - Intelligent model selection based on gender
+   - Precise scaling and orientation alignment
+   - Multi-view projection analysis
+   - Pose detection using MediaPipe
+   - Advanced keypoint transformation
+
+3. **Optimization Techniques**:
+   - Two-stage optimization process
+     - Pose correction
+     - Full mesh alignment
+   - Efficient vertex correspondence establishment
+
+## 🛠️ Technical Workflow
+
+### Detailed Registration Process
+
+1. 3D Scan Input
+   - User provides a high-resolution 3D human scan
+
+2. Model Selection
+   - Load appropriate SMPL model based on specified gender
+
+3. Projection and Pose Analysis
+   - Generate XZ and YZ plane projections
+   - Detect pose using MediaPipe
+
+4. Keypoint Transformation
+   - Convert MediaPipe keypoints to SMPL kinematic chain
+   - Extract 3D joint coordinates
+
+5. Optimization Stages
+   - **Stage 1**: Pose Parameter Optimization
+     - Deform SMPL mesh to match detected pose
+   - **Stage 2**: Full Model Optimization
+     - Align SMPL mesh with entire 3D scan
+
+6. Vertex Correspondence
+   - Efficient nearest-vertex matching
+   - Masked domain search for performance
+
+## 🌟 Advantages
+
+- 🚀 **Fast Convergence**: 
+  - Pose correction provides an excellent initial guess
+  - Prevents optimization from getting stuck in local extrema
+
+- 🎯 **Accurate Alignment**: 
+  - Sophisticated two-stage optimization
+  - Robust to variations in pose and scan quality
+
+## 🔍 Limitations
+
+- Currently supports registration of 6,890 vertices
+- Designed for SMPL model resolution
+- May not capture full detail of high-resolution scans (500,000+ vertices)
+
+## 🔗 Model Dependencies
+
+- [SMPL Model](https://smpl.is.tue.mpg.de/)
+- [SMPLH Model](https://mano.is.tue.mpg.de/)
+- [SMPLX Model](https://github.com/vchoutas/smplx)
+
+## 📦 Installation
+
+### Prerequisites
+- Python 3.10+
+- pip
+- Virtual environment recommended
+
+### Setup
 ```bash
-python install -r requirements.txt
-python setup.py develop
+# Clone the repository
+git clone https://github.com/chaurasiavikash/FastReg.git
+
+# Create virtual environment
+python3 -m venv venv
+source venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt
 ```
 
-## Body Models
-AMASS uses [MoSh++](https://amass.is.tue.mpg.de) pipeline to fit [SMPL+H body model](https://mano.is.tue.mpg.de/)
-to human optical marker based motion capture (mocap) data.
-In the paper we use SMPL+H with extended shape space, i.e. 16 betas, and 8 [DMPLs](https://smpl.is.tue.mpg.de/). 
-Please download models and place them them in body_models folder of this repository after you obtained the code from GitHub.
+## 🧪 Usage Example
 
-## Tutorials
-We release tools and Jupyter notebooks to demonstrate how to use AMASS to animate SMPL+H body model.
+```python
+from fastmesh import register_scan
 
-Furthermore, as promised in the supplementary material of the paper, we release code to produce synthetic mocap using 
-[DFaust](http://dfaust.is.tue.mpg.de) registrations.
+# Basic usage
+scan_path = 'path/to/3d_scan.obj'
+gender = 'male'  # or 'female', 'neutral'
 
-Please refer to [tutorials](/notebooks) for further details.
-
-## Citation
-Please cite the following paper if you use this code directly or indirectly in your research/projects:
+# Perform mesh registration
+registered_mesh = register_scan(scan_path, gender)
 ```
-@inproceedings{AMASS:2019,
-  title={AMASS: Archive of Motion Capture as Surface Shapes},
-  author={Mahmood, Naureen and Ghorbani, Nima and F. Troje, Nikolaus and Pons-Moll, Gerard and Black, Michael J.},
-  booktitle = {The IEEE International Conference on Computer Vision (ICCV)},
-  year={2019},
-  month = {Oct},
-  url = {https://amass.is.tue.mpg.de},
-  month_numeric = {10}
-}
-```
-## License
 
-Software Copyright License for **non-commercial scientific research purposes**.
-Please read carefully the [terms and conditions](./LICENSE) 
-and any accompanying documentation before you download and/or use the AMASS dataset, and software, (the "Model & Software"). 
- By downloading and/or using the Model & Software 
- (including downloading, cloning, installing, and any other use of this GitHub repository), 
- you acknowledge that you have read these terms and conditions, understand them, 
- and agree to be bound by them. If you do not agree with these terms and conditions, 
- you must not download and/or use the Model & Software.
-  Any infringement of the terms of this agreement will automatically terminate your rights under this [License](./LICENSE).
- 
- ## Contact
-The code in this repository is developed by [Nima Ghorbani](https://nghorbani.github.io/).
+## 🤝 Contributing
 
-If you have any questions you can contact us at [amass@tuebingen.mpg.de](mailto:amass@tuebingen.mpg.de).
+Contributions are welcome! Please feel free to submit a Pull Request.
 
-For commercial licensing, please contact [ps-licensing@tue.mpg.de](mailto:ps-licensing@tue.mpg.de)
+## 📞 Contact
 
-To find out about the latest developments stay tuned to [AMASS twitter](https://twitter.com/mocap_amass).
+- **Vikash Chaurasia**
+  - 📧 Email: [chaurasiavik@gmail.com](mailto:chaurasiavik@gmail.com)
+  - 🔗 GitHub: [chaurasiavikash](https://github.com/chaurasiavikash)
 
-## Contribute to AMASS
-The research community needs more human motion data. 
-If you have interesting marker based motion capture data, and you are willing to share it for research purposes, 
-then we will label and clean your mocap and MoSh it for you and add it to the AMASS dataset, 
-naturally citing you as the original owner of the marker data.
-For this purposes feel free to contact [amass@tuebingen.mpg.de](mailto:amass@tuebingen.mpg.de).
+## 📜 License
+
+[Insert License Information]
+
+## 🙏 Acknowledgments
+
+Special thanks to:
+- [AMASS Project](https://github.com/nghorbani/amass)
+- Micheal Black Research Group
+- MediaPipe Team
+
+---
+
+**Note**: This project is a research implementation and may require academic or commercial licensing for certain model components.
