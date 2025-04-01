@@ -3,20 +3,26 @@ from utils_gui import *
 
 original_directory = os.getcwd()
 ## inputs 
-obj_file_name = 'test_obj' #'3DScan_009_03_mesh_open_high_clean'  ## file name without extension
+## inputs 
+obj_file_name =  '3DScan_009_03_mesh_open_high_clean'  ## file name without extension
 gender = 'male'  ## choose between "male", "female", and "neutral"
 
 # model to use 
 
  
 model_name = "smplh"  ## choose between "smpl", smplx, and "smplh"
-# Initialize configuration
-config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
-
 
 ## debug mode true or false
 debug = True
 num_iterations = 1
+downsampling = None    
+downsampling = 100000
+
+
+## registration process beings
+# Initialize configuration
+config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
+
 
 def main():
     # Load model
@@ -30,7 +36,11 @@ def main():
     body_params, body_mesh, smpl_vertices0 = load_amass_parameters(config, bm)
 
     #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
-    
+    ### downsampling the original mesh if requested 
+    if(downsampling is not None):
+        downsample_mesh(config.obj_file,downsampling,config.downsampled_file)
+        config.obj_file = config.downsampled_file
+
     ### 2. Align the input mesh to the template mesh  
     print("################################")
     print('Step 2.  Aligning the input mesh to the template mesh')

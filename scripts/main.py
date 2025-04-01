@@ -9,13 +9,19 @@ gender = 'male'  ## choose between "male", "female", and "neutral"
 
  
 model_name = "smplh"  ## choose between "smpl", smplx, and "smplh"
-# Initialize configuration
-config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
-
 
 ## debug mode true or false
 debug = True
 num_iterations = 1
+downsampling = None    
+downsampling = 100000
+
+
+## registration process beings
+# Initialize configuration
+config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
+
+
 
 def main():
     # Load model
@@ -29,12 +35,17 @@ def main():
     body_params, body_mesh, smpl_vertices0 = load_amass_parameters(config, bm)
 
     #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
-    
+    ### downsampling the original mesh if requested 
+    if(downsampling is not None):
+        downsample_mesh(config.obj_file,downsampling,config.downsampled_file)
+        config.obj_file = config.downsampled_file
+
+
     ### 2. Align the input mesh to the template mesh  
     print("################################")
     print('Step 2.  Aligning the input mesh to the template mesh')
     print("################################") 
-    aligned_data =load_and_align_mesh(config, smpl_vertices0, input_file=config.obj_file, return_transform=True) 
+    aligned_data =load_and_align_mesh(config, smpl_vertices0, input_file=config.obj_file,   return_transform=True) 
     
     aligned_input_vertices = aligned_data[0]
     transform_params = aligned_data[1]

@@ -144,6 +144,8 @@ class Config:
 
         #file_index = 0
         self.obj_file =  f"{self.support_dir}{obj_file_name}.obj"    ## 0, 4
+        self.downsampled_file =  f"{self.support_dir}{obj_file_name}_downsample.obj"    ## 0, 4
+        
         self.parameter_file = f"{self.results_dir}{obj_file_name}_parameters.pt"
         self.correspondence_file = f"{self.results_dir}{obj_file_name}_correspondence.npy"
         self.error_file = f"{self.results_dir}{obj_file_name}_error.png"
@@ -1748,6 +1750,78 @@ def load_mesh_and_vertices(obj_file_path):
     original_vertices = np.asarray(original_mesh.vertices)
 
     return original_mesh, original_vertices 
+
+
+import pymeshlab
+import os
+
+def downsample_mesh(file_path, target_num_vertices, output_path=None):
+    """
+    Downsample a mesh using PyMeshLab to approximately the target number of vertices.
+    
+    Parameters:
+    -----------
+    file_path : str
+        Path to the input .obj mesh file
+    target_num_vertices : int
+        Target number of vertices after downsampling
+    output_path : str, optional
+        Path to save the downsampled mesh. If None, saves in the same directory as input file
+    
+    Returns:
+    --------
+    str
+        Path to the saved downsampled mesh file
+    """
+    # Validate input file
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"Input file not found: {file_path}")
+    
+    # Calculate target face number (approximation)
+    # Assuming an average of 3 vertices per face
+    target_count = int(target_num_vertices * 3 / 3)
+    
+    # Create MeshLab mesh set
+    ms = pymeshlab.MeshSet()
+    
+    # Load the mesh
+    ms.load_new_mesh(file_path)
+    
+    # Get original mesh info
+    original_mesh = ms.current_mesh()
+    original_vertices = len(original_mesh.vertex_matrix())
+    print(f"Original mesh vertices: {original_vertices}")
+    
+    # Apply decimation
+    ms.apply_filter(
+        'meshing_decimation_quadric_edge_collapse',
+        targetfacenum=target_count,
+        qualitythr=0.2,
+        preserveboundary=False,
+        preservetopology=False,
+        optimalplacement=True
+    )
+    
+    # Get decimated mesh
+    decimated_mesh = ms.current_mesh()
+    decimated_vertices = len(decimated_mesh.vertex_matrix())
+    print(f"After PyMeshLab decimation: {decimated_vertices} vertices")
+    
+    # Determine output path
+    if output_path is None:
+        # Create output filename
+        base_name = os.path.splitext(file_path)[0]
+        output_path = f"{base_name}_decimated_{decimated_vertices}verts.obj"
+    
+    # Save the decimated mesh
+    ms.save_current_mesh(output_path)
+    
+    print(f"Downsampled mesh saved to: {output_path}")
+    
+    return output_path
+
+# Example usage
+# downsampled_mesh = downsample_mesh('/path/to/input/mesh.obj', 1000)
 
 
 def downsample_vertices(config, target_count, input_file=None ):
