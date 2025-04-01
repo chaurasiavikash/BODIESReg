@@ -14,8 +14,8 @@ config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_nam
 
 
 ## debug mode true or false
-debug = False
-num_iterations = 6000
+debug = True
+num_iterations = 1
 
 def main():
     # Load model

@@ -116,6 +116,7 @@ class Config:
         # Paths
         self.support_dir = '../support_data/'
         self.results_dir = '../results/'
+        self.html_folder = '../utils_html/'
         self.amass_npz_fname = os.path.join(self.support_dir, 'github_data/dmpl_sample.npz')
         
         # Model parameters
