@@ -83,9 +83,32 @@ sys.path.append(bodyVisualizer_path)
 # Import the modules globally
 from human_body_prior.tools.omni_tools import copy2cpu as c2c
 from human_body_prior.body_model.body_model import BodyModel
-from body_visualizer.tools.vis_tools import colors
+#from body_visualizer.tools.vis_tools import colors
  
 
+colors = {
+    'pink': [.6, .0, .4],
+    'purple': [.9, .7, .7],
+    'cyan': [.7, .75, .5],
+    'red': [1.0, 0.0, 0.0],
+
+    'green': [.0, 1., .0],
+    'yellow': [1., 1., 0],
+    'brown': [.5, .2, .1],
+    'brown-light': [0.654, 0.396, 0.164],
+    'blue': [.0, .0, 1.],
+
+    'offwhite': [.8, .9, .9],
+    'white': [1., 1., 1.],
+    'orange': [1., .2, 0],
+
+    'grey': [.7, .7, .7],
+    'grey-blue': [0.345, 0.580, 0.713],
+    'black': np.zeros(3),
+    'white': np.ones(3),
+
+    'yellowg': [0.83, 1, 0],
+}
 # Configuration parameters
 class Config:
     """Configuration class to hold all parameters."""
@@ -548,7 +571,87 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     
     return optimized_params
 
-
+def finetune_optimized_body_parameters(input_vertices, body_params, bm, params_to_optimize, 
+                            num_iterations=3000, learning_rate=0.01):
+    """
+    Optimizes the SMPL parameters to fit the input point cloud.
+    
+    Args:
+        input_vertices: Target input vertices for matching (numpy array)
+        body_params: Initial body parameters dictionary
+        bm: The BodyModel instance
+        params_to_optimize: List of parameters to optimize (e.g., ['pose_body', 'betas'])
+        num_iterations: Number of optimization iterations
+        learning_rate: Learning rate for the optimizer
+    
+    Returns:
+        optimized_params: Dictionary of optimized parameters
+    """
+    import time
+    import torch
+    import torch.optim as optim
+    
+    # Start timing
+    start_time = time.time()
+    
+    # Convert input vertices to a PyTorch tensor if not already
+    if not isinstance(input_vertices, torch.Tensor):
+        input_vertices = torch.tensor(input_vertices, dtype=torch.float32, device=comp_device)
+    
+    # Create a working copy of the parameters
+    params_copy = {k: v.clone() for k, v in body_params.items()}
+    
+    # Prepare parameters for optimization
+    parameters = []
+    for param_name in params_to_optimize:
+        if param_name in params_copy:
+            # Make parameter requires gradient
+            param = params_copy[param_name].clone().detach().requires_grad_(True)
+            params_copy[param_name] = param
+            parameters.append(param)
+        else:
+            print(f"Warning: Parameter '{param_name}' not found in body parameters.")
+    
+    # Set up the optimizer
+    optimizer = optim.Adam(parameters, lr=learning_rate)
+    
+    # Optimization loop
+    losses = []
+    for iteration in range(num_iterations):
+        optimizer.zero_grad()
+        
+        # Update the parameters dictionary with current values
+        for param_name, param in zip(params_to_optimize, parameters):
+            params_copy[param_name] = param
+        
+        # Forward pass through the body model
+        body_output = bm(**params_copy)
+        
+        # Extract vertices
+        model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
+        
+        # Compute the loss (chamfer distance between model and target vertices)
+        loss = torch.mean((model_vertices - input_vertices) ** 2)
+        losses.append(loss.item())
+        
+        # Print the loss at regular intervals
+        if iteration % 100 == 0:
+            print(f"Iteration {iteration}: Loss = {loss.item():.6f}")
+        
+        # Backpropagation and optimization step
+        loss.backward()
+        optimizer.step()
+    
+    # End timing
+    end_time = time.time()
+    print(f"Optimization completed in {end_time - start_time:.2f} seconds")
+    
+    # Create the final optimized parameters dictionary
+    optimized_params = {k: v.clone() for k, v in body_params.items()}
+    for param_name, param in zip(params_to_optimize, parameters):
+        optimized_params[param_name] = param.detach()
+    
+    return optimized_params
 # def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimize,
 #                                num_iterations=3000, learning_rate=0.01, comp_device=None,
 #                                exclude_indices=[0]):  # Added exclude_indices parameter
