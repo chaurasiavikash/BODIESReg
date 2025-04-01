@@ -3,24 +3,24 @@ from utils_gui import *
 # Example usage in main function:
  
 
-# Set the print precision for NumPy arrays
-np.set_printoptions(precision=7)  # Set to 4 decimal places
+## inputs 
+obj_file_name = 'test_obj'#'3DScan_009_03_mesh_open_high_clean'
+gender = 'male'  ## choose between "male", "female", and "neutral"
+
+# model to use 
+
+# model = 'smpl' ## choose between "smpl", smplx, and "smplh"
+
+model_name = "smplh"
+# Initialize configuration
+config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
+
+
+## debug mode true or false
+debug = False
 
 
 
-# Method 1: Using NumPy (simplest, just vertices)
-def save_vertices_numpy(vertices, filename):
-    """
-    Save vertices as a NumPy file (.npy)
-    
-    Parameters:
-    vertices: numpy array of shape (N, 3)
-    filename: output filename (will add .npy if not present)
-    """
-    if not filename.endswith('.npy'):
-        filename += '.npy'
-    np.save(filename, vertices)
-    print(f"Vertices saved to {filename}")
 
 def main():
     import os
@@ -128,20 +128,24 @@ def main():
 
      
 
+    
     projection_info = create_mesh_projections(
         transformed_mesh, 
-        output_dir="projections",
+        obj_file_name,
+        output_dir= '../results',
         resolution=1200, 
        add_calibration=True
     )
  
  
     # # Estimate pose using projection info
+    
+    
     smpl_landmarks = estimate_pose_from_point_cloud(
         aligned_input_vertices, 
-        config.detection_model_path,
         projection_info,
-        output_dir='results'
+        output_dir='../results',
+       debug=debug
     )
     
  
@@ -152,7 +156,7 @@ def main():
         body_params, 
         bm, 
        [ 'root_orient','trans', 'pose_body'],#config.to_optimize['first_stage'], # 
-        num_iterations= 6000,#config.iterations['first_stage'], 
+        num_iterations= 1,#config.iterations['first_stage'], 
         learning_rate=0.01
     )
     
@@ -174,7 +178,7 @@ def main():
         optimized_params, 
         bm, 
         config.to_optimize['first_stage'], 
-        num_iterations= 6000  ,#config.iterations['first_stage'], 
+        num_iterations= 1  ,#config.iterations['first_stage'], 
         learning_rate=0.005
     )
     
@@ -198,8 +202,14 @@ def main():
 
 
     ## saving the output 
-    save_vertices_numpy(aligned_input_vertices,'sit_input_vertices')
-    save_vertices_numpy(smpl_vertices ,'sit_smpl_vertices')
+    ## saving the output 
+    
+    save_input_file = os.path.join('../results/',   f'{obj_file_name}_input_vertices')
+    save_smpl_file = os.path.join('../results/', f'{obj_file_name}_smpl_vertices')
+
+    save_vertices_numpy(aligned_input_vertices,save_input_file)
+    save_vertices_numpy(smpl_vertices ,save_smpl_file)
+     
    
      
     visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices,shift_distance=0.3)

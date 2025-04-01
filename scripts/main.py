@@ -2,7 +2,7 @@ from utils_main import *
 
 
 ## inputs 
-obj_file_name = '3DScan_009_03_mesh_open_high_clean'
+obj_file_name = 'test_obj'#'3DScan_009_03_mesh_open_high_clean'
 gender = 'male'  ## choose between "male", "female", and "neutral"
 
 # model to use 
@@ -13,6 +13,9 @@ model_name = "smplh"
 # Initialize configuration
 config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
 
+
+## debug mode true or false
+debug = False
 
 def main():
     # Load model
@@ -58,7 +61,7 @@ def main():
     aligned_input_vertices, transformation = aligner.run()
 
     # # Now use aligned_vertices for visualization
-    visualize_two_point_clouds_stable(smpl_vertices0, aligned_input_vertices)
+    #visualize_two_point_clouds_stable(smpl_vertices0, aligned_input_vertices)
     # print("shape of the alinged input vertices", aligned_input_vertices.shape )
   
     
@@ -93,10 +96,10 @@ def main():
     ## saving transformed mesh for final registration 
     # Method 1: Save as OBJ (most common and compatible format)
     #o3d.io.write_triangle_mesh("sit_transformed_mesh.obj", transformed_mesh)
-    o3d.io.write_triangle_mesh(f"{config.results_dir}{config.file_name}_transformed_mesh", transformed_mesh)
+   # o3d.io.write_triangle_mesh(f"{config.results_dir}{config.file_name}_transformed_mesh", transformed_mesh)
     #visualize_and_analyze_mesh_pointcloud(transformed_mesh, aligned_input_vertices) 
 
-    visualize_two_point_clouds_stable(smpl_vertices0, aligned_input_vertices)
+    #visualize_two_point_clouds_stable(smpl_vertices0, aligned_input_vertices)
 
     print('checking if ui transformation is applied to the mes')
 
@@ -111,21 +114,24 @@ def main():
     #     resolution=1200
     # )
     #transformed_mesh = translate_mesh_to_origin(transformed_mesh)
-
+    
     projection_info = create_mesh_projections(
         transformed_mesh, 
-        output_dir="projections",
+        obj_file_name,
+        output_dir= '../results',
         resolution=1200, 
        add_calibration=True
     )
  
  
     # # Estimate pose using projection info
+    
+    
     smpl_landmarks = estimate_pose_from_point_cloud(
         aligned_input_vertices, 
-        body_params,
         projection_info,
-        output_dir='results'
+        output_dir='../results',
+       debug=debug
     )
     
 
@@ -135,7 +141,7 @@ def main():
         body_params, 
         bm, 
        [ 'root_orient','trans', 'pose_body'],#config.to_optimize['first_stage'], # 
-        num_iterations=6000,#config.iterations['first_stage'], 
+        num_iterations=1,#config.iterations['first_stage'], 
         learning_rate=0.01
     )
     
@@ -149,7 +155,7 @@ def main():
 
     smpl_vertices = optimized_mesh.vertices
 
-    visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices)
+    visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices,output_path=f'../results/{obj_file_name}.png')
 
     
 
@@ -160,7 +166,7 @@ def main():
         optimized_params, 
         bm, 
         config.to_optimize['first_stage'], 
-        num_iterations= 6000  ,#config.iterations['first_stage'], 
+        num_iterations= 1  ,#config.iterations['first_stage'], 
         learning_rate=0.005
     )
     
@@ -184,8 +190,12 @@ def main():
 
 
     ## saving the output 
-    save_vertices_numpy(aligned_input_vertices,'sit_input_vertices')
-    save_vertices_numpy(smpl_vertices ,'sit_smpl_vertices')
+    
+    save_input_file = os.path.join('../results/',   f'{obj_file_name}_input_vertices')
+    save_smpl_file = os.path.join('../results/', f'{obj_file_name}_smpl_vertices')
+
+    save_vertices_numpy(aligned_input_vertices,save_input_file)
+    save_vertices_numpy(smpl_vertices ,save_smpl_file)
    
      
     visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices,shift_distance=0.3)

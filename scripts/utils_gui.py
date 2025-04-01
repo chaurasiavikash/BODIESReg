@@ -92,19 +92,19 @@ from body_visualizer.tools.vis_tools import show_image
 # Configuration parameters
 class Config:
     """Configuration class to hold all parameters."""
-    def __init__(self):
+    def __init__(self,obj_file_name,gender,model_name):
         # Paths
         self.support_dir = '../support_data/'
         self.results_dir = '../results/'
-        
         self.html_folder = '../utils_html/'
-
+        
         self.amass_npz_fname = os.path.join(self.support_dir, 'github_data/dmpl_sample.npz')
         
         # Model parameters
         self.num_betas = 16  # Number of body shape parameters
         self.num_dmpls = 8   # Number of DMPL parameters
-        self.subject_gender = 'male'  # Gender for the body model
+        self.subject_gender = gender  # Gender for the body model
+        self.model_name = model_name  # Model name (e.g., 'smpl', 'smplx', 'smplh')
         
         # Optimization parameters
         self.learning_rate = 0.01
@@ -116,24 +116,19 @@ class Config:
         # File selection
         # File selection
         self.file_options = ['judith_data_coarse', 'body_female', 'mri_freev', 'body_male_crouch']
-        self.obj_options = ['test_obj','3DScan_009_03_mesh_open_high_clean','3DScan_009_03_mesh_open_low','3DScan_009_01_mesh_open','3DScan_009_03_mesh_open','3DScan_010_01_mesh_open','3DScan_010_03_mesh_open'
+        self.obj_options = ['3DScan_009_03_mesh_open_high_clean','3DScan_009_03_mesh_open_low','3DScan_009_01_mesh_open','3DScan_009_03_mesh_open','3DScan_010_01_mesh_open','3DScan_010_03_mesh_open'
                            ,'3DScan_107_01_x2_mesh_open', '3DScan_107_03_mesh_open','3DScan_118_01_mesh_open','3DScan_118_03_mesh_open']
         
         
-        self.file_name =   self.file_options[0]  # Change index to select different file
+        self.file_name =  obj_file_name# self.file_options[0]  # Change index to select different file
         self.ply_file = f"{self.support_dir}{self.file_name}.ply"
 
-        file_index = 1
-        self.obj_file =  f"{self.support_dir}{self.obj_options[file_index]}.obj"    ## 0, 4
-        self.parameter_file = f"{self.results_dir}{self.obj_options[file_index]}_parameters.pt"
-        self.correspondence_file = f"{self.results_dir}{self.obj_options[file_index]}_correspondence.npy"
-        self.error_file = f"{self.results_dir}{self.obj_options[file_index]}_error.png"
+        #file_index = 0
+        self.obj_file =  f"{self.support_dir}{obj_file_name}.obj"    ## 0, 4
+        self.parameter_file = f"{self.results_dir}{obj_file_name}_parameters.pt"
+        self.correspondence_file = f"{self.results_dir}{obj_file_name}_correspondence.npy"
+        self.error_file = f"{self.results_dir}{obj_file_name}_error.png"
         
-
-        detect_file_name = 'pose_landmarker_heavy.task' 
-        self.detection_model_path = f"{self.support_dir}{detect_file_name}"
-
-
         # Frame selection
         self.fID =  0 # Frame ID to use from the motion sequence
         
@@ -142,13 +137,6 @@ class Config:
             'first_stage': [ 'root_orient', 'pose_body', 'betas', 'trans','pose_hand', 'dmpls'],
             'second_stage': ['betas']  # Focus on shape parameters in second stage
         }
-     
-     
-    
-
-# Initialize configuration
-config = Config()
-print_gpu_memory()
 
 def load_body_model(config):
     """
@@ -178,6 +166,27 @@ def load_body_model(config):
     
     return body_model, faces
 
+
+
+
+# Set the print precision for NumPy arrays
+np.set_printoptions(precision=7)  # Set to 4 decimal places
+
+
+
+# Method 1: Using NumPy (simplest, just vertices)
+def save_vertices_numpy(vertices, filename):
+    """
+    Save vertices as a NumPy file (.npy)
+    
+    Parameters:
+    vertices: numpy array of shape (N, 3)
+    filename: output filename (will add .npy if not present)
+    """
+    if not filename.endswith('.npy'):
+        filename += '.npy'
+    np.save(filename, vertices)
+    print(f"Vertices saved to {filename}")
 
 def load_amass_parameters(config, bm):
     """
@@ -2118,7 +2127,7 @@ def visualize_and_analyze_mesh_pointcloud(mesh, vertices, point_size=2.0, mesh_c
 # Example usage:
 # stats = visualize_and_analyze_mesh_pointcloud(your_mesh, your_vertices)
 #### code for projections and keypoint detections 
-def create_mesh_projections(mesh, output_dir='.', resolution=800, add_calibration=True):
+def create_mesh_projections(mesh, obj_file_name,output_dir='.', resolution=800, add_calibration=True):
     """
     Create front and side view projections from a mesh and return coordinate mapping info.
     
@@ -2185,7 +2194,7 @@ def create_mesh_projections(mesh, output_dir='.', resolution=800, add_calibratio
     print(f"Max dimension: {max_dim:.4f}")
     
     # Create front view (XZ projection)
-    front_image_path = os.path.join(output_dir, 'front_view.png')
+    front_image_path = os.path.join(output_dir,f'{obj_file_name}_front_view.png')
     print(f"Creating front view projection (XZ plane)...")
     front_info = create_projection_image(
         vertices, colors, 'xz', front_image_path, resolution, 
@@ -2193,7 +2202,7 @@ def create_mesh_projections(mesh, output_dir='.', resolution=800, add_calibratio
     )
     
     # Create side view (YZ projection)
-    side_image_path = os.path.join(output_dir, 'side_view.png')
+    side_image_path = os.path.join(output_dir, f'{obj_file_name}_side_view.png')
     print(f"Creating side view projection (YZ plane)...")
     side_info = create_projection_image(
         vertices, colors, 'yz', side_image_path, resolution, 
@@ -2412,7 +2421,7 @@ def create_projection_image(vertices, colors, plane, output_path, resolution=800
     print(f"Saved clean projection to {output_path}")
     return projection_info
 
-def detect_pose_from_projection(image_path, detection_model_path, projection_info=None, view_type=None):
+def detect_pose_from_projection(image_path, projection_info=None, view_type=None,debug=True):
     """
     Detect pose landmarks from a projection image and convert to actual 2D coordinates
     
@@ -2473,7 +2482,7 @@ def detect_pose_from_projection(image_path, detection_model_path, projection_inf
     mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=image_rgb)
     
     # Create PoseLandmarker object with more lenient settings
-    base_options = python.BaseOptions(model_asset_path=detection_model_path)
+    base_options = python.BaseOptions(model_asset_path='pose_landmarker_heavy.task')
     options = vision.PoseLandmarkerOptions(
         base_options=base_options,
         output_segmentation_masks=False,
@@ -2527,39 +2536,40 @@ def detect_pose_from_projection(image_path, detection_model_path, projection_inf
     
     # Visualize landmarks
     if landmarks_2d:
-        # Create a figure with two subplots
-        plt.figure(figsize=(15, 6))
-        
-        # Original Image with pose detection
-        plt.subplot(1, 2, 1)
-        annotated_image = draw_landmarks_on_image(image_rgb.copy(), detection_result)
-        plt.imshow(annotated_image)
-        plt.title(f'{view_type.title()} View Pose Detection')
-        plt.axis('off')
-        
-        # Image with world coordinates
-        plt.subplot(1, 2, 2)
-        plt.imshow(image_rgb)
-        
-        for lm in landmarks_2d:
-            if lm['visibility'] > 0.2:  # Only show reasonably visible landmarks
-                pixel_x, pixel_y = lm['pixel']
-                world_x, world_y = lm['world']
-                idx = lm['landmark_index']
-                
-                # Plot the landmark
-                plt.scatter(pixel_x, pixel_y, c='red', s=30)
-                
-                # Add the landmark index and world coordinates
-                plt.annotate(f"{idx}: ({world_x:.2f}, {world_y:.2f})", 
-                             (pixel_x+5, pixel_y+5), fontsize=8)
-        
-        plt.title(f"{view_type.title()} View with World Coordinates")
-        plt.tight_layout()
-        plt.show()
-        
-        # Print overall landmark summary
-        print(f"Total landmarks detected: {len(landmarks_2d)}")
+        if debug:
+            # Create a figure with two subplots
+            plt.figure(figsize=(15, 6))
+
+            # Original Image with pose detection
+            plt.subplot(1, 2, 1)
+            annotated_image = draw_landmarks_on_image(image_rgb.copy(), detection_result)
+            plt.imshow(annotated_image)
+            plt.title(f'{view_type.title()} View Pose Detection')
+            plt.axis('off')
+
+            # Image with world coordinates
+            plt.subplot(1, 2, 2)
+            plt.imshow(image_rgb)
+
+            for lm in landmarks_2d:
+                if lm['visibility'] > 0.2:  # Only show reasonably visible landmarks
+                    pixel_x, pixel_y = lm['pixel']
+                    world_x, world_y = lm['world']
+                    idx = lm['landmark_index']
+
+                    # Plot the landmark
+                    plt.scatter(pixel_x, pixel_y, c='red', s=30)
+
+                    # Add the landmark index and world coordinates
+                    plt.annotate(f"{idx}: ({world_x:.2f}, {world_y:.2f})", 
+                                 (pixel_x+5, pixel_y+5), fontsize=8)
+
+            plt.title(f"{view_type.title()} View with World Coordinates")
+            plt.tight_layout()
+            plt.show()
+
+            # Print overall landmark summary
+            print(f"Total landmarks detected: {len(landmarks_2d)}")
     else:
         print("No pose landmarks detected in the image.")
         plt.figure(figsize=(10, 6))
@@ -3712,7 +3722,7 @@ def print_landmark_report(front_landmarks,side_landmarks):
         print(f"Minimum Z difference: {min(good_diffs):.4f}")
   
 
-def estimate_pose_from_point_cloud(aligned_points, detection_model_path, projection_info, output_dir='.'):
+def estimate_pose_from_point_cloud(aligned_points,  projection_info, output_dir='.',debug=True):
     """
     Main function to estimate SMPL pose parameters from aligned point cloud.
     
@@ -3741,16 +3751,16 @@ def estimate_pose_from_point_cloud(aligned_points, detection_model_path, project
     # Detect poses in both projections, specifying the view type
     front_landmarks, front_detection = detect_pose_from_projection(
         front_path, 
-        detection_model_path,
         projection_info=projection_info, 
-        view_type='front'
+        view_type='front',
+        debug=debug
     )
     
     side_landmarks, side_detection = detect_pose_from_projection(
         side_path, 
-        detection_model_path,
         projection_info=projection_info, 
-        view_type='side'
+        view_type='side',
+        debug=debug
     )
 
 
@@ -3803,31 +3813,18 @@ def estimate_pose_from_point_cloud(aligned_points, detection_model_path, project
      
 
     ## visualizing mediapipe landmarks
-    visualize_3d_landmarks_and_pointcloud(aligned_points, combined_landmarks, confidence_threshold=0.1) 
-    
-
-    ## visualizing SMPL landmarks
-    # Visualize the SMPL skeleton and point cloud
-    visualize_smpl_landmarks_and_pointcloud(
-        aligned_points, 
-        smpl_landmarks,
-        confidence_threshold=0.1,
-        save_path="smpl_skeleton.png"
-    )
-    # # Visualize the 3D landmarks
-    # landmark_vis_path = os.path.join(output_dir, 'landmarks_3d.png')
-    # # Basic visualization with just landmarks
-    # visualize_3d_landmarks_o3d(combined_landmarks)
-
-    # # Visualization with landmarks and point cloudsmpl_ske
-    # visualize_3d_landmarks_o3d(combined_landmarks, vertices=aligned_points)
-
-    # # Visualization with landmarks, skeleton, and point cloud
-    # visualize_landmarks_with_skeleton(combined_landmarks, vertices=aligned_points, 
-    #                              output_path="pose_skeleton.png")
-    
-    # TODO: Add code to estimate SMPL parameters from landmarks
-    # This would use the 3D landmarks to fit SMPL model parameters
+    if debug:
+        # Visualize the 3D landmarks in mediapipe
+        visualize_3d_landmarks_and_pointcloud(aligned_points, combined_landmarks, confidence_threshold=0.1) 
+        ## visualizing SMPL landmarks
+        # Visualize the SMPL skeleton and point cloud
+        visualize_smpl_landmarks_and_pointcloud(
+            aligned_points, 
+            smpl_landmarks,
+            confidence_threshold=0.1,
+            save_path="smpl_skeleton.png"
+        )    
+     
     
     return smpl_landmarks   # Return the combined landmarks for now
 

@@ -2104,7 +2104,7 @@ def visualize_and_analyze_mesh_pointcloud(mesh, vertices, point_size=2.0, mesh_c
 # Example usage:
 # stats = visualize_and_analyze_mesh_pointcloud(your_mesh, your_vertices)
 #### code for projections and keypoint detections 
-def create_mesh_projections(mesh, output_dir='.', resolution=800, add_calibration=True):
+def create_mesh_projections(mesh, obj_file_name,output_dir='.', resolution=800, add_calibration=True):
     """
     Create front and side view projections from a mesh and return coordinate mapping info.
     
@@ -2171,7 +2171,7 @@ def create_mesh_projections(mesh, output_dir='.', resolution=800, add_calibratio
     print(f"Max dimension: {max_dim:.4f}")
     
     # Create front view (XZ projection)
-    front_image_path = os.path.join(output_dir, 'front_view.png')
+    front_image_path = os.path.join(output_dir,f'{obj_file_name}_front_view.png')
     print(f"Creating front view projection (XZ plane)...")
     front_info = create_projection_image(
         vertices, colors, 'xz', front_image_path, resolution, 
@@ -2179,7 +2179,7 @@ def create_mesh_projections(mesh, output_dir='.', resolution=800, add_calibratio
     )
     
     # Create side view (YZ projection)
-    side_image_path = os.path.join(output_dir, 'side_view.png')
+    side_image_path = os.path.join(output_dir, f'{obj_file_name}_side_view.png')
     print(f"Creating side view projection (YZ plane)...")
     side_info = create_projection_image(
         vertices, colors, 'yz', side_image_path, resolution, 
@@ -2398,7 +2398,7 @@ def create_projection_image(vertices, colors, plane, output_path, resolution=800
     print(f"Saved clean projection to {output_path}")
     return projection_info
 
-def detect_pose_from_projection(image_path, projection_info=None, view_type=None):
+def detect_pose_from_projection(image_path, projection_info=None, view_type=None,debug=True):
     """
     Detect pose landmarks from a projection image and convert to actual 2D coordinates
     
@@ -2513,39 +2513,40 @@ def detect_pose_from_projection(image_path, projection_info=None, view_type=None
     
     # Visualize landmarks
     if landmarks_2d:
-        # Create a figure with two subplots
-        plt.figure(figsize=(15, 6))
-        
-        # Original Image with pose detection
-        plt.subplot(1, 2, 1)
-        annotated_image = draw_landmarks_on_image(image_rgb.copy(), detection_result)
-        plt.imshow(annotated_image)
-        plt.title(f'{view_type.title()} View Pose Detection')
-        plt.axis('off')
-        
-        # Image with world coordinates
-        plt.subplot(1, 2, 2)
-        plt.imshow(image_rgb)
-        
-        for lm in landmarks_2d:
-            if lm['visibility'] > 0.2:  # Only show reasonably visible landmarks
-                pixel_x, pixel_y = lm['pixel']
-                world_x, world_y = lm['world']
-                idx = lm['landmark_index']
-                
-                # Plot the landmark
-                plt.scatter(pixel_x, pixel_y, c='red', s=30)
-                
-                # Add the landmark index and world coordinates
-                plt.annotate(f"{idx}: ({world_x:.2f}, {world_y:.2f})", 
-                             (pixel_x+5, pixel_y+5), fontsize=8)
-        
-        plt.title(f"{view_type.title()} View with World Coordinates")
-        plt.tight_layout()
-        plt.show()
-        
-        # Print overall landmark summary
-        print(f"Total landmarks detected: {len(landmarks_2d)}")
+        if debug:
+            # Create a figure with two subplots
+            plt.figure(figsize=(15, 6))
+
+            # Original Image with pose detection
+            plt.subplot(1, 2, 1)
+            annotated_image = draw_landmarks_on_image(image_rgb.copy(), detection_result)
+            plt.imshow(annotated_image)
+            plt.title(f'{view_type.title()} View Pose Detection')
+            plt.axis('off')
+
+            # Image with world coordinates
+            plt.subplot(1, 2, 2)
+            plt.imshow(image_rgb)
+
+            for lm in landmarks_2d:
+                if lm['visibility'] > 0.2:  # Only show reasonably visible landmarks
+                    pixel_x, pixel_y = lm['pixel']
+                    world_x, world_y = lm['world']
+                    idx = lm['landmark_index']
+
+                    # Plot the landmark
+                    plt.scatter(pixel_x, pixel_y, c='red', s=30)
+
+                    # Add the landmark index and world coordinates
+                    plt.annotate(f"{idx}: ({world_x:.2f}, {world_y:.2f})", 
+                                 (pixel_x+5, pixel_y+5), fontsize=8)
+
+            plt.title(f"{view_type.title()} View with World Coordinates")
+            plt.tight_layout()
+            plt.show()
+
+            # Print overall landmark summary
+            print(f"Total landmarks detected: {len(landmarks_2d)}")
     else:
         print("No pose landmarks detected in the image.")
         plt.figure(figsize=(10, 6))
@@ -3698,7 +3699,7 @@ def print_landmark_report(front_landmarks,side_landmarks):
         print(f"Minimum Z difference: {min(good_diffs):.4f}")
   
 
-def estimate_pose_from_point_cloud(aligned_points, body_params_fID, projection_info, output_dir='.'):
+def estimate_pose_from_point_cloud(aligned_points,  projection_info, output_dir='.',debug=True):
     """
     Main function to estimate SMPL pose parameters from aligned point cloud.
     
@@ -3728,13 +3729,15 @@ def estimate_pose_from_point_cloud(aligned_points, body_params_fID, projection_i
     front_landmarks, front_detection = detect_pose_from_projection(
         front_path, 
         projection_info=projection_info, 
-        view_type='front'
+        view_type='front',
+        debug=debug
     )
     
     side_landmarks, side_detection = detect_pose_from_projection(
         side_path, 
         projection_info=projection_info, 
-        view_type='side'
+        view_type='side',
+        debug=debug
     )
 
 
@@ -3787,31 +3790,18 @@ def estimate_pose_from_point_cloud(aligned_points, body_params_fID, projection_i
      
 
     ## visualizing mediapipe landmarks
-    visualize_3d_landmarks_and_pointcloud(aligned_points, combined_landmarks, confidence_threshold=0.1) 
-    
-
-    ## visualizing SMPL landmarks
-    # Visualize the SMPL skeleton and point cloud
-    visualize_smpl_landmarks_and_pointcloud(
-        aligned_points, 
-        smpl_landmarks,
-        confidence_threshold=0.1,
-        save_path="smpl_skeleton.png"
-    )
-    # # Visualize the 3D landmarks
-    # landmark_vis_path = os.path.join(output_dir, 'landmarks_3d.png')
-    # # Basic visualization with just landmarks
-    # visualize_3d_landmarks_o3d(combined_landmarks)
-
-    # # Visualization with landmarks and point cloudsmpl_ske
-    # visualize_3d_landmarks_o3d(combined_landmarks, vertices=aligned_points)
-
-    # # Visualization with landmarks, skeleton, and point cloud
-    # visualize_landmarks_with_skeleton(combined_landmarks, vertices=aligned_points, 
-    #                              output_path="pose_skeleton.png")
-    
-    # TODO: Add code to estimate SMPL parameters from landmarks
-    # This would use the 3D landmarks to fit SMPL model parameters
+    if debug:
+        # Visualize the 3D landmarks in mediapipe
+        visualize_3d_landmarks_and_pointcloud(aligned_points, combined_landmarks, confidence_threshold=0.1) 
+        ## visualizing SMPL landmarks
+        # Visualize the SMPL skeleton and point cloud
+        visualize_smpl_landmarks_and_pointcloud(
+            aligned_points, 
+            smpl_landmarks,
+            confidence_threshold=0.1,
+            save_path="smpl_skeleton.png"
+        )    
+     
     
     return smpl_landmarks   # Return the combined landmarks for now
 
