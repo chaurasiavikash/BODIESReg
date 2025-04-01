@@ -65,3 +65,10 @@ build/
 # Operating System files
 .DS_Store
 Thumbs.db
+
+# folders
+results/*
+!results/.gitkeep
+
+support_data/*
+!support_data/.gitkeep
