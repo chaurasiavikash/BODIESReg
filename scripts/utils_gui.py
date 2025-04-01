@@ -76,18 +76,12 @@ notebook_dir = os.getcwd()
 
 # Add paths to sys.path
 tools_path = os.path.abspath(os.path.join(notebook_dir, '..', 'human_body_prior', 'src'))
-bodyVisualizer_path = os.path.abspath(os.path.join(notebook_dir, '..', 'body_visualizer', 'src'))
 sys.path.append(tools_path)
-sys.path.append(bodyVisualizer_path)
-
+ 
 # Import the modules globally
 from human_body_prior.tools.omni_tools import copy2cpu as c2c
 from human_body_prior.body_model.body_model import BodyModel
-from body_visualizer.tools.vis_tools import colors
-from body_visualizer.mesh.mesh_viewer import MeshViewer
-from body_visualizer.mesh.sphere import points_to_spheres
-from body_visualizer.tools.vis_tools import show_image
-
+ 
 
 # Configuration parameters
 class Config:
