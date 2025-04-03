@@ -2,7 +2,7 @@ from utils_main import *
 
 
 ## inputs 
-obj_file_name =  '3DScan_009_03_mesh_open_high_clean'  ## file name without extension
+obj_file_name = 'test_obj'# '3DScan_009_03_mesh_open_high_clean'  ## file name without extension
 gender = 'male'  ## choose between "male", "female", and "neutral"
 
 # model to use 
@@ -32,7 +32,7 @@ def main():
     print("################################")
     print('Step 1.  loading parameters')
     print("################################")
-    body_params, body_mesh, smpl_vertices0 = load_amass_parameters(config, bm)
+    body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
 
     #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
     ### downsampling the original mesh if requested 

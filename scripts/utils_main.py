@@ -115,8 +115,14 @@ class Config:
     def __init__(self,obj_file_name,gender,model_name):
         # Paths
         self.support_dir = '../support_data/'
+        self.A_pose_dir = '../support_data/A_pose/'
+        self.sit_pose_dir = '../support_data/sit_pose/'
+
+
         self.results_dir = '../results/'
+        
         self.html_folder = '../utils_html/'
+        
         self.amass_npz_fname = os.path.join(self.support_dir, 'github_data/dmpl_sample.npz')
         
         # Model parameters
@@ -143,7 +149,10 @@ class Config:
         self.ply_file = f"{self.support_dir}{self.file_name}.ply"
 
         #file_index = 0
-        self.obj_file =  f"{self.support_dir}{obj_file_name}.obj"    ## 0, 4
+        #self.obj_file =  f"{self.support_dir}{obj_file_name}.obj"    ## 0, 4
+        #self.obj_file =  f"{self.A_pose_dir}{obj_file_name}.obj"    ## 0, 4
+        self.obj_file =  f"{self.sit_pose_dir}{obj_file_name}.obj"    ## 0, 4
+
         self.downsampled_file =  f"{self.support_dir}{obj_file_name}_downsample.obj"    ## 0, 4
         
         self.parameter_file = f"{self.results_dir}{obj_file_name}_parameters.pt"
@@ -5114,7 +5123,7 @@ def evaluate_correspondence_quality(smpl_vertices, aligned_input_vertices, corre
     
     return distances
 
-def visualize_correspondence_quality(smpl_vertices, aligned_input_vertices, correspondence, output_path="correspondence_quality.png"):
+def visualize_correspondence_quality(smpl_vertices, aligned_input_vertices, correspondence, output_path="correspondence_quality.png",debug=False):
     """
     Visualize the quality of correspondence by coloring SMPL vertices based on distance to corresponding input vertices.
     
@@ -5207,7 +5216,9 @@ def visualize_correspondence_quality(smpl_vertices, aligned_input_vertices, corr
     plt.savefig(histogram_path, dpi=300, bbox_inches='tight')
     print(f"Histogram saved to {histogram_path}")
     
-    plt.show()
+    if(debug):
+        plt.show()
+     
 
 
 
@@ -5219,7 +5230,7 @@ import matplotlib.colors as mcolors
 
 def visualize_sparse_to_dense_correspondence(smpl_vertices, aligned_input_vertices, correspondence, 
                                             m=10, shift_distance=1.5, 
-                                            output_path="sparse_to_dense_correspondence.png"):
+                                            output_path="sparse_to_dense_correspondence.png",debug=False):
     """
     Create a visualization of correspondence between a sparse point cloud (SMPL) and 
     a dense point cloud (aligned input), with color-coding for corresponding vertices.
@@ -5264,12 +5275,12 @@ def visualize_sparse_to_dense_correspondence(smpl_vertices, aligned_input_vertic
         aligned_input_vertices, 
         correspondence, 
         smpl_colors,
-        output_path=output_path.replace('.png', '_focused.png')
+        output_path=output_path.replace('.png', '_focused.png'),debug=debug
     )
     
     return output_path
 def create_focused_correspondence_view(smpl_vertices, aligned_input_vertices, correspondence, 
-                                       smpl_colors, output_path="focused_correspondence.png"):
+                                       smpl_colors, output_path="focused_correspondence.png",debug=False):
     """
     Create a focused view showing only the matched vertices from both point clouds.
     Separates the point clouds with proper spacing and maintains equal aspect ratio.
@@ -5353,11 +5364,12 @@ def create_focused_correspondence_view(smpl_vertices, aligned_input_vertices, co
     plt.savefig(output_path, dpi=300, bbox_inches='tight')
     print(f"Focused visualization saved to {output_path}")
     
-    # Try to display
-    try:
-        plt.show()
-    except Exception as e:
-        print(f"Could not display interactive plot: {e}")
+    if(debug):
+        # Try to display
+        try:
+            plt.show()
+        except Exception as e:
+            print(f"Could not display interactive plot: {e}")
     
     return output_path
 

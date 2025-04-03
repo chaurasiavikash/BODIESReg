@@ -1,10 +1,10 @@
 from utils_main import *
-from utils_gui import *
+from utils_gui  import *
 
 original_directory = os.getcwd()
 ## inputs 
 ## inputs 
-obj_file_name =  '3DScan_009_03_mesh_open_high_clean'  ## file name without extension
+obj_file_name = 'test_obj'# '3DScan_009_03_mesh_open_high_clean'  ## file name without extension
 gender = 'male'  ## choose between "male", "female", and "neutral"
 
 # model to use 
@@ -16,7 +16,7 @@ model_name = "smplh"  ## choose between "smpl", smplx, and "smplh"
 debug = True
 num_iterations = 1
 downsampling = None    
-downsampling = 100000
+#downsampling = 100000
 
 
 ## registration process beings
