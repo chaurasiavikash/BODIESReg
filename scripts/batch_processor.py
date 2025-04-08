@@ -1,5 +1,5 @@
 from utils_main import *
-
+from utils_pose_correction  import *
 
 ## inputs 
 obj_file_name =  "3DScan_118_01_mesh_open"#"3DScan_107_01_x2_mesh_open"# '3DScan_009_01_mesh_open'# '3DScan_009_03_mesh_open_high_clean'  ## file name without extension
@@ -20,7 +20,27 @@ downsampling = None
 
 ## registration process beings
 
+def cleanup_gpu_memory():
+    # Delete all variables that might be holding tensors
+    for obj in gc.get_objects():
+        try:
+            if torch.is_tensor(obj) or (hasattr(obj, 'data') and torch.is_tensor(obj.data)):
+                del obj
+        except:
+            pass
+    
+    # Run garbage collection
+    gc.collect()
+    
+    # Clear CUDA cache
+    torch.cuda.empty_cache()
+    
+    # Print memory stats
+    print(f"GPU memory allocated: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+    print(f"GPU memory cached: {torch.cuda.memory_reserved() / 1e9:.2f} GB")
 
+# Use this after your optimization
+cleanup_gpu_memory()
 
 
 def main():
@@ -61,14 +81,37 @@ def main():
     aligned_input_vertices,transformation = mass_preserving_scale(aligned_input_vertices, smpl_vertices0)
     transformed_mesh = apply_transformation_to_mesh(transformed_mesh,transformation)
 
-    if(gender=="male"):
-        axis = np.array([0,0,1])
-        angle_degrees = 180
+    # if(gender=="male"):
+    #     axis = np.array([0,0,1])
+    #     angle_degrees = 180
 
-        transformed_mesh,_ = rotate_mesh_around_centroid(transformed_mesh, axis, angle_degrees)
-        aligned_input_vertices  = rotate_vertices_around_centroid(aligned_input_vertices, axis, angle_degrees)
+    #     transformed_mesh,_ = rotate_mesh_around_centroid(transformed_mesh, axis, angle_degrees)
+    #     aligned_input_vertices  = rotate_vertices_around_centroid(aligned_input_vertices, axis, angle_degrees)
 
     
+
+    ## correctign translation 
+    body_params = optimize_body_parameters(aligned_input_vertices,  
+        body_params, 
+        bm, 
+         ['trans' ], 
+        num_iterations= 500  ,#config.iterations['first_stage'], 
+        learning_rate=0.1
+    )
+
+    ## establishing correspondence for rotation after pose estimation 
+    # # Generate mesh with optimized parameters
+    body_output = bm(**body_params)
+    optimized_mesh = trimesh.Trimesh(
+        vertices=c2c(body_output.v[0]), 
+        faces=faces, 
+        vertex_colors=np.tile(colors['red'], (6890, 1))
+    )
+    smpl_vertices = optimized_mesh.vertices
+
+     
+
+
     ### 3. Apply the transformation to the mesh using the UI
     # # Create the GUI
     print("################################")
@@ -106,6 +149,9 @@ def main():
        debug=debug
     )
     
+
+
+
     
     ### first optimzing pose  
     
@@ -113,14 +159,36 @@ def main():
     print("################################")
     print('Step   5.  Optimize smpl keyjoints  to landmarks detected in step 4')
     print("################################") 
+    # optimized_params = optimize_pose_to_landmarks(smpl_landmarks,  
+    #     body_params, 
+    #     bm, 
+    #    [ 'root_orient','trans', 'pose_body'],#config.to_optimize['first_stage'], # 
+    #     num_iterations= num_iterations,#config.iterations['first_stage'], 
+    #     learning_rate=0.01
+    # )
+    
+
     optimized_params = optimize_pose_to_landmarks(smpl_landmarks,  
-        body_params, 
+       body_params, 
         bm, 
-       [ 'root_orient','trans', 'pose_body'],#config.to_optimize['first_stage'], # 
-        num_iterations= num_iterations,#config.iterations['first_stage'], 
+       [  'root_orient'],#
+        num_iterations= 500,#config.iterations['first_stage'], 
         learning_rate=0.01
     )
+ 
+ 
+    ### now using vposer for pose detection 
+    optimized_params = run_with_memory_cleanup(
+    estimate_pose_and_update_body_params_LBFGS,
+    smpl_landmarks,
+    optimized_params,
+    config.vposer_expr_dir,
+    bm,#config.vposer_body_model_dir,
+    device=comp_device
+    )
     
+    # Clear PyTorch cache
+    cleanup_gpu_memory()
     # # Generate mesh with optimized parameters
     body_output = bm(**optimized_params)
     optimized_mesh = trimesh.Trimesh(
@@ -131,6 +199,9 @@ def main():
 
     smpl_vertices = optimized_mesh.vertices
     
+
+     
+
     if(debug):
 
         visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices,output_path=f'../results/{obj_file_name}.png')
@@ -188,7 +259,7 @@ def main():
         optimized_params, 
         bm, 
         config.to_optimize['first_stage'], 
-        num_iterations= num_iterations  ,#config.iterations['first_stage'], 
+        num_iterations= 1000  ,#config.iterations['first_stage'], 
         learning_rate=0.005
     )
 
@@ -285,7 +356,7 @@ import time
 total_start_time = time.time()
 execution_times = []
 
-for i in range(1,len(obj_list)):
+for i in range(len(obj_list)):
     # Start timing this iteration
     iter_start_time = time.time()
     
@@ -296,6 +367,7 @@ for i in range(1,len(obj_list)):
     # Initialize configuration
     debug=False
     config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
+    config.obj_file =  f"{config.A_pose_dir}{obj_file_name}.obj"
     main()
     
     # End timing and record

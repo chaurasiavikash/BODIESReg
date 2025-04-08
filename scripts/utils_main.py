@@ -149,8 +149,8 @@ class Config:
         self.ply_file = f"{self.support_dir}{self.file_name}.ply"
 
         #file_index = 0
-        #self.obj_file =  f"{self.support_dir}{obj_file_name}.obj"    ## 0, 4
-        #self.obj_file =  f"{self.A_pose_dir}{obj_file_name}.obj"    ## 0, 4
+        self.obj_file =  f"{self.support_dir}{obj_file_name}.obj"    ## 0, 4
+        self.obj_file =  f"{self.A_pose_dir}{obj_file_name}.obj"    ## 0, 4
         self.obj_file =  f"{self.sit_pose_dir}{obj_file_name}.obj"    ## 0, 4
 
         self.downsampled_file =  f"{self.support_dir}{obj_file_name}_downsample.obj"    ## 0, 4
@@ -159,6 +159,11 @@ class Config:
         self.correspondence_file = f"{self.results_dir}{obj_file_name}_correspondence.npy"
         self.error_file = f"{self.results_dir}{obj_file_name}_error.png"
         
+        ## for pose correction
+        self.vposer_expr_dir = '../support_data/downloads/vposer_v2_05'
+        self.vposer_body_model_dir =    '../support_data/body_models/smplh/female/model.npz'
+        
+        self.vposer_body_model_dir =  f"{self.support_dir}/body_models/{self.model_name}/{self.subject_gender}/model.npz"
         # Frame selection
         self.fID =  0 # Frame ID to use from the motion sequence
         
@@ -562,6 +567,92 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         
         # Compute the loss (chamfer distance between model and target vertices)
         loss = chamfer_distance(model_vertices, input_vertices)
+        losses.append(loss.item())
+        
+        # Print the loss at regular intervals
+        if iteration % 100 == 0:
+            print(f"Iteration {iteration}: Loss = {loss.item():.6f}")
+        
+        # Backpropagation and optimization step
+        loss.backward()
+        optimizer.step()
+    
+    # End timing
+    end_time = time.time()
+    print(f"Optimization completed in {end_time - start_time:.2f} seconds")
+    
+    # Create the final optimized parameters dictionary
+    optimized_params = {k: v.clone() for k, v in body_params.items()}
+    for param_name, param in zip(params_to_optimize, parameters):
+        optimized_params[param_name] = param.detach()
+    
+    return optimized_params
+
+
+
+def optimize_body_parameters_hand(input_vertices, body_params, bm, params_to_optimize,  smpl_indices, 
+                            num_iterations=3000, learning_rate=0.01):
+    """
+    Optimizes the SMPL parameters to fit the input point cloud.
+    
+    Args:
+        input_vertices: Target input vertices for matching (numpy array)
+        body_params: Initial body parameters dictionary
+        bm: The BodyModel instance
+        params_to_optimize: List of parameters to optimize (e.g., ['pose_body', 'betas'])
+        num_iterations: Number of optimization iterations
+        learning_rate: Learning rate for the optimizer
+    
+    Returns:
+        optimized_params: Dictionary of optimized parameters
+    """
+    import time
+    import torch
+    import torch.optim as optim
+    
+    # Start timing
+    start_time = time.time()
+    
+    # Convert input vertices to a PyTorch tensor if not already
+    if not isinstance(input_vertices, torch.Tensor):
+        input_vertices = torch.tensor(input_vertices, dtype=torch.float32, device=comp_device)
+    
+    # Create a working copy of the parameters
+    params_copy = {k: v.clone() for k, v in body_params.items()}
+    
+    # Prepare parameters for optimization
+    parameters = []
+    for param_name in params_to_optimize:
+        if param_name in params_copy:
+            # Make parameter requires gradient
+            param = params_copy[param_name].clone().detach().requires_grad_(True)
+            params_copy[param_name] = param
+            parameters.append(param)
+        else:
+            print(f"Warning: Parameter '{param_name}' not found in body parameters.")
+    
+    # Set up the optimizer
+    optimizer = optim.Adam(parameters, lr=learning_rate)
+    
+    # Optimization loop
+    losses = []
+    for iteration in range(num_iterations):
+        optimizer.zero_grad()
+        
+        # Update the parameters dictionary with current values
+        for param_name, param in zip(params_to_optimize, parameters):
+            params_copy[param_name] = param
+        
+        # Forward pass through the body model
+        body_output = bm(**params_copy)
+        
+        # Extract vertices
+        model_vertices = body_output.v[0][smpl_indices]  # segmented indices
+        
+        # Compute the loss (chamfer distance between model and target vertices)
+        
+        loss =   torch.mean((model_vertices - input_vertices) ** 2)
+        #chamfer_distance_hand(model_vertices, input_vertices,right_hand_smpl_indices, right_hand_input_indices)
         losses.append(loss.item())
         
         # Print the loss at regular intervals
@@ -3886,6 +3977,176 @@ def print_landmark_report(front_landmarks,side_landmarks):
         print(f"Minimum Z difference: {min(good_diffs):.4f}")
   
 
+
+def conditionally_swap_left_right_landmarks(combined_landmarks):
+    """
+    Conditionally swap left and right landmarks based on body structural analysis.
+    Uses multiple reference points to determine body orientation and correct left/right assignments.
+    
+    Args:
+        combined_landmarks: List of dictionaries containing landmark data
+        
+    Returns:
+        corrected_landmarks: List of dictionaries with corrected landmarks
+    """
+    import copy
+    import numpy as np
+    
+    # Create a deep copy to avoid modifying the original
+    corrected_landmarks = copy.deepcopy(combined_landmarks)
+    
+    # Create a dictionary for easy access to landmarks
+    landmark_dict = {lm['name']: lm for lm in corrected_landmarks}
+    
+    # Check if we have all necessary landmarks for determining orientation
+    required_landmarks = ['nose', 'left_shoulder', 'right_shoulder', 'left_hip', 'right_hip']
+    if not all(lm in landmark_dict for lm in required_landmarks):
+        print("Warning: Missing key landmarks. Cannot determine orientation reliably.")
+        return corrected_landmarks
+    
+    # Get coordinates for key body parts
+    nose_coord = np.array(landmark_dict['nose']['point_3d'])
+    left_shoulder_coord = np.array(landmark_dict['left_shoulder']['point_3d'])
+    right_shoulder_coord = np.array(landmark_dict['right_shoulder']['point_3d'])
+    left_hip_coord = np.array(landmark_dict['left_hip']['point_3d'])
+    right_hip_coord = np.array(landmark_dict['right_hip']['point_3d'])
+    
+    # Calculate midpoints
+    shoulder_midpoint = (left_shoulder_coord + right_shoulder_coord) / 2
+    hip_midpoint = (left_hip_coord + right_hip_coord) / 2
+    
+    # Step 1: Determine if body is upright or upside down
+    is_upright = shoulder_midpoint[2] > hip_midpoint[2]
+    
+    print(f"Body orientation: {'Upright' if is_upright else 'Upside down'}")
+    
+    # Step 2: Determine facing direction (±y)
+    # For an upright body, check if the nose is in front of or behind the shoulder midpoint
+    # For an upside-down body, the logic is reversed
+    
+    # Vector from hip midpoint to shoulder midpoint (defines the body's vertical axis)
+    vertical_axis = shoulder_midpoint - hip_midpoint
+    
+    # Vector from shoulder midpoint to nose
+    to_nose = nose_coord - shoulder_midpoint
+    
+    # Project the to_nose vector onto the y-axis to determine facing direction
+    # We assume the coordinate system has y pointing forward/backward
+    facing_positive_y = None
+    
+    if is_upright:
+        # In upright pose, positive y direction is determined by nose position relative to shoulders
+        facing_positive_y = to_nose[1] > 0
+    else:
+        # In upside-down pose, the logic is reversed
+        facing_positive_y = to_nose[1] < 0
+    
+    print(f"Body is facing: {'+y' if facing_positive_y else '-y'} direction")
+    
+    # Step 3: Check if left/right assignment is correct
+    # This depends on both the upright status and facing direction
+    needs_swap = False
+    
+    # Calculate shoulder width vector (from right to left shoulder)
+    shoulder_width_vector = left_shoulder_coord - right_shoulder_coord
+    
+    # Calculate hip width vector (from right to left hip)
+    hip_width_vector = left_hip_coord - right_hip_coord
+    
+    # In standard anatomical position (upright, facing -y), 
+    # the x-component of these vectors should be positive 
+    # (left shoulder/hip has greater x value than right)
+    
+    # Analyze both shoulders and hips for a more robust determination
+    shoulder_correct = shoulder_width_vector[0] > 0
+    hip_correct = hip_width_vector[0] > 0
+    
+    # Adjust expected orientation based on body position
+    if facing_positive_y:
+        # If facing +y, we expect the opposite x-ordering
+        shoulder_correct = not shoulder_correct
+        hip_correct = not hip_correct
+    
+    # Take a "vote" from shoulders and hips
+    # If both suggest incorrectness, we swap
+    # If they disagree, we trust the shoulders more
+    if not shoulder_correct:
+        if not hip_correct:
+            # Both suggest swap is needed
+            needs_swap = True
+            print("Both shoulders and hips suggest incorrect left/right assignment")
+        else:
+            # Shoulders suggest swap, hips don't
+            # We trust shoulders more for upper body
+            needs_swap = True
+            print("Shoulders suggest incorrect left/right assignment (overriding hips)")
+    elif not hip_correct:
+        # Shoulders say no swap, hips say swap
+        # If available, check additional evidence from knees or elbows
+        if 'left_knee' in landmark_dict and 'right_knee' in landmark_dict:
+            knee_vector = np.array(landmark_dict['left_knee']['point_3d']) - np.array(landmark_dict['right_knee']['point_3d'])
+            knee_correct = knee_vector[0] > 0
+            if facing_positive_y:
+                knee_correct = not knee_correct
+            
+            if not knee_correct:
+                # Knees agree with hips
+                needs_swap = True
+                print("Hips and knees suggest incorrect left/right assignment (overriding shoulders)")
+        else:
+            # No additional evidence, trust shoulders
+            print("Shoulders and hips disagree, trusting shoulders (no swap)")
+    
+    # If no swap needed, return the original copy
+    if not needs_swap:
+        print("No swap needed - returning original landmarks")
+        return corrected_landmarks
+    
+    print("Swapping left and right landmarks...")
+    
+    # Define pairs of left-right landmarks to swap
+    swap_pairs = [
+        ("left_eye_inner", "right_eye_inner"),
+        ("left_eye", "right_eye"),
+        ("left_eye_outer", "right_eye_outer"),
+        ("left_ear", "right_ear"),
+        ("mouth_left", "mouth_right"),
+        ("left_shoulder", "right_shoulder"),
+        ("left_elbow", "right_elbow"),
+        ("left_wrist", "right_wrist"),
+        ("left_pinky", "right_pinky"),
+        ("left_index", "right_index"),
+        ("left_thumb", "right_thumb"),
+        ("left_hip", "right_hip"),
+        ("left_knee", "right_knee"),
+        ("left_ankle", "right_ankle"),
+        ("left_heel", "right_heel"),
+        ("left_foot_index", "right_foot_index")
+    ]
+    
+    # Swap the coordinates for each pair
+    swapped_count = 0
+    for left_name, right_name in swap_pairs:
+        # Ensure both landmarks exist
+        if left_name in landmark_dict and right_name in landmark_dict:
+            left_landmark = landmark_dict[left_name]
+            right_landmark = landmark_dict[right_name]
+            
+            # Swap their coordinates
+            left_landmark['point_3d'], right_landmark['point_3d'] = (
+                right_landmark['point_3d'], left_landmark['point_3d']
+            )
+            
+            # Swap confidences too
+            left_landmark['combined_visibility'], right_landmark['combined_visibility'] = (
+                right_landmark['combined_visibility'], left_landmark['combined_visibility']
+            )
+            
+            swapped_count += 1
+    
+    print(f"Swapped coordinates for {swapped_count} pairs of left-right landmarks")
+    return corrected_landmarks
+
 def estimate_pose_from_point_cloud(aligned_points,  projection_info, output_dir='.',debug=True):
     """
     Main function to estimate SMPL pose parameters from aligned point cloud.
@@ -3941,7 +4202,7 @@ def estimate_pose_from_point_cloud(aligned_points,  projection_info, output_dir=
     )
 
 
- 
+    combined_landmarks = conditionally_swap_left_right_landmarks(combined_landmarks)
 
     # Now you can use the SMPL keypoints
     # Printing method for when combined_landmarks is a list of dictionaries
@@ -3953,6 +4214,10 @@ def estimate_pose_from_point_cloud(aligned_points,  projection_info, output_dir=
         print(f"Mediapipe Keypoint {idx} ({keypoint_name}): {point_3d}, Confidence: {combined_vis:.2f}")
     ## translate to the point cloud 
     #combined_landmarks = translate_landmarks_to_pointcloud_centroid_with_z_align(combined_landmarks, aligned_points)
+    
+
+    ## saving mediapipe output
+     
 
     # You can now access detailed information about which landmarks were detected
     print(f"Landmarks detected in both views: {[landmark_report['visibility_stats'][idx]['name'] for idx in landmark_report['detected_in_both']]}")
