@@ -138,12 +138,7 @@ class Config:
             'second_stage': 10000 # Detailed optimization
         }
         
-        # File selection
-        # File selection
-        self.file_options = ['judith_data_coarse', 'body_female', 'mri_freev', 'body_male_crouch']
-        self.obj_options = ['3DScan_009_03_mesh_open_high_clean','3DScan_009_03_mesh_open_low','3DScan_009_01_mesh_open','3DScan_009_03_mesh_open','3DScan_010_01_mesh_open','3DScan_010_03_mesh_open'
-                           ,'3DScan_107_01_x2_mesh_open', '3DScan_107_03_mesh_open','3DScan_118_01_mesh_open','3DScan_118_03_mesh_open']
-        
+          
         
         self.file_name =  obj_file_name# self.file_options[0]  # Change index to select different file
         self.ply_file = f"{self.support_dir}{self.file_name}.ply"
@@ -152,18 +147,26 @@ class Config:
         self.obj_file =  f"{self.support_dir}{obj_file_name}.obj"    ## 0, 4
         self.obj_file =  f"{self.A_pose_dir}{obj_file_name}.obj"    ## 0, 4
         self.obj_file =  f"{self.sit_pose_dir}{obj_file_name}.obj"    ## 0, 4
+        
 
-        self.downsampled_file =  f"{self.support_dir}{obj_file_name}_downsample.obj"    ## 0, 4
-        
-        self.parameter_file = f"{self.results_dir}{obj_file_name}_parameters.pt"
-        self.correspondence_file = f"{self.results_dir}{obj_file_name}_correspondence.npy"
-        self.error_file = f"{self.results_dir}{obj_file_name}_error.png"
-        
         ## for pose correction
         self.vposer_expr_dir = '../support_data/downloads/vposer_v2_05'
         self.vposer_body_model_dir =    '../support_data/body_models/smplh/female/model.npz'
-        
         self.vposer_body_model_dir =  f"{self.support_dir}/body_models/{self.model_name}/{self.subject_gender}/model.npz"
+        
+        self.downsampled_file =  f"{self.support_dir}{obj_file_name}_downsample.obj"    ## 0, 4
+        # for saving results   
+        self.parameter_file = f"{self.results_dir}{obj_file_name}_parameters.pt"
+        self.correspondence_file = f"{self.results_dir}{obj_file_name}_correspondence.npy"
+        self.error_file = f"{self.results_dir}{obj_file_name}_error.png"
+        self.joints_original_path = f"{self.results_dir}{obj_file_name}_joints_original.json"
+        self.joints_smpl_path = f"{self.results_dir}{obj_file_name}_joints_smpl.json"
+        self.registered_vertices = f"{self.results_dir}{obj_file_name}_vertices.npy"
+        self.smpl_vertices =  f"{self.results_dir}{obj_file_name}_smpl_vertices.npy"
+        self.smpl_object =  f"{self.results_dir}{obj_file_name}_smpl_object.obj"
+        self.segmentation = f"{self.results_dir}{obj_file_name}_segmentation.json"
+        self.segmentation_reduced = f"{self.results_dir}{obj_file_name}_segmentation_reduced.json"
+
         # Frame selection
         self.fID =  0 # Frame ID to use from the motion sequence
         
@@ -1041,178 +1044,442 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
     
     return optimized_params
 ### mesh preprocessing code 
-def mass_preserving_scale(input_vertices, target_vertices):
+ 
+
+def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
     """
-    Scale to preserve mass/volume between input and target.
+    Load a mesh file, align it with SMPL mesh, and create a transformed mesh
+    with mass preservation scaling.
     
     Args:
-        input_vertices: Numpy array of input vertices to scale
-        target_vertices: Numpy array of target vertices
+        config: Configuration object
+        smpl_vertices: Vertices of the SMPL mesh for alignment
         
     Returns:
-        scaled_vertices: Scaled input vertices
-        transformation: Dictionary containing all transformation parameters
+        aligned_input_vertices: Aligned input vertices (point-to-point with SMPL)
+        original_vertices: Original untransformed vertices
+        transformed_mesh: Open3D mesh object with all transformations applied
+        transformation_params: Combined transformation parameters
     """
+    import open3d as o3d
     import numpy as np
+    import pymeshlab
+    import copy
     from scipy.spatial import ConvexHull
     
-    # Calculate approximate volumes using convex hull
+    print(f"Loading mesh file: {config.obj_file}")
+    
+    # Load the original mesh
+    original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+    input_vertices = np.asarray(original_mesh.vertices)
+    original_vertices = input_vertices.copy()  # Save original vertices
+    
+    # Check if the mesh has vertex colors
+    has_colors = original_mesh.has_vertex_colors()
+    if has_colors:
+        print("Original mesh has vertex colors - these will be preserved")
+        original_colors = np.asarray(original_mesh.vertex_colors)
+    
+    input_count = len(input_vertices)
+    target_count = len(smpl_vertices)
+    
+    print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
+    
+    # Step 1: Downsample if needed
+    if input_count > target_count:
+        try:
+            # Use PyMeshLab for decimation
+            ms = pymeshlab.MeshSet()
+            ms.load_new_mesh(config.obj_file)
+            
+            # Apply decimation
+            ms.apply_filter(
+                'meshing_decimation_quadric_edge_collapse',
+                targetfacenum=target_count,
+                qualitythr=0.2,
+                preserveboundary=False,
+                preservetopology=False,
+                optimalplacement=True
+            )
+            
+            # Extract vertices directly
+            mesh = ms.current_mesh()
+            decimated_vertices = mesh.vertex_matrix()
+            print(f"After PyMeshLab decimation: {len(decimated_vertices)} vertices")
+            
+        except Exception as e:
+            print(f"PyMeshLab decimation failed: {e}")
+            print("Using Open3D voxel downsampling instead")
+            
+            # Create a point cloud for voxel downsampling
+            temp_pcd = o3d.geometry.PointCloud()
+            temp_pcd.points = o3d.utility.Vector3dVector(input_vertices)
+            
+            # Fallback to voxel downsampling
+            voxel_size = 0.01 * (input_count / target_count)**(1/3)
+            downsampled_pcd = temp_pcd.voxel_down_sample(voxel_size=voxel_size)
+            decimated_vertices = np.asarray(downsampled_pcd.points)
+            print(f"After voxel downsampling: {len(decimated_vertices)} vertices")
+    else:
+        decimated_vertices = input_vertices
+    
+    # Step 2: Exact point count matching
+    current_count = len(decimated_vertices)
+    
+    if current_count > target_count:
+        # Downsample to exact count
+        indices = np.linspace(0, current_count-1, target_count, dtype=int)
+        matched_vertices = decimated_vertices[indices]
+    elif current_count < target_count:
+        # Upsample to exact count
+        to_add = target_count - current_count
+        indices = np.random.choice(current_count, to_add, replace=True)
+        noise = np.random.normal(0, 0.001, (to_add, 3))
+        extra_points = decimated_vertices[indices] + noise
+        matched_vertices = np.vstack([decimated_vertices, extra_points])
+    else:
+        matched_vertices = decimated_vertices
+    
+    print(f"Matched point cloud has {len(matched_vertices)} vertices")
+    
+    # Step 3: Alignment and get transformation parameters
+    aligned_vertices, transform_params = align_and_get_transform(matched_vertices, smpl_vertices)
+    
+    print(f"Aligned input to match SMPL orientation")
+    
+    # Step 4: Apply mass-preserving scaling to aligned vertices
+    print("Applying mass-preserving scaling...")
+    
+    # Calculate mass-preserving scale
     try:
-        input_hull = ConvexHull(input_vertices)
-        target_hull = ConvexHull(target_vertices)
+        input_hull = ConvexHull(aligned_vertices)
+        target_hull = ConvexHull(smpl_vertices)
         
         # Get the volume ratio
         volume_ratio = target_hull.volume / input_hull.volume
         
         # Scale factor is cube root of volume ratio (to convert 3D volume to 1D scale)
-        scale_factor = volume_ratio ** (1/3)
-        print(f"Volume-preserving scale factor: {scale_factor:.4f}")
+        mass_scale_factor = volume_ratio ** (1/3)
+        print(f"Volume-preserving scale factor: {mass_scale_factor:.4f}")
         
         # Get original centroids
-        input_centroid = np.mean(input_vertices, axis=0)
-        target_centroid = np.mean(target_vertices, axis=0)
-        
-        # Calculate initial translation vector
-        initial_translation = target_centroid - input_centroid
+        input_centroid = np.mean(aligned_vertices, axis=0)
+        target_centroid = np.mean(smpl_vertices, axis=0)
         
         # Apply the scaling (but not translation yet)
-        centered = input_vertices - input_centroid
-        scaled = centered * scale_factor
+        centered = aligned_vertices - input_centroid
+        scaled_aligned = centered * mass_scale_factor
         
-        # Calculate the centroid of the scaled vertices
-        scaled_centroid = np.mean(scaled, axis=0)
-        
-        # Calculate the final translation to match centroids exactly
-        # This accounts for any numerical imprecisions in the scaling process
-        final_translation = target_centroid - scaled_centroid
-        
-        # Apply the final translation
-        scaled_vertices = scaled + target_centroid
+        # Calculate final translation to match centroids
+        final_aligned = scaled_aligned + target_centroid
         
         # Verify alignment of centroids
-        final_centroid = np.mean(scaled_vertices, axis=0)
+        final_centroid = np.mean(final_aligned, axis=0)
         centroid_error = np.linalg.norm(final_centroid - target_centroid)
-        
         print(f"Centroid alignment error: {centroid_error:.9f}")
         
-        # Store all transformation parameters
-        transformation = {
-            'scale_factor': scale_factor,
-            'input_centroid': input_centroid,
-            'scaled_centroid': scaled_centroid,
-            'target_centroid': target_centroid,
-            'initial_translation': initial_translation,
-            'final_translation': final_translation,
-            'input_volume': input_hull.volume,
-            'target_volume': target_hull.volume,
-            'volume_ratio': volume_ratio,
-            'centroid_error': centroid_error,
-            'method': 'mass_preserving'
-        }
-        
-        return scaled_vertices, transformation
+        # Store mass-preserving parameters in the transformation dict
+        transform_params['mass_scale_factor'] = mass_scale_factor
+        transform_params['mass_volume_ratio'] = volume_ratio
+        transform_params['mass_centroid_error'] = centroid_error
         
     except Exception as e:
         print(f"Convex hull calculation failed: {e}")
         print("Falling back to bounding box method")
         
         # Fallback to bounding box method
-        input_min = np.min(input_vertices, axis=0)
-        input_max = np.max(input_vertices, axis=0)
+        input_min = np.min(aligned_vertices, axis=0)
+        input_max = np.max(aligned_vertices, axis=0)
         input_volume = np.prod(input_max - input_min)
         
-        target_min = np.min(target_vertices, axis=0)
-        target_max = np.max(target_vertices, axis=0)
+        target_min = np.min(smpl_vertices, axis=0)
+        target_max = np.max(smpl_vertices, axis=0)
         target_volume = np.prod(target_max - target_min)
         
         volume_ratio = target_volume / input_volume
-        scale_factor = volume_ratio ** (1/3)
+        mass_scale_factor = volume_ratio ** (1/3)
         
         input_centroid = (input_max + input_min) / 2
         target_centroid = (target_max + target_min) / 2
         
         # Apply scaling
-        centered = input_vertices - input_centroid
-        scaled = centered * scale_factor
-        
-        # Calculate scaled centroid
-        scaled_centroid = np.mean(scaled, axis=0)
-        
-        # Calculate final translation
-        final_translation = target_centroid - scaled_centroid
+        centered = aligned_vertices - input_centroid
+        scaled_aligned = centered * mass_scale_factor
         
         # Apply final translation
-        scaled_vertices = scaled + target_centroid
+        final_aligned = scaled_aligned + target_centroid
         
-        # Verify alignment
-        final_centroid = np.mean(scaled_vertices, axis=0)
-        centroid_error = np.linalg.norm(final_centroid - target_centroid)
-        
-        print(f"Centroid alignment error (bounding box method): {centroid_error:.9f}")
-        
-        transformation = {
-            'scale_factor': scale_factor,
-            'input_centroid': input_centroid,
-            'scaled_centroid': scaled_centroid,
-            'target_centroid': target_centroid,
-            'initial_translation': target_centroid - input_centroid,
-            'final_translation': final_translation,
-            'input_volume': input_volume,
-            'target_volume': target_volume,
-            'volume_ratio': volume_ratio,
-            'centroid_error': centroid_error,
-            'method': 'bounding_box'
-        }
-        
-        return scaled_vertices, transformation
-
-def apply_transformation_to_mesh(mesh, transformation):
-    """
-    Apply a transformation to a mesh using parameters from mass_preserving_scale.
+        # Store mass-preserving parameters in the transformation dict
+        transform_params['mass_scale_factor'] = mass_scale_factor
+        transform_params['mass_volume_ratio'] = volume_ratio
+        transform_params['mass_method'] = 'bounding_box'
     
-    Args:
-        mesh: Open3D mesh object to transform
-        transformation: Dictionary containing transformation parameters
-        
-    Returns:
-        transformed_mesh: Transformed Open3D mesh
-    """
-    import numpy as np
-    import copy
-    import open3d as o3d
+    # Update aligned vertices with the mass-preserved version
+    aligned_vertices = final_aligned
     
-    # Create a deep copy of the mesh to avoid modifying the original
-    transformed_mesh = copy.deepcopy(mesh)
+    # Step 5: Update scale factor to include both alignment and mass-preservation
+    total_scale_factor = transform_params['scale_factor'] * mass_scale_factor
+    transform_params['total_scale_factor'] = total_scale_factor
     
-    # Get mesh vertices as numpy array
-    vertices = np.asarray(transformed_mesh.vertices)
+    # Step 6: Apply all transformations to original mesh to create transformed mesh
+    print("Applying complete transformation to create transformed mesh...")
     
     # Extract transformation parameters
-    scale_factor = transformation['scale_factor']
-    input_centroid = transformation['input_centroid']
-    target_centroid = transformation['target_centroid']
+    source_centroid = transform_params['source_centroid']
+    rotation_matrix1 = transform_params['rotation_matrix1']
+    rotation_matrix2 = transform_params['rotation_matrix2']
+    rotation_matrix3 = transform_params['rotation_matrix3']
+    scale_factor = transform_params['scale_factor']
     
-    # Apply the transformation - same sequence as in mass_preserving_scale
-    # 1. Center the vertices on the input centroid
-    centered = vertices - input_centroid
+    # Apply transformation steps to original vertices
+    # 1. Center vertices
+    centered_vertices = original_vertices - source_centroid
     
-    # 2. Apply scaling
-    scaled = centered * scale_factor
+    # 2. Apply rotations
+    rotated_vertices = centered_vertices @ rotation_matrix1.T
+    twice_rotated_vertices = rotated_vertices @ rotation_matrix2.T
+    thrice_rotated_vertices = twice_rotated_vertices @ rotation_matrix3.T
     
-    # 3. Translate to target centroid
-    transformed_vertices = scaled + target_centroid
+    # 3. Apply original scaling
+    scaled_vertices = thrice_rotated_vertices * scale_factor
     
-    # Update the mesh with transformed vertices
+    # 4. Apply final translation based on alignment method
+    if 'minmax_translation' in transform_params:
+        # Using min-max centroid alignment
+        minmax_translation = transform_params['minmax_translation']
+        intermediate_vertices = scaled_vertices + minmax_translation
+        print(f"Using min-max centroid alignment with translation: {minmax_translation}")
+    elif 'min_values_offset' in transform_params and transform_params['min_values_offset'] is not None:
+        # Using min values alignment
+        min_values_offset = transform_params['min_values_offset']
+        intermediate_vertices = scaled_vertices + min_values_offset
+        print("Using min values alignment")
+    else:
+        # Using central axis alignment
+        if 'central_axis' in transform_params and 'alignment_offset' in transform_params:
+            central_axis = transform_params['central_axis']
+            alignment_offset = transform_params['alignment_offset']
+            offset_vector = alignment_offset * central_axis
+            intermediate_aligned = scaled_vertices + offset_vector
+        else:
+            # If using simplified alignment (just matching centroids)
+            intermediate_aligned = scaled_vertices
+            print("Using simplified centroid alignment")
+        
+        # Apply target centroid translation
+        target_centroid = transform_params['target_centroid']
+        intermediate_vertices = intermediate_aligned + target_centroid
+    
+    # 5. Apply any additional translations
+    if 'translations' in transform_params and transform_params['translations']:
+        print(f"Applying {len(transform_params['translations'])} additional translations")
+        
+        # Apply all translations in order
+        for i, translation in enumerate(transform_params['translations']):
+            translation_vector = translation['vector']
+            print(f"  Translation {i+1}: {translation_vector} (direction: {translation['direction']}, amount: {translation['amount']})")
+            intermediate_vertices = intermediate_vertices + translation_vector
+    
+    # 6. Apply mass-preserving scale transformation
+    intermediate_centroid = np.mean(intermediate_vertices, axis=0)
+    mass_centered = intermediate_vertices - intermediate_centroid
+    mass_scaled = mass_centered * mass_scale_factor
+    transformed_vertices = mass_scaled + target_centroid
+    
+    # Create transformed mesh
+    transformed_mesh = o3d.geometry.TriangleMesh()
     transformed_mesh.vertices = o3d.utility.Vector3dVector(transformed_vertices)
+    transformed_mesh.triangles = original_mesh.triangles
     
-    # Recalculate normals
+    # Copy texture information if available
+    if hasattr(original_mesh, 'triangle_uvs') and len(original_mesh.triangle_uvs) > 0:
+        transformed_mesh.triangle_uvs = original_mesh.triangle_uvs
+    if hasattr(original_mesh, 'triangle_material_ids') and len(original_mesh.triangle_material_ids) > 0:
+        transformed_mesh.triangle_material_ids = original_mesh.triangle_material_ids
+    if hasattr(original_mesh, 'textures') and len(original_mesh.textures) > 0:
+        transformed_mesh.textures = original_mesh.textures
+    
+    # Apply colors
+    if has_colors:
+        # Use original colors
+        transformed_mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
+    
+    # Compute normals
     transformed_mesh.compute_vertex_normals()
     
-    # Return the transformed mesh
-    return transformed_mesh
+    return aligned_vertices, original_vertices, original_colors,transformed_mesh, transform_params
 
 
 
+def apply_inverse_transformation(vertices, transform_params):
+    """
+    Apply the inverse of all transformations to get back to the original vertices.
+    
+    Args:
+        vertices: Numpy array of vertices to inverse transform
+        transform_params: Transformation parameters dictionary from load_align_and_transform_mesh_with_mass_preservation
+        
+    Returns:
+        inverse_transformed_vertices: Vertices after applying inverse transformations
+    """
+    import numpy as np
+    
+
+     
+    if isinstance(vertices, torch.Tensor):
+        is_tensor = True
+        device = vertices.device
+        transformed_vertices = vertices.clone()
+    else:
+        is_tensor = False
+        transformed_vertices = vertices.copy()
+
+    
+
+    print("Applying inverse transformations...")
+    transformed_vertices = vertices.copy()
+    
+    # Extract transformation parameters
+    target_centroid = transform_params['target_centroid']
+    source_centroid = transform_params['source_centroid']
+    rotation_matrix1 = transform_params['rotation_matrix1']
+    rotation_matrix2 = transform_params['rotation_matrix2']
+    rotation_matrix3 = transform_params['rotation_matrix3']
+    scale_factor = transform_params['scale_factor']
+    mass_scale_factor = transform_params.get('mass_scale_factor', 1.0)
+    
+    # Calculate current centroid
+    current_centroid = np.mean(transformed_vertices, axis=0)
+    
+    # 1. First, undo the mass-preserving scale which is centered on target_centroid
+    if 'mass_scale_factor' in transform_params:
+        # Center vertices on target centroid
+        centered = transformed_vertices - target_centroid
+        # Apply inverse scaling
+        inverse_mass_scaled = centered / mass_scale_factor
+        # Move back to target centroid
+        transformed_vertices = inverse_mass_scaled + target_centroid
+    
+    # 2. Undo additional translations (in reverse order)
+    if 'translations' in transform_params and transform_params['translations']:
+        for translation in reversed(transform_params['translations']):
+            translation_vector = translation['vector']
+            transformed_vertices = transformed_vertices - translation_vector
+    
+    # 3. Determine and undo final alignment translation
+    if 'minmax_translation' in transform_params:
+        # Remove min-max translation
+        minmax_translation = transform_params['minmax_translation']
+        transformed_vertices = transformed_vertices - minmax_translation
+    elif 'min_values_offset' in transform_params and transform_params['min_values_offset'] is not None:
+        # Remove min values offset
+        min_values_offset = transform_params['min_values_offset']
+        transformed_vertices = transformed_vertices - min_values_offset
+    else:
+        # For centroid-based alignment:
+        
+        # First remove the target_centroid translation
+        intermediate_vertices = transformed_vertices - target_centroid
+        
+        # Remove central axis alignment if present
+        if 'central_axis' in transform_params and 'alignment_offset' in transform_params:
+            central_axis = transform_params['central_axis']
+            alignment_offset = transform_params['alignment_offset']
+            offset_vector = alignment_offset * central_axis
+            transformed_vertices = intermediate_vertices - offset_vector
+        else:
+            transformed_vertices = intermediate_vertices
+    
+    # 4. Inverse of original scaling
+    transformed_vertices = transformed_vertices / scale_factor
+    
+    # 5. Inverse of three rotations (in reverse order)
+    transformed_vertices = transformed_vertices @ rotation_matrix3
+    transformed_vertices = transformed_vertices @ rotation_matrix2
+    transformed_vertices = transformed_vertices @ rotation_matrix1
+    
+    # 6. Add back the source centroid
+    inverse_transformed_vertices = transformed_vertices + source_centroid
+    
+    # Calculate and print centroid error for verification
+    reconstructed_centroid = np.mean(inverse_transformed_vertices, axis=0)
+    original_centroid = source_centroid
+    centroid_error = np.linalg.norm(reconstructed_centroid - original_centroid)
+    print(f"Centroid error after inverse transformation: {centroid_error:.9f}")
+    
+    # At the end of the function
+    if is_tensor:
+        return torch.tensor(inverse_transformed_vertices, device=device)
+    else:
+        return inverse_transformed_vertices
+    
+     
+
+def translate_to_match_centroid(input1, input2, original):
+    """
+    Translates two point clouds to match the centroid of an original point cloud.
+    Supports both NumPy arrays and PyTorch tensors.
+    
+    Args:
+        input1: First point cloud as numpy array or PyTorch tensor (N, 3)
+        input2: Second point cloud as numpy array or PyTorch tensor (M, 3)
+        original: Original point cloud as numpy array or PyTorch tensor (K, 3)
+        
+    Returns:
+        translated_input1: Input1 translated to match original's centroid
+        translated_input2: Input2 translated to match original's centroid
+    """
+    import numpy as np
+    import torch
+    
+    # Check types and convert as needed
+    input1_is_tensor = isinstance(input1, torch.Tensor)
+    input2_is_tensor = isinstance(input2, torch.Tensor)
+    original_is_tensor = isinstance(original, torch.Tensor)
+    
+    # Store original device if tensors
+    device1 = input1.device if input1_is_tensor else None
+    device2 = input2.device if input2_is_tensor else None
+    
+    # Convert tensors to numpy for calculation if needed
+    input1_np = input1.detach().cpu().numpy() if input1_is_tensor else input1
+    input2_np = input2.detach().cpu().numpy() if input2_is_tensor else input2
+    original_np = original.detach().cpu().numpy() if original_is_tensor else original
+    
+    # Calculate centroids
+    input1_centroid = np.mean(input1_np, axis=0)
+    input2_centroid = np.mean(input2_np, axis=0)
+    original_centroid = np.mean(original_np, axis=0)
+    
+    # Calculate translation vectors
+    translation1 = original_centroid - input1_centroid
+    translation2 = translation1
+    
+    # Apply translations
+    translated_input1_np = input1_np + translation1
+    translated_input2_np = input2_np + translation2
+    
+    # Verify results
+    final_centroid1 = np.mean(translated_input1_np, axis=0)
+    final_centroid2 = np.mean(translated_input2_np, axis=0)
+    
+    error1 = np.linalg.norm(final_centroid1 - original_centroid)
+    error2 = np.linalg.norm(final_centroid2 - original_centroid)
+    
+    print(f"Centroid translation errors: input1={error1:.9f}, input2={error2:.9f}")
+    
+    # Convert back to tensors if input was tensors
+    if input1_is_tensor:
+        translated_input1 = torch.tensor(translated_input1_np, device=device1)
+    else:
+        translated_input1 = translated_input1_np
+        
+    if input2_is_tensor:
+        translated_input2 = torch.tensor(translated_input2_np, device=device2)
+    else:
+        translated_input2 = translated_input2_np
+    
+    return translated_input1, translated_input2
 def apply_transformation_to_mesh_UI(mesh, transformation):
     """
     Apply a transformation to a mesh using parameters from VertexAlignerGUI.
@@ -1369,49 +1636,50 @@ def scale_vertices_using_bounding_box(input_vertices, target_vertices):
     return scaled_vertices
 
 import pymeshlab
-def load_and_align_mesh(config, smpl_vertices, input_file=None, return_transform=True):
+ 
+    
+def load_align_and_transform_mesh(config, smpl_vertices):
     """
-    Load either a point cloud or mesh file, decimate it, align with SMPL mesh,
-    and optionally return transformation parameters.
+    Load a mesh file, align it with SMPL mesh, and create a transformed mesh.
+    Combines the functionality of load_and_align_mesh and transform_obj_without_visualization.
     
     Args:
         config: Configuration object
         smpl_vertices: Vertices of the SMPL mesh for alignment
-        input_file: Path to input file (PLY or OBJ). If None, uses config.ply_file
-        return_transform: Whether to return transformation parameters
         
     Returns:
-        aligned_input_vertices: Aligned input point cloud/mesh vertices
-        transform_params: Dict with transformation parameters (if return_transform=True)
+        aligned_input_vertices: Aligned input vertices (point-to-point with SMPL)
+        original_vertices: Original untransformed vertices
+        transformed_mesh: Open3D mesh object with transformations applied
     """
-    # Determine input file
-    file_path = input_file if input_file else config.ply_file
-    file_extension = os.path.splitext(file_path)[1].lower()
+    import open3d as o3d
+    import numpy as np
+    import pymeshlab
     
-    # Load vertices based on file type
-    if file_extension == '.ply':
-        # Load as point cloud
-        input_pcd = o3d.io.read_point_cloud(file_path)
-        input_vertices = np.asarray(input_pcd.points)
-    elif file_extension == '.obj':
-        # Load as mesh
-        mesh = o3d.io.read_triangle_mesh(file_path)
-        input_vertices = np.asarray(mesh.vertices)
-    else:
-        raise ValueError(f"Unsupported file format: {file_extension}. Use .ply or .obj")
+    print(f"Loading mesh file: {config.obj_file}")
+    
+    # Load the original mesh
+    original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+    input_vertices = np.asarray(original_mesh.vertices)
+    original_vertices = input_vertices.copy()  # Save original vertices
+    
+    # Check if the mesh has vertex colors
+    has_colors = original_mesh.has_vertex_colors()
+    if has_colors:
+        print("Original mesh has vertex colors - these will be preserved")
+        original_colors = np.asarray(original_mesh.vertex_colors)
     
     input_count = len(input_vertices)
     target_count = len(smpl_vertices)
-    original_vertices = input_vertices.copy()  # Save original vertices
     
-    print(f"Loaded {file_extension} with {input_count} vertices, target: {target_count}")
+    print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
     
     # Step 1: Downsample if needed
     if input_count > target_count:
         try:
             # Use PyMeshLab for decimation
             ms = pymeshlab.MeshSet()
-            ms.load_new_mesh(file_path)
+            ms.load_new_mesh(config.obj_file)
             
             # Apply decimation
             ms.apply_filter(
@@ -1468,10 +1736,88 @@ def load_and_align_mesh(config, smpl_vertices, input_file=None, return_transform
     
     print(f"Aligned input to match SMPL orientation")
     
-    if return_transform:
-        return np.asarray(aligned_vertices), transform_params
+    # Now apply transformation to the original mesh (without loading it again)
+    print("Applying transformation to create transformed mesh...")
+    
+    # Extract transformation parameters
+    source_centroid = transform_params['source_centroid']
+    rotation_matrix1 = transform_params['rotation_matrix1']
+    rotation_matrix2 = transform_params['rotation_matrix2']
+    rotation_matrix3 = transform_params['rotation_matrix3']
+    scale_factor = transform_params['scale_factor']
+    
+    # Apply transformation steps to original vertices
+    # 1. Center vertices
+    centered_vertices = original_vertices - source_centroid
+    
+    # 2. Apply rotations
+    rotated_vertices = centered_vertices @ rotation_matrix1.T
+    twice_rotated_vertices = rotated_vertices @ rotation_matrix2.T
+    thrice_rotated_vertices = twice_rotated_vertices @ rotation_matrix3.T
+    
+    # 3. Apply scaling
+    scaled_vertices = thrice_rotated_vertices * scale_factor
+    
+    # 4. Apply final translation based on alignment method
+    if 'minmax_translation' in transform_params:
+        # Using min-max centroid alignment
+        minmax_translation = transform_params['minmax_translation']
+        transformed_vertices = scaled_vertices + minmax_translation
+        print(f"Using min-max centroid alignment with translation: {minmax_translation}")
+    elif 'min_values_offset' in transform_params and transform_params['min_values_offset'] is not None:
+        # Using min values alignment
+        min_values_offset = transform_params['min_values_offset']
+        transformed_vertices = scaled_vertices + min_values_offset
+        print("Using min values alignment")
     else:
-        return np.asarray(aligned_vertices)
+        # Using central axis alignment
+        if 'central_axis' in transform_params and 'alignment_offset' in transform_params:
+            central_axis = transform_params['central_axis']
+            alignment_offset = transform_params['alignment_offset']
+            offset_vector = alignment_offset * central_axis
+            aligned_vertices = scaled_vertices + offset_vector
+        else:
+            # If using simplified alignment (just matching centroids)
+            aligned_vertices = scaled_vertices
+            print("Using simplified centroid alignment")
+        
+        # Apply target centroid translation
+        target_centroid = transform_params['target_centroid']
+        transformed_vertices = aligned_vertices + target_centroid
+    
+    # 5. Apply any additional translations
+    if 'translations' in transform_params and transform_params['translations']:
+        print(f"Applying {len(transform_params['translations'])} additional translations")
+        
+        # Apply all translations in order
+        for i, translation in enumerate(transform_params['translations']):
+            translation_vector = translation['vector']
+            print(f"  Translation {i+1}: {translation_vector} (direction: {translation['direction']}, amount: {translation['amount']})")
+            transformed_vertices = transformed_vertices + translation_vector
+    
+    # Create transformed mesh
+    transformed_mesh = o3d.geometry.TriangleMesh()
+    transformed_mesh.vertices = o3d.utility.Vector3dVector(transformed_vertices)
+    transformed_mesh.triangles = original_mesh.triangles
+    
+    # Copy texture information if available
+    if hasattr(original_mesh, 'triangle_uvs') and len(original_mesh.triangle_uvs) > 0:
+        transformed_mesh.triangle_uvs = original_mesh.triangle_uvs
+    if hasattr(original_mesh, 'triangle_material_ids') and len(original_mesh.triangle_material_ids) > 0:
+        transformed_mesh.triangle_material_ids = original_mesh.triangle_material_ids
+    if hasattr(original_mesh, 'textures') and len(original_mesh.textures) > 0:
+        transformed_mesh.textures = original_mesh.textures
+    
+    # Apply colors
+    if has_colors:
+        # Use original colors
+        transformed_mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
+    
+    # Compute normals
+    transformed_mesh.compute_vertex_normals()
+    
+    return np.asarray(aligned_vertices), original_vertices, transformed_mesh,transform_params
+    
 def align_and_get_transform(source_points, target_points):
     """
     Align point clouds and return transformation parameters.
@@ -2135,125 +2481,97 @@ def visualize_two_point_clouds_stable(input_1, input_2, m=10, shift_distance = 0
     
     return output_path
 
-
-def transform_obj_without_visualization(obj_file_path, transform_params, output_obj_path=None):
+ 
+#####
+def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, output_path="point_clouds.png"):
     """
-    Apply transformation to original OBJ file without interactive visualization.
-    Updated to support min-max centroid alignment.
+    Create a visualization of two point clouds and save to file.
     
     Args:
-        obj_file_path: Path to the original OBJ file
-        transform_params: Dictionary of transformation parameters
-        output_obj_path: Path to save the transformed OBJ (optional)
-    
-    Returns:
-        transformed_mesh: The transformed mesh object
+        input_1: First point cloud as numpy array (N, 3)
+        input_2: Second point cloud as numpy array (N, 3)
+        shift_distance: Distance to shift point clouds apart for visualization
+        output_path: Path to save the output image
     """
-    import open3d as o3d
     import numpy as np
-    import os
+    import matplotlib.pyplot as plt
     
-    print(f"Loading OBJ file: {obj_file_path}")
+    # Ensure inputs are proper numpy arrays with correct shape
+    input_1 = np.asarray(input_1)
+    input_2 = np.asarray(input_2)
     
-    # Load the original mesh
-    original_mesh = o3d.io.read_triangle_mesh(obj_file_path)
-    original_vertices = np.asarray(original_mesh.vertices)
-    print(f"Loaded mesh with {len(original_vertices)} vertices")
-    
-    # Check if the mesh has vertex colors
-    has_colors = original_mesh.has_vertex_colors()
-    if has_colors:
-        print("Original mesh has vertex colors - these will be preserved")
-        original_colors = np.asarray(original_mesh.vertex_colors)
-    
-    # Extract transformation parameters
-    source_centroid = transform_params['source_centroid']
-    rotation_matrix1 = transform_params['rotation_matrix1']
-    rotation_matrix2 = transform_params['rotation_matrix2']
-    rotation_matrix3 = transform_params['rotation_matrix3']
-    scale_factor = transform_params['scale_factor']
-    
-    print("Applying transformation...")
-    
-    # Apply transformation steps
-    # 1. Center vertices
-    centered_vertices = original_vertices - source_centroid
-    
-    # 2. Apply rotations
-    rotated_vertices = centered_vertices @ rotation_matrix1.T
-    twice_rotated_vertices = rotated_vertices @ rotation_matrix2.T
-    thrice_rotated_vertices = twice_rotated_vertices @ rotation_matrix3.T
-    
-    # 3. Apply scaling
-    scaled_vertices = thrice_rotated_vertices * scale_factor
-    
-    # 4. Apply final translation based on alignment method
-    if 'minmax_translation' in transform_params:
-        # Using min-max centroid alignment
-        minmax_translation = transform_params['minmax_translation']
-        transformed_vertices = scaled_vertices + minmax_translation
-        print(f"Using min-max centroid alignment with translation: {minmax_translation}")
-    elif 'min_values_offset' in transform_params and transform_params['min_values_offset'] is not None:
-        # Using min values alignment
-        min_values_offset = transform_params['min_values_offset']
-        transformed_vertices = scaled_vertices + min_values_offset
-        print("Using min values alignment")
-    else:
-        # Using central axis alignment
-        if 'central_axis' in transform_params and 'alignment_offset' in transform_params:
-            central_axis = transform_params['central_axis']
-            alignment_offset = transform_params['alignment_offset']
-            offset_vector = alignment_offset * central_axis
-            aligned_vertices = scaled_vertices + offset_vector
-        else:
-            # If using simplified alignment (just matching centroids)
-            aligned_vertices = scaled_vertices
-            print("Using simplified centroid alignment")
+    # Check shapes and fix if needed
+    if len(input_1.shape) != 2 or input_1.shape[1] != 3:
+        print(f"Warning: Reshaping input_1 from {input_1.shape}")
+        input_1 = np.reshape(input_1, (-1, 3))
         
-        # Apply target centroid translation
-        target_centroid = transform_params['target_centroid']
-        transformed_vertices = aligned_vertices + target_centroid
+    if len(input_2.shape) != 2 or input_2.shape[1] != 3:
+        print(f"Warning: Reshaping input_2 from {input_2.shape}")
+        input_2 = np.reshape(input_2, (-1, 3))
     
-    # 5. Apply any additional translations
-    if 'translations' in transform_params and transform_params['translations']:
-        print(f"Applying {len(transform_params['translations'])} additional translations")
-        
-        # Apply all translations in order
-        for i, translation in enumerate(transform_params['translations']):
-            translation_vector = translation['vector']
-            print(f"  Translation {i+1}: {translation_vector} (direction: {translation['direction']}, amount: {translation['amount']})")
-            transformed_vertices = transformed_vertices + translation_vector
+    print(f"Point cloud shapes: input_1 {input_1.shape}, input_2 {input_2.shape}")
     
-    # Create transformed mesh
-    transformed_mesh = o3d.geometry.TriangleMesh()
-    transformed_mesh.vertices = o3d.utility.Vector3dVector(transformed_vertices)
-    transformed_mesh.triangles = original_mesh.triangles
+    # Create figure with 3D subplot
+    fig = plt.figure(figsize=(10, 8))
+    ax = fig.add_subplot(111, projection="3d")
     
-    # Copy texture information if available
-    if hasattr(original_mesh, 'triangle_uvs') and len(original_mesh.triangle_uvs) > 0:
-        transformed_mesh.triangle_uvs = original_mesh.triangle_uvs
-    if hasattr(original_mesh, 'triangle_material_ids') and len(original_mesh.triangle_material_ids) > 0:
-        transformed_mesh.triangle_material_ids = original_mesh.triangle_material_ids
-    if hasattr(original_mesh, 'textures') and len(original_mesh.textures) > 0:
-        transformed_mesh.textures = original_mesh.textures
+    # Plot first point cloud (blue)
+    points1 = input_1.copy()
+    points1[:, 0] = points1[:, 0] - shift_distance
+    ax.scatter(points1[:, 0], points1[:, 1], points1[:, 2], 
+               c='blue', s=1, alpha=0.5, label='Point Cloud 1')
     
-    # Apply colors
-    if has_colors:
-        # Use original colors
-        transformed_mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
+    # Plot second point cloud (red)
+    points2 = input_2.copy()
+    points2[:, 0] = points2[:, 0] + shift_distance
+    ax.scatter(points2[:, 0], points2[:, 1], points2[:, 2], 
+               c='red', s=1, alpha=0.5, label='Point Cloud 2')
     
-    # Compute normals
-    transformed_mesh.compute_vertex_normals()
+    # Calculate centroids and plot them
+    centroid_1 = np.mean(input_1, axis=0)
+    centroid_2 = np.mean(input_2, axis=0)
     
-    # Save to file if requested
-    if output_obj_path:
-        print(f"Saving transformed mesh to {output_obj_path}")
-        o3d.io.write_triangle_mesh(output_obj_path, transformed_mesh)
-        print(f"Transformed mesh saved to {output_obj_path}")
+    # Adjust centroid x-coordinates for shifted visualization
+    centroid_1_shifted = centroid_1.copy()
+    centroid_2_shifted = centroid_2.copy()
+    centroid_1_shifted[0] -= shift_distance
+    centroid_2_shifted[0] += shift_distance
     
-    return transformed_mesh
-#####
-
+    # Plot centroids
+    ax.scatter(centroid_1_shifted[0], centroid_1_shifted[1], centroid_1_shifted[2], 
+               c='black', s=30, label='Centroid 1')
+    ax.scatter(centroid_2_shifted[0], centroid_2_shifted[1], centroid_2_shifted[2], 
+               c='black', s=30, label='Centroid 2')
+    
+    # Set labels and title
+    ax.set_xlabel('X')
+    ax.set_ylabel('Y')
+    ax.set_zlabel('Z')
+    ax.set_title('Point Cloud Comparison')
+    
+    # Make axis limits the same for all views
+    all_points = np.vstack([points1, points2])
+    max_range = np.max(np.ptp(all_points, axis=0)) / 2
+    mid = np.mean(all_points, axis=0)
+    ax.set_xlim(mid[0] - max_range, mid[0] + max_range)
+    ax.set_ylim(mid[1] - max_range, mid[1] + max_range)
+    ax.set_zlim(mid[2] - max_range, mid[2] + max_range)
+    
+    # Add legend
+    ax.legend()
+    
+    # Save figure
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=300, bbox_inches='tight')
+    print(f"Visualization saved to {output_path}")
+    
+    # Try to display, but don't fail if it doesn't work
+    try:
+        plt.show()
+    except Exception as e:
+        print(f"Could not display interactive plot: {e}")
+    
+    return output_path
 
 import open3d as o3d
 import numpy as np
@@ -4755,6 +5073,290 @@ def visualize_smpl_landmarks_and_pointcloud(point_cloud_vertices, smpl_landmarks
     plt.show()
 
 
+
+def visualize_smpl_json_and_pointcloud(point_cloud_vertices, json_file_path, confidence_threshold=0.1,
+                                           figsize=(12, 10), point_alpha=0.8, save_path=None):
+    """
+    Visualize the 3D view of the point cloud and SMPL landmarks with the proper kinematic structure.
+    
+    Args:
+        point_cloud_vertices: Point cloud vertices as numpy array (N x 3)
+        json_file_path: Path to the JSON file containing SMPL joint coordinates
+        confidence_threshold: Minimum confidence to display a landmark
+        figsize: Figure size as tuple (width, height)
+        point_alpha: Alpha transparency for the point cloud (0-1)
+        save_path: Optional path to save the figure
+    """
+    import matplotlib.pyplot as plt
+    from mpl_toolkits.mplot3d import Axes3D
+    import numpy as np
+    import json
+    
+    # Define SMPL-H kinematic tree (parent-child relationships)
+    kinematic_tree = [
+        -1,    # 0: pelvis (root, no parent)
+        0,     # 1: left_hip
+        0,     # 2: right_hip
+        0,     # 3: spine1
+        1,     # 4: left_knee
+        2,     # 5: right_knee
+        3,     # 6: spine2
+        4,     # 7: left_ankle
+        5,     # 8: right_ankle
+        6,     # 9: spine3
+        7,     # 10: left_foot
+        8,     # 11: right_foot
+        9,     # 12: neck
+        12,    # 13: left_collar
+        12,    # 14: right_collar
+        12,    # 15: head
+        13,    # 16: left_shoulder
+        14,    # 17: right_shoulder
+        16,    # 18: left_elbow
+        17,    # 19: right_elbow
+        18,    # 20: left_wrist
+        19     # 21: right_wrist
+    ]
+    
+    # SMPL keypoint names for labels
+    smpl_keypoint_names = {
+        0: 'pelvis',
+        1: 'left_hip',
+        2: 'right_hip',
+        3: 'spine1',
+        4: 'left_knee',
+        5: 'right_knee',
+        6: 'spine2',
+        7: 'left_ankle',
+        8: 'right_ankle',
+        9: 'spine3',
+        10: 'left_foot',
+        11: 'right_foot',
+        12: 'neck',
+        13: 'left_collar',
+        14: 'right_collar',
+        15: 'head',
+        16: 'left_shoulder',
+        17: 'right_shoulder',
+        18: 'left_elbow',
+        19: 'right_elbow',
+        20: 'left_wrist',
+        21: 'right_wrist'
+    }
+    
+    # Reverse mapping from joint names to indices
+    name_to_idx = {name: idx for idx, name in smpl_keypoint_names.items()}
+    
+    # Load JSON file
+    try:
+        with open(json_file_path, 'r') as f:
+            joints_data = json.load(f)
+    except Exception as e:
+        print(f"Error loading JSON file: {e}")
+        return
+    
+    # Create figure with only 3D view
+    fig = plt.figure(figsize=figsize)
+    ax = fig.add_subplot(111, projection='3d')
+    
+    # Set title and labels
+    ax.set_title('SMPL Skeleton and Point Cloud')
+    ax.set_xlabel('X')
+    ax.set_ylabel('Y')
+    ax.set_zlabel('Z')
+    
+    # Plot point cloud in background
+    if point_cloud_vertices is not None and len(point_cloud_vertices) > 0:
+        ax.scatter(point_cloud_vertices[:, 0], point_cloud_vertices[:, 1], point_cloud_vertices[:, 2], 
+                  c='lightgray', alpha=point_alpha, s=1, label='Point Cloud')
+    
+    # Check if we have landmarks to visualize
+    if not joints_data:
+        print("No SMPL landmarks to visualize.")
+        
+        # Just show the point cloud
+        plt.tight_layout()
+        if save_path:
+            plt.savefig(save_path, dpi=300, bbox_inches='tight')
+        plt.show()
+        return
+    
+    # Extract all points and create a simplified version of the original landmarks structure
+    smpl_landmarks = {
+        'points': {},
+        'confidences': {},
+        'detection_summary': {
+            'high_quality_detections': []
+        }
+    }
+    
+    for joint_name, coords in joints_data.items():
+        if joint_name in name_to_idx:
+            idx = name_to_idx[joint_name]
+            smpl_landmarks['points'][idx] = coords
+            # Set a default confidence of 1.0 since we don't have confidence in the JSON
+            smpl_landmarks['confidences'][idx] = 1.0
+            # Consider all detections as high quality
+            smpl_landmarks['detection_summary']['high_quality_detections'].append(idx)
+    
+    # Extract all points and confidences
+    all_points = []
+    all_confidences = []
+    detected_indices = []
+    
+    for idx in range(22):  # SMPL has 22 keypoints (0-21)
+        if idx in smpl_landmarks['points']:
+            point = smpl_landmarks['points'][idx]
+            confidence = smpl_landmarks['confidences'].get(idx, 0.0)
+            
+            if confidence >= confidence_threshold:
+                all_points.append(point)
+                all_confidences.append(confidence)
+                detected_indices.append(idx)
+    
+    # Convert to numpy arrays
+    points_array = np.array(all_points)
+    confidences_array = np.array(all_confidences)
+    
+    # Color for different parts
+    body_colors = {
+        'torso': 'blue',       # Pelvis, spine, neck
+        'left_leg': 'green',   # Left hip, knee, ankle, foot
+        'right_leg': 'cyan',   # Right hip, knee, ankle, foot
+        'left_arm': 'red',     # Left shoulder, elbow, wrist
+        'right_arm': 'magenta',# Right shoulder, elbow, wrist
+        'head': 'yellow'       # Head
+    }
+    
+    # Map keypoint indices to body parts
+    body_part_map = {
+        0: 'torso',    # pelvis
+        1: 'left_leg', # left_hip
+        2: 'right_leg',# right_hip
+        3: 'torso',    # spine1
+        4: 'left_leg', # left_knee
+        5: 'right_leg',# right_knee
+        6: 'torso',    # spine2
+        7: 'left_leg', # left_ankle
+        8: 'right_leg',# right_ankle
+        9: 'torso',    # spine3
+        10: 'left_leg',# left_foot
+        11: 'right_leg',# right_foot
+        12: 'torso',   # neck
+        13: 'left_arm',# left_collar
+        14: 'right_arm',# right_collar
+        15: 'head',    # head
+        16: 'left_arm',# left_shoulder
+        17: 'right_arm',# right_shoulder
+        18: 'left_arm',# left_elbow
+        19: 'right_arm',# right_elbow
+        20: 'left_arm',# left_wrist
+        21: 'right_arm' # right_wrist
+    }
+    
+    # Plot each keypoint
+    for i, idx in enumerate(detected_indices):
+        x, y, z = points_array[i]
+        confidence = confidences_array[i]
+        
+        # Point color based on body part
+        point_color = body_colors.get(body_part_map.get(idx, 'torso'))
+        
+        # Plot point with size based on confidence
+        point_size = 30 + 20 * confidence  # Larger points for higher confidence
+        ax.scatter(x, y, z, c=point_color, s=point_size, label=smpl_keypoint_names[idx] if i == 0 else "")
+        
+        # Add label with index and name
+        label_text = f'{idx}:{smpl_keypoint_names[idx]}'
+        ax.text(x, y, z, label_text, fontsize=7)
+    
+    # Draw connections based on the kinematic tree
+    for child_idx in range(len(kinematic_tree)):
+        parent_idx = kinematic_tree[child_idx]
+        
+        # Skip the root joint
+        if parent_idx == -1:
+            continue
+        
+        # Check if both parent and child joints are detected
+        if parent_idx in smpl_landmarks['points'] and child_idx in smpl_landmarks['points']:
+            parent_conf = smpl_landmarks['confidences'].get(parent_idx, 0.0)
+            child_conf = smpl_landmarks['confidences'].get(child_idx, 0.0)
+            
+            # Only draw if both confidences are above threshold
+            if parent_conf >= confidence_threshold and child_conf >= confidence_threshold:
+                parent_point = smpl_landmarks['points'][parent_idx]
+                child_point = smpl_landmarks['points'][child_idx]
+                
+                # Choose line color based on body part
+                line_color = body_colors.get(body_part_map.get(child_idx, 'torso'))
+                
+                # Draw 3D line with thickness based on confidence
+                conf_avg = (parent_conf + child_conf) / 2
+                line_width = 1.5 + conf_avg * 2  # Thicker lines for higher confidence
+                
+                ax.plot([parent_point[0], child_point[0]], 
+                       [parent_point[1], child_point[1]], 
+                       [parent_point[2], child_point[2]], 
+                       c=line_color, linewidth=line_width, alpha=0.8)
+    
+    # Set equal aspect ratio if we have points
+    if len(points_array) > 0:
+        # Calculate the ranges
+        x_range = np.max(points_array[:, 0]) - np.min(points_array[:, 0])
+        y_range = np.max(points_array[:, 1]) - np.min(points_array[:, 1])
+        z_range = np.max(points_array[:, 2]) - np.min(points_array[:, 2])
+        
+        # Get the centers
+        x_center = (np.max(points_array[:, 0]) + np.min(points_array[:, 0])) / 2
+        y_center = (np.max(points_array[:, 1]) + np.min(points_array[:, 1])) / 2
+        z_center = (np.max(points_array[:, 2]) + np.min(points_array[:, 2])) / 2
+        
+        # Get the max range for equal aspect ratio
+        max_range = max(x_range, y_range, z_range) / 2
+        
+        # Set the bounds with equal distances in each dimension
+        ax.set_xlim(x_center - max_range, x_center + max_range)
+        ax.set_ylim(y_center - max_range, y_center + max_range)
+        ax.set_zlim(z_center - max_range, z_center + max_range)
+    
+    # Adjust the viewing angle for better visualization
+    ax.view_init(elev=20, azim=30)
+    
+    # Add a quality indicator in the corner
+    high_quality_count = len(smpl_landmarks['detection_summary']['high_quality_detections']) 
+    total_count = 22
+    quality_text = f"Detection: {len(detected_indices)}/{total_count} joints\n"
+    quality_text += f"High Quality: {high_quality_count}/{len(detected_indices)} joints"
+    
+    ax.text2D(0.02, 0.98, quality_text, transform=ax.transAxes, fontsize=9,
+             verticalalignment='top', bbox=dict(boxstyle='round', facecolor='white', alpha=0.6))
+    
+    # Add simple legend for body parts
+    legend_elements = []
+    for part, color in body_colors.items():
+        legend_elements.append(plt.Line2D([0], [0], marker='o', color='w', 
+                                         label=part.replace('_', ' ').capitalize(),
+                                         markerfacecolor=color, markersize=8))
+    
+    # Add the legend in the upper right corner
+    ax.legend(handles=legend_elements, loc='upper right', fontsize=8)
+    
+    # Tight layout
+    plt.tight_layout()
+    
+    # Save figure if save_path is provided
+    if save_path:
+        plt.savefig(save_path, dpi=300, bbox_inches='tight')
+    
+    # Show plot
+    plt.show()
+
+# Example usage:
+# visualize_smpl_landmarks_and_pointcloud(point_cloud_vertices, 'path/to/joint_data.json', 
+#                                        confidence_threshold=0.1, figsize=(12, 10),
+#                                        point_alpha=0.8, save_path='output.png')
+
 def translate_smpl_landmarks_to_pointcloud(smpl_landmarks, point_cloud_vertices):
     """
     Translate the SMPL landmarks such that the pelvis (index 0) 
@@ -5661,3 +6263,183 @@ def save_vertices_numpy(vertices, filename):
         filename += '.npy'
     np.save(filename, vertices)
     print(f"Vertices saved to {filename}")
+
+
+
+def save_joints_to_json(joints, output_path):
+    """
+    Save joint coordinates from a PyTorch tensor to a JSON file.
+    
+    Args:
+        joints: PyTorch tensor of shape [22, 3] containing joint coordinates
+        output_path: Path to save the JSON file
+        
+    Returns:
+        None
+    """
+    import json
+    import torch
+    import numpy as np
+    
+    # Joint names mapping
+    joint_names = {
+        0: 'pelvis',
+        1: 'left_hip',
+        2: 'right_hip',
+        3: 'spine1',
+        4: 'left_knee',
+        5: 'right_knee',
+        6: 'spine2',
+        7: 'left_ankle',
+        8: 'right_ankle',
+        9: 'spine3',
+        10: 'left_foot',
+        11: 'right_foot',
+        12: 'neck',
+        13: 'left_collar',
+        14: 'right_collar',
+        15: 'head',
+        16: 'left_shoulder',
+        17: 'right_shoulder',
+        18: 'left_elbow',
+        19: 'right_elbow',
+        20: 'left_wrist',
+        21: 'right_wrist',
+    }
+    
+    # Make sure joints is detached from computational graph and on CPU
+    if isinstance(joints, torch.Tensor):
+        if joints.requires_grad:
+            joints = joints.detach()
+        if joints.is_cuda:
+            joints = joints.cpu()
+        joints = joints.numpy()
+    
+    # Create dictionary to store joints
+    joints_dict = {}
+    
+    # Add each joint with its coordinates
+    for idx, name in joint_names.items():
+        if idx < len(joints):
+            # Convert coordinates to list for JSON serialization
+            coords = joints[idx].tolist()
+            joints_dict[name] = coords
+    
+    # Write to JSON file
+    with open(output_path, 'w') as f:
+        json.dump(joints_dict, f, indent=2)
+    
+    print(f"Saved joint coordinates to {output_path}")
+
+
+
+## segmentation file 
+def map_smpl_indices_with_correspondence(smpl_json_path, output_json_path, correspondence_array):
+    """
+    Map SMPL indices to new indices using a correspondence array and save to a new JSON file.
+    
+    Args:
+        smpl_json_path (str): Path to the original SMPL JSON file containing indices
+        output_json_path (str): Path where the new JSON file will be saved
+        correspondence_array (np.ndarray or list): Array containing the mapping from SMPL indices
+                                                  to new indices
+    
+    Returns:
+        dict: The mapped JSON data
+    """
+    import json
+    import numpy as np
+    import os
+    
+    # Load the SMPL JSON file
+    try:
+        with open(smpl_json_path, 'r') as f:
+            smpl_data = json.load(f)
+    except Exception as e:
+        print(f"Error loading SMPL JSON file: {e}")
+        return None
+    
+    # Convert correspondence_array to numpy array if it's not already
+    if not isinstance(correspondence_array, np.ndarray):
+        correspondence_array = np.array(correspondence_array)
+    
+    # Create a new dictionary to store the mapped data
+    mapped_data = {}
+    
+    # Iterate through the SMPL data and replace indices
+    for key, value in smpl_data.items():
+        if isinstance(value, list):
+            # If the value is a list of indices
+            mapped_indices = []
+            for idx in value:
+                if isinstance(idx, int) and 0 <= idx < len(correspondence_array):
+                    mapped_indices.append(int(correspondence_array[idx]))
+                else:
+                    # If it's not an index or out of bounds, keep it as is
+                    mapped_indices.append(idx)
+            mapped_data[key] = mapped_indices
+        elif isinstance(value, int) and 0 <= value < len(correspondence_array):
+            # If the value is a single index
+            mapped_data[key] = int(correspondence_array[value])
+        else:
+            # For non-index values (strings, nested objects, etc.), keep them as is
+            mapped_data[key] = value
+    
+    # Save the mapped data to the output JSON file
+    try:
+        # Create directory if it doesn't exist
+        os.makedirs(os.path.dirname(os.path.abspath(output_json_path)), exist_ok=True)
+        
+        with open(output_json_path, 'w') as f:
+            json.dump(mapped_data, f, indent=2)
+        print(f"Successfully saved mapped data to {output_json_path}")
+    except Exception as e:
+        print(f"Error saving mapped JSON file: {e}")
+    
+    return mapped_data
+
+
+
+def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config,debug=True):
+        
+        body_output = bm(**optimized_params)
+        ## extracting and saving joints 
+        num_joints = 22
+
+        joints = body_output.Jtr[0, :num_joints]
+        joints = joints.cpu().detach().numpy()
+
+
+        ## Step 1. Saving optimized parameters
+        torch.save(optimized_params, config.parameter_file)
+
+        ## Step 2. Saving segmented correspondences 
+         
+        map_smpl_indices_with_correspondence('smpl_vert_segmentation.json', config.segmentation, correspondence)  
+        
+        ## Step3. Saving registered vertices and smpl joints 
+        #  
+        save_vertices_numpy(smpl_vertices, config.smpl_vertices)
+        save_joints_to_json(joints, config.joints_smpl_path)
+        save_vertices_numpy(original_target_vertices, config.registered_vertices)
+
+        # Step 4. Creating and saving original joints 
+        
+        
+        
+       
+
+
+        ## mapping smpl to original joints 
+        transformed_joints = apply_inverse_transformation(joints, transformation)
+        transformed_smpl_vertices = apply_inverse_transformation(smpl_vertices, transformation)
+        transformed_smpl_vertices, transformed_joints = translate_to_match_centroid(transformed_smpl_vertices,transformed_joints, original_target_vertices)
+    
+        save_joints_to_json(transformed_joints, config.joints_original_path)
+        
+        if(debug):
+            visualize_smpl_json_and_pointcloud(transformed_smpl_vertices,  config.joints_smpl_path)
+            visualize_two_point_clouds_plain(original_target_vertices, transformed_smpl_vertices,shift_distance=0)
+
+
+    

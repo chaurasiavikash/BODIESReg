@@ -6007,3 +6007,103 @@ def visualize_two_point_clouds_stable(input_1, input_2, m=10, shift_distance=0,
         print(f"Could not display interactive plot: {e}")
     
     return output_path
+
+
+
+# Part 1: Save the SMPL landmarks to a file
+import numpy as np
+import pickle
+
+def save_smpl_landmarks(smpl_landmarks, output_file):
+    """
+    Save SMPL landmarks dictionary to a file
+    
+    Args:
+        smpl_landmarks: Dictionary containing points, indices, confidences, and detection_status
+        output_file: Path to save the landmarks (either .pkl or .npz)
+    """
+    if output_file.endswith('.pkl'):
+        # Save as pickle (preserves the exact dictionary structure)
+        with open(output_file, 'wb') as f:
+            pickle.dump(smpl_landmarks, f)
+        print(f"Landmarks saved to {output_file}")
+    
+    elif output_file.endswith('.npz'):
+        # Save as npz (numpy compressed format)
+        # Convert points dictionary to a structured array
+        points_array = np.zeros((len(smpl_landmarks['indices']), 3))
+        confidences_array = np.zeros(len(smpl_landmarks['indices']))
+        
+        for i, idx in enumerate(smpl_landmarks['indices']):
+            if idx in smpl_landmarks['points']:
+                points_array[i] = smpl_landmarks['points'][idx]
+            
+            if idx in smpl_landmarks['confidences']:
+                confidences_array[i] = smpl_landmarks['confidences'][idx]
+        
+        np.savez(
+            output_file,
+            points=points_array,
+            indices=np.array(smpl_landmarks['indices']),
+            confidences=confidences_array,
+            detection_status={str(k): v for k, v in smpl_landmarks['detection_status'].items()}  # Convert keys to strings for npz
+        )
+        print(f"Landmarks saved to {output_file}")
+    
+    else:
+        raise ValueError(f"Unsupported file format: {output_file}. Use .pkl or .npz")
+
+ 
+import numpy as np
+import torch
+
+def update_body_params_with_estimated_pose(estimated_pose_file, body_params, frame_idx=0, device=torch.device('cuda')):
+    """
+    Updates body_params dictionary with estimated pose parameters from NPZ file.
+    Only updates 'trans', 'pose_body', and 'root_orient' parameters.
+    
+    Args:
+        estimated_pose_file (str): Path to the NPZ file with estimated pose parameters
+        body_params (dict): Original body parameters dictionary to update
+        frame_idx (int): Which frame to use from the estimated poses (default: 0)
+        device (torch.device): Device to place tensors on
+        
+    Returns:
+        dict: Updated body parameters dictionary
+    """
+    # Create a copy of the original body_params to avoid modifying the input
+    updated_params = {k: v.clone() if isinstance(v, torch.Tensor) else v for k, v in body_params.items()}
+    
+    # Load the estimated pose parameters
+    estimated_data = np.load(estimated_pose_file)
+    print(f"Estimated data contains keys: {list(estimated_data.keys())}")
+    
+    # Extract shape information for debugging
+    for key in estimated_data.keys():
+        print(f"{key} shape: {estimated_data[key].shape}")
+    
+    # Get the specific frame data
+    if frame_idx >= estimated_data['pose_body'].shape[0]:
+        raise ValueError(f"Frame index {frame_idx} out of bounds. File contains {estimated_data['pose_body'].shape[0]} frames.")
+    
+    # Update root orientation
+    if 'root_orient' in estimated_data:
+        root_orient = torch.tensor(estimated_data['root_orient'][frame_idx:frame_idx+1]).to(device)
+        updated_params['root_orient'] = root_orient
+        print(f"Updated root_orient with shape {root_orient.shape}")
+    
+    # Update body pose
+    if 'pose_body' in estimated_data:
+        pose_body = torch.tensor(estimated_data['pose_body'][frame_idx:frame_idx+1]).to(device)
+        updated_params['pose_body'] = pose_body
+        print(f"Updated pose_body with shape {pose_body.shape}")
+    
+    # Update global translation if available
+    if 'trans' in estimated_data:
+        trans = torch.tensor(estimated_data['trans'][frame_idx:frame_idx+1]).to(device)
+        updated_params['trans'] = trans
+        print(f"Updated trans with shape {trans.shape}")
+    
+    # Note: We're deliberately not updating 'betas' as requested
+    
+    return updated_params

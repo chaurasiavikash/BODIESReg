@@ -76,7 +76,7 @@ def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, body_params, vpos
     # Adjust weights to emphasize data matching and translation
     # Add this to your stepwise_weights
     stepwise_weights = [
-        {'data': 10.0, 'poZ_body': 0.1, 'betas': 0.05, 'trans': 0.0,  'root_orient': 20},
+        {'data': 10.0, 'poZ_body': 0.1, 'betas': 0.05, 'trans': 0.01,  'root_orient': .01},
     ]
 
     optimizer_args = {

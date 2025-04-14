@@ -65,21 +65,9 @@ def main():
     print("################################")
     print('Step 2.  Aligning the input mesh to the template mesh')
     print("################################") 
-    aligned_data =load_and_align_mesh(config, smpl_vertices0, input_file=config.obj_file,   return_transform=True) 
     
-    aligned_input_vertices = aligned_data[0]
-    transform_params = aligned_data[1]
-    
- 
-    # Transform the original mesh (skip visualization)
-    transformed_mesh = transform_obj_without_visualization(
-        config.obj_file, 
-        transform_params 
-    )
+    aligned_input_vertices, original_vertices, transformed_mesh, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
 
-
-    aligned_input_vertices,transformation = mass_preserving_scale(aligned_input_vertices, smpl_vertices0)
-    transformed_mesh = apply_transformation_to_mesh(transformed_mesh,transformation)
 
     # if(gender=="male"):
     #     axis = np.array([0,0,1])
@@ -278,7 +266,7 @@ def main():
 
     torch.save(optimized_params, config.parameter_file)
 
-    smpl_vertices = optimized_mesh.vertices
+    #smpl_vertices = optimized_mesh.vertices
   
     if(debug):
         visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices,shift_distance=0.3)
@@ -297,8 +285,20 @@ def main():
         dense_aligned_input_vertices,
         scale_factor=50.0
     )
-    # Assuming 'correspondence' is your correspondence array
-    np.save(config.correspondence_file, correspondence)
+    print("################################")
+    print('Step  10.  Saving resigetered mesh and joints')
+    print("################################") 
+     # Find correspondence
+
+
+    ## new target vertices
+    original_target_vertices = original_vertices[correspondence]
+    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config,debug)
+  
+    if(debug):
+        visualize_two_point_clouds_plain(original_target_vertices, smpl_vertices,shift_distance=0)
+ 
+
 
     print("Correspondence saved as correspondence.npy")
     # Evaluate quality
@@ -327,18 +327,6 @@ def main():
         m=15,  # Number of points to highlight
         shift_distance=1.0, debug = debug  # Distance to separate the point clouds
     )
-  
-
-
-
-
-    ## saving the output 
-    
-    save_input_file = os.path.join('../results/',   f'{obj_file_name}_input_vertices')
-    save_smpl_file = os.path.join('../results/', f'{obj_file_name}_smpl_vertices')
-
-    save_vertices_numpy(aligned_input_vertices,save_input_file)
-    save_vertices_numpy(smpl_vertices ,save_smpl_file)
     
 
 
