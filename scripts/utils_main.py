@@ -166,7 +166,7 @@ class Config:
         self.smpl_object =  f"{self.results_dir}{obj_file_name}_smpl_object.obj"
         self.segmentation = f"{self.results_dir}{obj_file_name}_segmentation.json"
         self.segmentation_reduced = f"{self.results_dir}{obj_file_name}_segmentation_reduced.json"
-
+        self.processed_data = f"{self.results_dir}{obj_file_name}_processed_data.json"
         # Frame selection
         self.fID =  0 # Frame ID to use from the motion sequence
         

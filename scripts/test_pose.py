@@ -47,7 +47,7 @@ for i in range(1,2):
     # Start timing this iteration
     iter_start_time = time.time()
     
-    i = 0
+    i = 1
     print("################################")
     print(f'processing {obj_list[i]}')
     obj_file_name = obj_list[i]
@@ -92,7 +92,7 @@ def main():
 
     #aligned_input_vertices, original_vertices, transformed_mesh,transformation_1 = load_align_and_transform_mesh(config, smpl_vertices0)
     
-    aligned_input_vertices, original_vertices, transformed_mesh, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
+    aligned_input_vertices, original_vertices, original_colors, transformed_mesh, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
 
 
     #aligned_input_vertices, centroid = center_vertices_to_smpl(smpl_vertices0, aligned_input_vertices)
