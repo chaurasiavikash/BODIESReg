@@ -143,8 +143,8 @@ def main():
     transformed_mesh = apply_transformation_to_mesh_UI(transformed_mesh,transformation_UI)
 
      
-    
-
+    #visualize_two_point_clouds_plain(aligned_input_vertices, aligned_input_vertices,shift_distance=.0)
+    #visualize_two_point_clouds_plain(smpl_vertices, smpl_vertices,shift_distance=.0)
 
     ### 4. Create mesh projections for pose detection using media pipe 
     print("################################")
@@ -246,8 +246,10 @@ def main():
 
     # shapes after full optimization 
     print('shapes after pose correction')
-    visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices  ,output_path=f'../results/{obj_file_name}.png')
-
+    #visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices  ,output_path=f'../results/{obj_file_name}.png')
+    
+     
+    #visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,shift_distance=.0)
     
     #  # # Generate mesh with optimized parameters
     # body_output = bm(**optimized_params)

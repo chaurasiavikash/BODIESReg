@@ -474,13 +474,13 @@ def main():
     # loading registred vertices 
     registered_vertices = np.load(config.registered_vertices)
     
- 
+    visualize_two_point_clouds_plain(original_vertices, registered_vertices,shift_distance=200)
     ## segment length estimation 
     joints_json_path  = config.joints_original_path
      
 
     result = calculate_cross_section(
-        "rightUpLeg", 
+        "leftForeArm", 
         joints_json_path, 
         "body_parts_to_joints.json", 
         "smpl_vert_segmentation.json", 

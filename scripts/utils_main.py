@@ -2565,6 +2565,24 @@ def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, output_
     plt.savefig(output_path, dpi=300, bbox_inches='tight')
     print(f"Visualization saved to {output_path}")
     
+    # After creating your plot and before plt.show()
+    ax.set_facecolor('none')  # Transparent background
+    ax.grid(False)  # Remove grid
+    ax.set_xticks([])  # Remove x-axis ticks
+    ax.set_yticks([])  # Remove y-axis ticks
+    ax.set_zticks([])  # Remove z-axis ticks (for 3D plots)
+    ax.set_xlabel('')  # Remove x-axis label
+    ax.set_ylabel('')  # Remove y-axis label
+    ax.set_zlabel('')  # Remove z-axis label (for 3D plots)
+    ax.axis('off')  # Turn off axis lines and labels
+
+    # For 3D plots, you may also want:
+    ax.xaxis.pane.fill = False  # Remove x-pane fill
+    ax.yaxis.pane.fill = False  # Remove y-pane fill 
+    ax.zaxis.pane.fill = False  # Remove z-pane fill
+    ax.xaxis.pane.set_edgecolor('w')  # White edges for panes
+    ax.yaxis.pane.set_edgecolor('w')
+    ax.zaxis.pane.set_edgecolor('w')
     # Try to display, but don't fail if it doesn't work
     try:
         plt.show()
@@ -4655,7 +4673,7 @@ def translate_landmarks_to_pointcloud_centroid_with_z_align(combined_landmarks, 
 
 
 def visualize_3d_landmarks_and_pointcloud(point_cloud_vertices, combined_landmarks, confidence_threshold=0.1, 
-                                         figsize=(12, 10), point_alpha=0.8, save_path=None):
+                                         figsize=(12, 10), point_alpha=0.9, save_path=None):
     """
     Visualize only the 3D view of the point cloud and combined landmarks with skeleton.
     
@@ -4716,7 +4734,7 @@ def visualize_3d_landmarks_and_pointcloud(point_cloud_vertices, combined_landmar
         
         # Plot point cloud
         ax.scatter(point_cloud_vertices[:, 0], point_cloud_vertices[:, 1], point_cloud_vertices[:, 2], 
-                   c='blue', alpha=point_alpha, s=1)
+                   c='blue', alpha=point_alpha, s=3)
         ax.set_title('Point Cloud (No Keypoints Detected)')
         ax.set_xlabel('X')
         ax.set_ylabel('Y')
@@ -4818,6 +4836,24 @@ def visualize_3d_landmarks_and_pointcloud(point_cloud_vertices, combined_landmar
         plt.savefig(save_path, dpi=300, bbox_inches='tight')
     
     # Show plot
+    # Show plot
+    ax.set_facecolor('none')  # Transparent background
+    ax.grid(False)  # Remove grid
+    ax.set_xticks([])  # Remove x-axis ticks
+    ax.set_yticks([])  # Remove y-axis ticks
+    ax.set_zticks([])  # Remove z-axis ticks (for 3D plots)
+    ax.set_xlabel('')  # Remove x-axis label
+    ax.set_ylabel('')  # Remove y-axis label
+    ax.set_zlabel('')  # Remove z-axis label (for 3D plots)
+    ax.axis('off')  # Turn off axis lines and labels
+
+    # For 3D plots, you may also want:
+    ax.xaxis.pane.fill = False  # Remove x-pane fill
+    ax.yaxis.pane.fill = False  # Remove y-pane fill 
+    ax.zaxis.pane.fill = False  # Remove z-pane fill
+    ax.xaxis.pane.set_edgecolor('w')  # White edges for panes
+    ax.yaxis.pane.set_edgecolor('w')
+    ax.zaxis.pane.set_edgecolor('w')
     plt.show()
 
 
@@ -4825,7 +4861,7 @@ def visualize_3d_landmarks_and_pointcloud(point_cloud_vertices, combined_landmar
 ### smpl visualizer 
 
 def visualize_smpl_landmarks_and_pointcloud(point_cloud_vertices, smpl_landmarks, confidence_threshold=0.1,
-                                           figsize=(12, 10), point_alpha=0.8, save_path=None):
+                                           figsize=(12, 10), point_alpha=0.9, save_path=None):
     """
     Visualize the 3D view of the point cloud and SMPL landmarks with the proper kinematic structure.
     
@@ -4906,7 +4942,7 @@ def visualize_smpl_landmarks_and_pointcloud(point_cloud_vertices, smpl_landmarks
     # Plot point cloud in background
     if point_cloud_vertices is not None and len(point_cloud_vertices) > 0:
         ax.scatter(point_cloud_vertices[:, 0], point_cloud_vertices[:, 1], point_cloud_vertices[:, 2], 
-                  c='lightgray', alpha=point_alpha, s=1, label='Point Cloud')
+                  c='lightgray', alpha=point_alpha, s=3, label='Point Cloud')
     
     # Check if we have landmarks to visualize
     if not smpl_landmarks or 'points' not in smpl_landmarks or not smpl_landmarks['points']:
@@ -5070,7 +5106,27 @@ def visualize_smpl_landmarks_and_pointcloud(point_cloud_vertices, smpl_landmarks
         plt.savefig(save_path, dpi=300, bbox_inches='tight')
     
     # Show plot
+    ax.set_facecolor('none')  # Transparent background
+    ax.grid(False)  # Remove grid
+    ax.set_xticks([])  # Remove x-axis ticks
+    ax.set_yticks([])  # Remove y-axis ticks
+    ax.set_zticks([])  # Remove z-axis ticks (for 3D plots)
+    ax.set_xlabel('')  # Remove x-axis label
+    ax.set_ylabel('')  # Remove y-axis label
+    ax.set_zlabel('')  # Remove z-axis label (for 3D plots)
+    ax.axis('off')  # Turn off axis lines and labels
+
+    # For 3D plots, you may also want:
+    ax.xaxis.pane.fill = False  # Remove x-pane fill
+    ax.yaxis.pane.fill = False  # Remove y-pane fill 
+    ax.zaxis.pane.fill = False  # Remove z-pane fill
+    ax.xaxis.pane.set_edgecolor('w')  # White edges for panes
+    ax.yaxis.pane.set_edgecolor('w')
+    ax.zaxis.pane.set_edgecolor('w')
+    
     plt.show()
+
+    
 
 
 
