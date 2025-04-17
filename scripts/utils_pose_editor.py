@@ -1,0 +1,990 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.widgets import Button, Slider
+import matplotlib.gridspec as gridspec
+import json
+import copy
+from matplotlib.offsetbox import OffsetImage, AnnotationBbox
+from PIL import Image
+import os
+import threading
+
+class InteractiveJointEditor:
+    def __init__(self, point_cloud_vertices=None, smpl_landmarks=None, 
+                 xz_image_path=None, yz_image_path=None,
+                 confidence_threshold=0.1, figsize=(16, 10)):
+        """
+        Interactive editor for SMPL joint landmarks with optional background images.
+        
+        Args:
+            point_cloud_vertices: Point cloud vertices as numpy array (N x 3)
+            smpl_landmarks: Dictionary of SMPL landmarks
+            xz_image_path: Optional path to background image for XZ projection
+            yz_image_path: Optional path to background image for YZ projection
+            confidence_threshold: Minimum confidence to display a landmark
+            figsize: Figure size as tuple (width, height)
+        """
+        self.point_cloud_vertices = point_cloud_vertices
+        self.original_landmarks = copy.deepcopy(smpl_landmarks)
+        self.smpl_landmarks = copy.deepcopy(smpl_landmarks)
+        self.confidence_threshold = confidence_threshold
+        self.figsize = figsize
+        self.xz_image_path = xz_image_path
+        self.yz_image_path = yz_image_path
+        
+        # Image properties
+        self.xz_image = None
+        self.yz_image = None
+        self.xz_img_box = None
+        self.yz_img_box = None
+        self.xz_img_scale = 1.0
+        self.yz_img_scale = 1.0
+        self.xz_img_offset = [0, 0]  # [x, z]
+        self.yz_img_offset = [0, 0]  # [y, z]
+        
+        # Timer for auto-hiding controls
+        self.control_hide_timer = None
+        
+        # Define SMPL-H kinematic tree (parent-child relationships)
+        self.kinematic_tree = [
+            -1,    # 0: pelvis (root, no parent)
+            0,     # 1: left_hip
+            0,     # 2: right_hip
+            0,     # 3: spine1
+            1,     # 4: left_knee
+            2,     # 5: right_knee
+            3,     # 6: spine2
+            4,     # 7: left_ankle
+            5,     # 8: right_ankle
+            6,     # 9: spine3
+            7,     # 10: left_foot
+            8,     # 11: right_foot
+            9,     # 12: neck
+            12,    # 13: left_collar
+            12,    # 14: right_collar
+            12,    # 15: head
+            13,    # 16: left_shoulder
+            14,    # 17: right_shoulder
+            16,    # 18: left_elbow
+            17,    # 19: right_elbow
+            18,    # 20: left_wrist
+            19     # 21: right_wrist
+        ]
+        
+        # SMPL keypoint names
+        self.smpl_keypoint_names = {
+            0: 'pelvis',
+            1: 'left_hip',
+            2: 'right_hip',
+            3: 'spine1',
+            4: 'left_knee',
+            5: 'right_knee',
+            6: 'spine2',
+            7: 'left_ankle',
+            8: 'right_ankle',
+            9: 'spine3',
+            10: 'left_foot',
+            11: 'right_foot',
+            12: 'neck',
+            13: 'left_collar',
+            14: 'right_collar',
+            15: 'head',
+            16: 'left_shoulder',
+            17: 'right_shoulder',
+            18: 'left_elbow',
+            19: 'right_elbow',
+            20: 'left_wrist',
+            21: 'right_wrist'
+        }
+        
+        # Color for different parts
+        self.body_colors = {
+            'torso': 'blue',       # Pelvis, spine, neck
+            'left_leg': 'green',   # Left hip, knee, ankle, foot
+            'right_leg': 'cyan',   # Right hip, knee, ankle, foot
+            'left_arm': 'red',     # Left shoulder, elbow, wrist
+            'right_arm': 'magenta',# Right shoulder, elbow, wrist
+            'head': 'yellow'       # Head
+        }
+        
+        # Map keypoint indices to body parts
+        self.body_part_map = {
+            0: 'torso',    # pelvis
+            1: 'left_leg', # left_hip
+            2: 'right_leg',# right_hip
+            3: 'torso',    # spine1
+            4: 'left_leg', # left_knee
+            5: 'right_leg',# right_knee
+            6: 'torso',    # spine2
+            7: 'left_leg', # left_ankle
+            8: 'right_leg',# right_ankle
+            9: 'torso',    # spine3
+            10: 'left_leg',# left_foot
+            11: 'right_leg',# right_foot
+            12: 'torso',   # neck
+            13: 'left_arm',# left_collar
+            14: 'right_arm',# right_collar
+            15: 'head',    # head
+            16: 'left_arm',# left_shoulder
+            17: 'right_arm',# right_shoulder
+            18: 'left_arm',# left_elbow
+            19: 'right_arm',# right_elbow
+            20: 'left_arm',# left_wrist
+            21: 'right_arm' # right_wrist
+        }
+        
+        # Setup initial state
+        self.active_joint = None
+        self.active_view = None  # 'xz' or 'yz'
+        self.dragging_image = None  # 'xz' or 'yz' or None
+        self.joint_points = {}
+        self.joint_connections = {}
+        self.joint_labels = {}
+        self.joint_scatter_plots = {'xz': {}, 'yz': {}}
+        
+        # Extract initial points
+        self.extract_points()
+        
+        # Load background images if provided
+        self.load_background_images()
+        
+        # Create figure
+        self.setup_figure()
+        
+    def extract_points(self):
+        """Extract points and confidences from landmarks"""
+        self.all_points = []
+        self.all_confidences = []
+        self.detected_indices = []
+        
+        for idx in range(22):  # SMPL has 22 keypoints (0-21)
+            if idx in self.smpl_landmarks['points']:
+                point = self.smpl_landmarks['points'][idx]
+                confidence = self.smpl_landmarks['confidences'].get(idx, 0.0)
+                
+                if confidence >= self.confidence_threshold:
+                    self.all_points.append(point)
+                    self.all_confidences.append(confidence)
+                    self.detected_indices.append(idx)
+        
+        # Convert to numpy arrays
+        self.points_array = np.array(self.all_points)
+        self.confidences_array = np.array(self.all_confidences)
+    
+    def load_background_images(self):
+        """Load background images if paths are provided"""
+        if self.xz_image_path and os.path.exists(self.xz_image_path):
+            try:
+                self.xz_image = plt.imread(self.xz_image_path)
+                print(f"Loaded XZ background image: {self.xz_image_path}")
+            except Exception as e:
+                print(f"Error loading XZ image: {e}")
+                self.xz_image = None
+        
+        if self.yz_image_path and os.path.exists(self.yz_image_path):
+            try:
+                self.yz_image = plt.imread(self.yz_image_path)
+                print(f"Loaded YZ background image: {self.yz_image_path}")
+            except Exception as e:
+                print(f"Error loading YZ image: {e}")
+                self.yz_image = None
+    
+    def setup_figure(self):
+        """Create the figure and its components"""
+        self.fig = plt.figure(figsize=self.figsize)
+        
+        # Create a grid with a small row at the bottom for buttons
+        gs = gridspec.GridSpec(2, 2, height_ratios=[9, 1])
+        
+        # XZ projection (top left)
+        self.ax_xz = self.fig.add_subplot(gs[0, 0])
+        self.ax_xz.set_title('XZ Projection (Side View)')
+        self.ax_xz.set_xlabel('X')
+        self.ax_xz.set_ylabel('Z')
+        self.ax_xz.grid(True, linestyle='--', alpha=0.7)
+        
+        # YZ projection (top right)
+        self.ax_yz = self.fig.add_subplot(gs[0, 1])
+        self.ax_yz.set_title('YZ Projection (Front View)')
+        self.ax_yz.set_xlabel('Y')
+        self.ax_yz.set_ylabel('Z')
+        self.ax_yz.grid(True, linestyle='--', alpha=0.7)
+        
+        # Create a toolbar area for buttons
+        self.toolbar_ax = self.fig.add_subplot(gs[1, :])
+        self.toolbar_ax.axis('off')
+        
+        # Create buttons with smaller size
+        button_width = 0.1
+        button_height = 0.06
+        button_y = 0.05  # Position buttons higher
+        
+        # Reset button (leftmost)
+        self.reset_btn_ax = plt.axes([0.05, button_y, button_width, button_height])
+        self.reset_btn = Button(self.reset_btn_ax, 'Reset')
+        self.reset_btn.on_clicked(self.reset_joints)
+        
+        # Save button
+        self.save_btn_ax = plt.axes([0.17, button_y, button_width, button_height])
+        self.save_btn = Button(self.save_btn_ax, 'Save JSON')
+        self.save_btn.on_clicked(self.save_to_json)
+        
+        # Load XZ Image button
+        self.load_xz_img_btn_ax = plt.axes([0.29, button_y, button_width, button_height])
+        self.load_xz_img_btn = Button(self.load_xz_img_btn_ax, 'Load XZ Image')
+        self.load_xz_img_btn.on_clicked(self.load_xz_background_image_dialog)
+        
+        # Load YZ Image button
+        self.load_yz_img_btn_ax = plt.axes([0.41, button_y, button_width, button_height])
+        self.load_yz_img_btn = Button(self.load_yz_img_btn_ax, 'Load YZ Image')
+        self.load_yz_img_btn.on_clicked(self.load_yz_background_image_dialog)
+        
+        # Image controls button (shows/hides image controls)
+        self.img_ctrl_btn_ax = plt.axes([0.53, button_y, button_width, button_height])
+        self.img_ctrl_btn = Button(self.img_ctrl_btn_ax, 'Image Controls')
+        self.img_ctrl_btn.on_clicked(self.toggle_image_controls)
+        
+        # Done button
+        self.done_btn_ax = plt.axes([0.65, button_y, button_width, button_height])
+        self.done_btn = Button(self.done_btn_ax, 'Done')
+        self.done_btn.on_clicked(self.done)
+        
+        # Help button
+        self.help_btn_ax = plt.axes([0.77, button_y, button_width, button_height])
+        self.help_btn = Button(self.help_btn_ax, 'Help')
+        self.help_btn.on_clicked(self.show_help)
+        
+        # Create image control sliders (initially hidden)
+        self.image_controls_visible = False
+        self.image_control_axes = []
+        
+        # Overall figure title
+        self.fig.suptitle('Interactive Joint Editor - Click on a joint to move it', fontsize=16)
+        
+        # Set up the interactive elements
+        self.plot_data()
+        self.setup_interactions()
+    
+    def setup_image_controls(self):
+        """Create or update image control sliders"""
+        # Clear existing controls if any
+        for ax in self.image_control_axes:
+            self.fig.delaxes(ax)
+        self.image_control_axes = []
+        
+        if not self.image_controls_visible:
+            return
+        
+        # Define slider sizes and positions
+        slider_width = 0.25
+        slider_height = 0.03
+        slider_gap = 0.05
+        x_start = 0.1
+        y_start = 0.25
+        
+        # XZ image scale slider
+        self.xz_scale_ax = plt.axes([x_start, y_start, slider_width, slider_height])
+        self.xz_scale_slider = Slider(
+            self.xz_scale_ax, 'XZ Scale', 0.1, 3.0, valinit=self.xz_img_scale, valstep=0.05
+        )
+        self.xz_scale_slider.on_changed(self.update_xz_image_scale)
+        self.image_control_axes.append(self.xz_scale_ax)
+        
+        # XZ image X offset slider
+        self.xz_x_offset_ax = plt.axes([x_start, y_start - slider_gap, slider_width, slider_height])
+        self.xz_x_offset_slider = Slider(
+            self.xz_x_offset_ax, 'XZ X Offset', -2.0, 2.0, valinit=self.xz_img_offset[0], valstep=0.05
+        )
+        self.xz_x_offset_slider.on_changed(self.update_xz_image_x_offset)
+        self.image_control_axes.append(self.xz_x_offset_ax)
+        
+        # XZ image Z offset slider
+        self.xz_z_offset_ax = plt.axes([x_start, y_start - 2*slider_gap, slider_width, slider_height])
+        self.xz_z_offset_slider = Slider(
+            self.xz_z_offset_ax, 'XZ Z Offset', -2.0, 2.0, valinit=self.xz_img_offset[1], valstep=0.05
+        )
+        self.xz_z_offset_slider.on_changed(self.update_xz_image_z_offset)
+        self.image_control_axes.append(self.xz_z_offset_ax)
+        
+        # YZ image scale slider
+        self.yz_scale_ax = plt.axes([x_start + slider_width + 0.1, y_start, slider_width, slider_height])
+        self.yz_scale_slider = Slider(
+            self.yz_scale_ax, 'YZ Scale', 0.1, 3.0, valinit=self.yz_img_scale, valstep=0.05
+        )
+        self.yz_scale_slider.on_changed(self.update_yz_image_scale)
+        self.image_control_axes.append(self.yz_scale_ax)
+        
+        # YZ image Y offset slider
+        self.yz_y_offset_ax = plt.axes([x_start + slider_width + 0.1, y_start - slider_gap, slider_width, slider_height])
+        self.yz_y_offset_slider = Slider(
+            self.yz_y_offset_ax, 'YZ Y Offset', -2.0, 2.0, valinit=self.yz_img_offset[0], valstep=0.05
+        )
+        self.yz_y_offset_slider.on_changed(self.update_yz_image_y_offset)
+        self.image_control_axes.append(self.yz_y_offset_ax)
+        
+        # YZ image Z offset slider
+        self.yz_z_offset_ax = plt.axes([x_start + slider_width + 0.1, y_start - 2*slider_gap, slider_width, slider_height])
+        self.yz_z_offset_slider = Slider(
+            self.yz_z_offset_ax, 'YZ Z Offset', -2.0, 2.0, valinit=self.yz_img_offset[1], valstep=0.05
+        )
+        self.yz_z_offset_slider.on_changed(self.update_yz_image_z_offset)
+        self.image_control_axes.append(self.yz_z_offset_ax)
+        
+        # Start a timer to hide the controls after 5 seconds
+        self.schedule_control_hide()
+        
+        self.fig.canvas.draw_idle()
+    
+    def schedule_control_hide(self):
+        """Schedule hiding the image controls after a delay"""
+        # Cancel any existing timer
+        if self.control_hide_timer is not None:
+            self.control_hide_timer.cancel()
+        
+        # Set new timer to hide controls after 5 seconds
+        self.control_hide_timer = threading.Timer(5.0, self.hide_image_controls)
+        self.control_hide_timer.daemon = True  # Make thread daemon so it doesn't block program exit
+        self.control_hide_timer.start()
+    
+    def hide_image_controls(self):
+        """Hide the image controls"""
+        if self.image_controls_visible:
+            self.image_controls_visible = False
+            self.setup_image_controls()
+    
+    def update_xz_image_scale(self, val):
+        """Update the XZ image scale"""
+        self.xz_img_scale = val
+        self.update_background_images()
+        self.schedule_control_hide()  # Reset timer on interaction
+    
+    def update_xz_image_x_offset(self, val):
+        """Update the XZ image X offset"""
+        self.xz_img_offset[0] = val
+        self.update_background_images()
+        self.schedule_control_hide()  # Reset timer on interaction
+    
+    def update_xz_image_z_offset(self, val):
+        """Update the XZ image Z offset"""
+        self.xz_img_offset[1] = val
+        self.update_background_images()
+        self.schedule_control_hide()  # Reset timer on interaction
+    
+    def update_yz_image_scale(self, val):
+        """Update the YZ image scale"""
+        self.yz_img_scale = val
+        self.update_background_images()
+        self.schedule_control_hide()  # Reset timer on interaction
+    
+    def update_yz_image_y_offset(self, val):
+        """Update the YZ image Y offset"""
+        self.yz_img_offset[0] = val
+        self.update_background_images()
+        self.schedule_control_hide()  # Reset timer on interaction
+    
+    def update_yz_image_z_offset(self, val):
+        """Update the YZ image Z offset"""
+        self.yz_img_offset[1] = val
+        self.update_background_images()
+        self.schedule_control_hide()  # Reset timer on interaction
+    
+    def toggle_image_controls(self, event):
+        """Show or hide image control sliders"""
+        self.image_controls_visible = not self.image_controls_visible
+        self.setup_image_controls()
+    
+    def load_xz_background_image_dialog(self, event):
+        """Open file dialog to load XZ background image"""
+        from tkinter import filedialog, Tk
+        root = Tk()
+        root.withdraw()  # Hide the root window
+        
+        # XZ image
+        xz_path = filedialog.askopenfilename(
+            title="Select XZ (Side View) Background Image",
+            filetypes=[("Image files", "*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff"), ("All files", "*.*")]
+        )
+        
+        if xz_path:
+            self.xz_image_path = xz_path
+            try:
+                self.xz_image = plt.imread(xz_path)
+                print(f"Loaded XZ background image: {xz_path}")
+                # Update the visualization with the new image
+                self.update_background_images()
+            except Exception as e:
+                print(f"Error loading XZ image: {e}")
+                self.xz_image = None
+        
+        root.destroy()
+    
+    def load_yz_background_image_dialog(self, event):
+        """Open file dialog to load YZ background image"""
+        from tkinter import filedialog, Tk
+        root = Tk()
+        root.withdraw()  # Hide the root window
+        
+        # YZ image
+        yz_path = filedialog.askopenfilename(
+            title="Select YZ (Front View) Background Image",
+            filetypes=[("Image files", "*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff"), ("All files", "*.*")]
+        )
+        
+        if yz_path:
+            self.yz_image_path = yz_path
+            try:
+                self.yz_image = plt.imread(yz_path)
+                print(f"Loaded YZ background image: {yz_path}")
+                # Update the visualization with the new image
+                self.update_background_images()
+            except Exception as e:
+                print(f"Error loading YZ image: {e}")
+                self.yz_image = None
+        
+        root.destroy()
+    
+    def update_background_images(self):
+        """Update background images with current scale and offset"""
+        # Remove existing image annotations if present
+        if self.xz_img_box is not None:
+            self.xz_img_box.remove()
+            self.xz_img_box = None
+        
+        if self.yz_img_box is not None:
+            self.yz_img_box.remove()
+            self.yz_img_box = None
+        
+        # Add XZ image if available
+        if self.xz_image is not None:
+            # Get axis limits
+            xlim = self.ax_xz.get_xlim()
+            zlim = self.ax_xz.get_ylim()
+            
+            # Calculate center position based on axis limits and offset
+            x_center = np.mean(xlim) + self.xz_img_offset[0]
+            z_center = np.mean(zlim) + self.xz_img_offset[1]
+            
+            # Create image annotation
+            img = OffsetImage(self.xz_image, zoom=self.xz_img_scale)
+            img.image.axes = self.ax_xz
+            
+            self.xz_img_box = AnnotationBbox(
+                img, (x_center, z_center),
+                frameon=False,
+                pad=0,
+                zorder=0  # Put image in background
+            )
+            self.ax_xz.add_artist(self.xz_img_box)
+        
+        # Add YZ image if available
+        if self.yz_image is not None:
+            # Get axis limits
+            ylim = self.ax_yz.get_xlim()
+            zlim = self.ax_yz.get_ylim()
+            
+            # Calculate center position based on axis limits and offset
+            y_center = np.mean(ylim) + self.yz_img_offset[0]
+            z_center = np.mean(zlim) + self.yz_img_offset[1]
+            
+            # Create image annotation
+            img = OffsetImage(self.yz_image, zoom=self.yz_img_scale)
+            img.image.axes = self.ax_yz
+            
+            self.yz_img_box = AnnotationBbox(
+                img, (y_center, z_center),
+                frameon=False,
+                pad=0,
+                zorder=0  # Put image in background
+            )
+            self.ax_yz.add_artist(self.yz_img_box)
+        
+        self.fig.canvas.draw_idle()
+    
+    def plot_data(self):
+        """Plot all data on the figure"""
+        self.clear_axes()
+        
+        # Plot point cloud in both projections if available
+        if self.point_cloud_vertices is not None and len(self.point_cloud_vertices) > 0:
+            # XZ projection
+            self.ax_xz.scatter(self.point_cloud_vertices[:, 0], self.point_cloud_vertices[:, 2], 
+                              c='lightgray', alpha=0.7, s=1, label='Point Cloud')
+            
+            # YZ projection
+            self.ax_yz.scatter(self.point_cloud_vertices[:, 1], self.point_cloud_vertices[:, 2], 
+                              c='lightgray', alpha=0.7, s=1, label='Point Cloud')
+        
+        # Draw connections based on the kinematic tree for both projections
+        for child_idx in range(len(self.kinematic_tree)):
+            parent_idx = self.kinematic_tree[child_idx]
+            
+            # Skip the root joint
+            if parent_idx == -1:
+                continue
+            
+            # Check if both parent and child joints are detected
+            if parent_idx in self.smpl_landmarks['points'] and child_idx in self.smpl_landmarks['points']:
+                parent_conf = self.smpl_landmarks['confidences'].get(parent_idx, 0.0)
+                child_conf = self.smpl_landmarks['confidences'].get(child_idx, 0.0)
+                
+                # Only draw if both confidences are above threshold
+                if parent_conf >= self.confidence_threshold and child_conf >= self.confidence_threshold:
+                    parent_point = self.smpl_landmarks['points'][parent_idx]
+                    child_point = self.smpl_landmarks['points'][child_idx]
+                    
+                    # Choose line color based on body part
+                    line_color = self.body_colors.get(self.body_part_map.get(child_idx, 'torso'))
+                    
+                    # Draw XZ projection line
+                    xz_line, = self.ax_xz.plot([parent_point[0], child_point[0]], 
+                                              [parent_point[2], child_point[2]], 
+                                              c=line_color, linewidth=2, alpha=0.8)
+                    
+                    # Draw YZ projection line
+                    yz_line, = self.ax_yz.plot([parent_point[1], child_point[1]], 
+                                              [parent_point[2], child_point[2]], 
+                                              c=line_color, linewidth=2, alpha=0.8)
+                    
+                    # Store connection for later updates
+                    connection_key = (parent_idx, child_idx)
+                    self.joint_connections[connection_key] = {'xz': xz_line, 'yz': yz_line}
+        
+        # Plot each keypoint for both projections
+        for i, idx in enumerate(self.detected_indices):
+            x, y, z = self.smpl_landmarks['points'][idx]
+            confidence = self.smpl_landmarks['confidences'].get(idx, 0.0)
+            
+            # Point color based on body part
+            point_color = self.body_colors.get(self.body_part_map.get(idx, 'torso'))
+            
+            # Plot point with size based on confidence
+            point_size = 50 + 20 * confidence  # Larger points for higher confidence
+            
+            # XZ projection
+            xz_scatter = self.ax_xz.scatter(x, z, c=point_color, s=point_size, 
+                                          label=self.smpl_keypoint_names[idx] if i == 0 else "",
+                                          picker=True, pickradius=5)
+            self.joint_scatter_plots['xz'][idx] = xz_scatter
+            
+            # YZ projection
+            yz_scatter = self.ax_yz.scatter(y, z, c=point_color, s=point_size,
+                                          picker=True, pickradius=5)
+            self.joint_scatter_plots['yz'][idx] = yz_scatter
+            
+            # Add just the joint number as label
+            xz_text = self.ax_xz.annotate(f'{idx}', (x, z), fontsize=9, 
+                                         xytext=(0, 0), textcoords='offset points',
+                                         ha='center', va='center', color='white', weight='bold')
+            
+            yz_text = self.ax_yz.annotate(f'{idx}', (y, z), fontsize=9, 
+                                         xytext=(0, 0), textcoords='offset points',
+                                         ha='center', va='center', color='white', weight='bold')
+            
+            # Store points and labels for later updates
+            self.joint_points[idx] = {'x': x, 'y': y, 'z': z}
+            self.joint_labels[idx] = {'xz': xz_text, 'yz': yz_text}
+        
+        # Add simple legend for body parts in the first subplot
+        legend_elements = []
+        for part, color in self.body_colors.items():
+            legend_elements.append(plt.Line2D([0], [0], marker='o', color='w', 
+                                             label=part.replace('_', ' ').capitalize(),
+                                             markerfacecolor=color, markersize=8))
+        
+        self.ax_xz.legend(handles=legend_elements, loc='best', fontsize=8)
+        
+        # Set equal aspect ratio
+        self.ax_xz.set_aspect('equal', adjustable='datalim')
+        self.ax_yz.set_aspect('equal', adjustable='datalim')
+        
+        # Set the limits to be extra generous for more movement space
+        if len(self.points_array) > 0:
+            # Calculate the global min and max for better comparison
+            x_min, x_max = np.min(self.points_array[:, 0]), np.max(self.points_array[:, 0])
+            y_min, y_max = np.min(self.points_array[:, 1]), np.max(self.points_array[:, 1])
+            z_min, z_max = np.min(self.points_array[:, 2]), np.max(self.points_array[:, 2])
+            
+            # Add larger margin (50%) to allow for more movement
+            margin = 0.5
+            x_range = x_max - x_min
+            y_range = y_max - y_min
+            z_range = z_max - z_min
+            
+            x_min -= margin * x_range
+            x_max += margin * x_range
+
+            y_min -= margin * y_range
+            y_max += margin * y_range
+            z_min -= margin * z_range
+            z_max += margin * z_range
+            
+            # Set limits for both views
+            self.ax_xz.set_xlim(x_min, x_max)
+            self.ax_xz.set_ylim(z_min, z_max)  # Z axis
+            self.ax_yz.set_xlim(y_min, y_max)
+            self.ax_yz.set_ylim(z_min, z_max)  # Z axis
+        
+        # Add finer grid
+        self.ax_xz.grid(True, linestyle='--', alpha=0.5, which='both')
+        self.ax_yz.grid(True, linestyle='--', alpha=0.5, which='both')
+        self.ax_xz.minorticks_on()
+        self.ax_yz.minorticks_on()
+        self.ax_xz.grid(which='minor', linestyle=':', alpha=0.2)
+        self.ax_yz.grid(which='minor', linestyle=':', alpha=0.2)
+        
+        # Add background images if available
+        self.update_background_images()
+        
+        self.fig.tight_layout(rect=[0, 0, 1, 0.95])  # Make room for the overall title
+    
+    def clear_axes(self):
+        """Clear the axes for redrawing"""
+        self.ax_xz.clear()
+        self.ax_yz.clear()
+        
+        self.ax_xz.set_title('XZ Projection (Side View)')
+        self.ax_xz.set_xlabel('X')
+        self.ax_xz.set_ylabel('Z')
+        self.ax_xz.grid(True, linestyle='--', alpha=0.7)
+        
+        self.ax_yz.set_title('YZ Projection (Front View)')
+        self.ax_yz.set_xlabel('Y')
+        self.ax_yz.set_ylabel('Z')
+        self.ax_yz.grid(True, linestyle='--', alpha=0.7)
+        
+        # Clear stored elements
+        self.joint_points = {}
+        self.joint_connections = {}
+        self.joint_labels = {}
+        self.joint_scatter_plots = {'xz': {}, 'yz': {}}
+        self.xz_img_box = None
+        self.yz_img_box = None
+    
+    def setup_interactions(self):
+        """Set up interactive elements"""
+        # Connect picker event
+        self.fig.canvas.mpl_connect('pick_event', self.on_pick)
+        
+        # Connect mouse motion for dragging
+        self.fig.canvas.mpl_connect('motion_notify_event', self.on_motion)
+        
+        # Connect mouse release
+        self.fig.canvas.mpl_connect('button_release_event', self.on_release)
+        
+        # Connect middle-click for image dragging
+        self.fig.canvas.mpl_connect('button_press_event', self.on_button_press)
+    
+    def on_button_press(self, event):
+        """Handle middle-click to start image dragging"""
+        if event.button != 2:  # Middle button
+            return
+        
+        if event.inaxes == self.ax_xz and self.xz_image is not None:
+            self.dragging_image = 'xz'
+            self.drag_start_pos = [event.xdata, event.ydata]
+        elif event.inaxes == self.ax_yz and self.yz_image is not None:
+            self.dragging_image = 'yz'
+            self.drag_start_pos = [event.xdata, event.ydata]
+    
+    def on_pick(self, event):
+        """Handle picking a joint"""
+        # Check if it's from XZ or YZ plot
+        if event.artist in self.joint_scatter_plots['xz'].values():
+            view = 'xz'
+            ax = self.ax_xz
+        elif event.artist in self.joint_scatter_plots['yz'].values():
+            view = 'yz'
+            ax = self.ax_yz
+        else:
+            return
+        
+        # Find which joint was picked
+        for idx, scatter in self.joint_scatter_plots[view].items():
+            if scatter == event.artist:
+                self.active_joint = idx
+                self.active_view = view
+                
+                # Highlight the active joint in both views
+                for v in ['xz', 'yz']:
+                    if idx in self.joint_scatter_plots[v]:
+                        scatter = self.joint_scatter_plots[v][idx]
+                        scatter.set_edgecolor('yellow')
+                        scatter.set_linewidth(2)
+                
+                self.fig.canvas.draw_idle()
+                break
+    
+    def on_motion(self, event):
+        """Handle dragging a joint or image"""
+        # Handle joint dragging
+        if self.active_joint is not None and event.button == 1:  # Left button
+            if event.inaxes not in [self.ax_xz, self.ax_yz]:
+                return
+            
+            # Get the current coordinates
+            idx = self.active_joint
+            x, y, z = self.smpl_landmarks['points'][idx]
+            
+            # Update the appropriate coordinate based on which view is active
+            if event.inaxes == self.ax_xz:
+                x = event.xdata
+                z = event.ydata
+            elif event.inaxes == self.ax_yz:
+                y = event.xdata
+                z = event.ydata
+            
+            # Update the joint coordinates
+            self.smpl_landmarks['points'][idx] = [x, y, z]
+            
+            # Update the stored point data
+            self.joint_points[idx] = {'x': x, 'y': y, 'z': z}
+            
+            # Update the visualizations
+            self.update_joint_visualization(idx)
+        
+        # Handle image dragging with middle button
+        elif self.dragging_image is not None and event.button == 2:  # Middle button
+            if event.inaxes not in [self.ax_xz, self.ax_yz]:
+                return
+            
+            # Calculate the drag displacement
+            dx = event.xdata - self.drag_start_pos[0]
+            dy = event.ydata - self.drag_start_pos[1]
+            
+            # Update the appropriate image offset
+            if self.dragging_image == 'xz':
+                self.xz_img_offset[0] += dx
+                self.xz_img_offset[1] += dy
+                
+                # Update sliders if visible
+                if self.image_controls_visible:
+                    self.xz_x_offset_slider.set_val(self.xz_img_offset[0])
+                    self.xz_z_offset_slider.set_val(self.xz_img_offset[1])
+                    self.schedule_control_hide()  # Reset hide timer on interaction
+            
+            elif self.dragging_image == 'yz':
+                self.yz_img_offset[0] += dx
+                self.yz_img_offset[1] += dy
+                
+                # Update sliders if visible
+                if self.image_controls_visible:
+                    self.yz_y_offset_slider.set_val(self.yz_img_offset[0])
+                    self.yz_z_offset_slider.set_val(self.yz_img_offset[1])
+                    self.schedule_control_hide()  # Reset hide timer on interaction
+            
+            # Update the drag start position
+            self.drag_start_pos = [event.xdata, event.ydata]
+            
+            # Update the background images
+            self.update_background_images()
+    
+    def on_release(self, event):
+        """Handle releasing the mouse button"""
+        if self.active_joint is not None:
+            # Remove highlight from the active joint
+            for view in ['xz', 'yz']:
+                if self.active_joint in self.joint_scatter_plots[view]:
+                    scatter = self.joint_scatter_plots[view][self.active_joint]
+                    scatter.set_edgecolor('none')
+                    scatter.set_linewidth(0)
+            
+            self.fig.canvas.draw_idle()
+            
+            # Reset active joint
+            self.active_joint = None
+            self.active_view = None
+        
+        # Reset image dragging state
+        self.dragging_image = None
+    
+    def update_joint_visualization(self, idx):
+        """Update the visualization for a specific joint"""
+        x, y, z = self.smpl_landmarks['points'][idx]
+        
+        # Update the scatter plots
+        if idx in self.joint_scatter_plots['xz']:
+            self.joint_scatter_plots['xz'][idx].set_offsets(np.array([[x, z]]))
+        
+        if idx in self.joint_scatter_plots['yz']:
+            self.joint_scatter_plots['yz'][idx].set_offsets(np.array([[y, z]]))
+        
+        # Update the text labels
+        if idx in self.joint_labels:
+            xz_text = self.joint_labels[idx]['xz']
+            xz_text.set_position((x, z))
+            
+            yz_text = self.joint_labels[idx]['yz']
+            yz_text.set_position((y, z))
+        
+        # Update the connections
+        for (parent_idx, child_idx), connection in self.joint_connections.items():
+            if parent_idx == idx or child_idx == idx:
+                parent_point = self.smpl_landmarks['points'][parent_idx]
+                child_point = self.smpl_landmarks['points'][child_idx]
+                
+                xz_line = connection['xz']
+                xz_line.set_xdata([parent_point[0], child_point[0]])
+                xz_line.set_ydata([parent_point[2], child_point[2]])
+                
+                yz_line = connection['yz']
+                yz_line.set_xdata([parent_point[1], child_point[1]])
+                yz_line.set_ydata([parent_point[2], child_point[2]])
+        
+        self.fig.canvas.draw_idle()
+    
+    def reset_joints(self, event):
+        """Reset joints to original positions"""
+        self.smpl_landmarks = copy.deepcopy(self.original_landmarks)
+        self.extract_points()
+        self.plot_data()
+        self.fig.canvas.draw_idle()
+    
+    def save_to_json(self, event):
+        """Save the current joint positions to a JSON file"""
+        from tkinter import filedialog, Tk
+        root = Tk()
+        root.withdraw()  # Hide the root window
+        
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".json",
+            filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
+            title="Save Joint Positions"
+        )
+        
+        if not file_path:
+            return  # User cancelled
+        
+        # Create a simplified dictionary for JSON export
+        joint_data = {}
+        for idx, point in self.smpl_landmarks['points'].items():
+            joint_name = self.smpl_keypoint_names.get(idx, f"joint_{idx}")
+            joint_data[joint_name] = point
+        
+        try:
+            with open(file_path, 'w') as f:
+                json.dump(joint_data, f, indent=2)
+            
+            print(f"Saved joint positions to {file_path}")
+            
+            # Show confirmation in figure title
+            original_title = self.fig.texts[0].get_text()
+            self.fig.texts[0].set_text(f"Saved to {file_path}")
+            self.fig.canvas.draw_idle()
+            
+            # Reset title after a delay
+            import threading
+            def reset_title():
+                self.fig.texts[0].set_text(original_title)
+                self.fig.canvas.draw_idle()
+            
+            threading.Timer(2.0, reset_title).start()
+            
+        except Exception as e:
+            print(f"Error saving JSON: {e}")
+    
+    def done(self, event):
+        """Finish editing and close the window"""
+        # Cancel any active timer to prevent it from running after window closes
+        if self.control_hide_timer is not None:
+            self.control_hide_timer.cancel()
+        
+        plt.close(self.fig)
+    
+    def show_help(self, event):
+        """Show help information"""
+        help_text = """
+        Interactive Joint Editor Help:
+        
+        Joint Controls:
+        - Left-click on a joint to select it
+        - Drag to move the joint in the current view
+        - Release to set the new position
+        
+        Background Image Controls:
+        - Middle-click and drag to move a background image
+        - Use 'Image Controls' button to show/hide scaling and offset sliders
+        - Sliders automatically hide after 5 seconds of inactivity
+        - Use 'Load XZ Image' and 'Load YZ Image' buttons to add reference images
+        - Use mouse wheel to zoom in/out on the plots
+        
+        Buttons:
+        - Reset: Restore original joint positions
+        - Save JSON: Save joint positions to a JSON file
+        - Load XZ Image: Load side view background image
+        - Load YZ Image: Load front view background image
+        - Image Controls: Show/hide image adjustment controls
+        - Done: Finish editing and return the modified joints
+        - Help: Show this help information
+        
+        Note: Changes in one view automatically update in both views
+        """
+        
+        from tkinter import messagebox, Tk
+        root = Tk()
+        root.withdraw()  # Hide the root window
+        messagebox.showinfo("Joint Editor Help", help_text)
+        root.destroy()
+    
+    def get_edited_landmarks(self):
+        """Return the edited landmarks"""
+        return self.smpl_landmarks
+    
+    def run(self):
+        """Run the interactive editor"""
+        plt.show(block=True)
+        return self.get_edited_landmarks()
+
+
+def edit_smpl_joints(point_cloud_vertices=None, smpl_landmarks=None, xz_image_path=None, yz_image_path=None,
+                   confidence_threshold=0.1, figsize=(16, 10)):
+    """
+    Launch the interactive joint editor and return the edited joint positions.
+    
+    Args:
+        point_cloud_vertices: Point cloud vertices as numpy array (N x 3)
+        smpl_landmarks: Dictionary of SMPL landmarks
+        xz_image_path: Optional path to background image for XZ projection (side view)
+        yz_image_path: Optional path to background image for YZ projection (front view)
+        confidence_threshold: Minimum confidence to display a landmark
+        figsize: Figure size as tuple (width, height)
+    
+    Returns:
+        Dictionary of edited SMPL landmarks
+    """
+    editor = InteractiveJointEditor(
+        point_cloud_vertices=point_cloud_vertices,
+        smpl_landmarks=smpl_landmarks,
+        xz_image_path=xz_image_path,
+        yz_image_path=yz_image_path,
+        confidence_threshold=confidence_threshold,
+        figsize=figsize
+    )
+    
+    edited_landmarks = editor.run()
+    return edited_landmarks
+
+
+# Example usage:
+"""
+# Load your data
+point_cloud = ...  # Your point cloud vertices
+smpl_landmarks = ...  # Your SMPL landmarks dictionary
+
+# Optional: Paths to reference images (side and front views)
+xz_image_path = "path/to/side_view.jpg"  # Can be None
+yz_image_path = "path/to/front_view.jpg"  # Can be None
+
+# Launch the interactive editor
+edited_landmarks = edit_smpl_joints(
+    point_cloud_vertices=point_cloud,
+    smpl_landmarks=smpl_landmarks,
+    xz_image_path=xz_image_path,
+    yz_image_path=yz_image_path,
+    confidence_threshold=0.1
+)
+
+# Now edited_landmarks contains the updated joint positions
+print("Edited joint positions:")
+for idx, point in edited_landmarks['points'].items():
+    print(f"Joint {idx}: {point}")
+"""

@@ -117,7 +117,7 @@ class Config:
         self.support_dir = '../support_data/'
         self.A_pose_dir = '../support_data/A_pose/'
         self.sit_pose_dir = '../support_data/sit_pose/'
-
+        self.MRI_data_dir = '../support_data/MRI_data/'
 
         self.results_dir = '../results/'
         
@@ -127,7 +127,7 @@ class Config:
         
         # Model parameters
         self.num_betas = 16  # Number of body shape parameters
-        self.num_dmpls = 8   # Number of DMPL parameters
+        self.num_dmpls = 8  # Number of DMPL parameters
         self.subject_gender = gender  # Gender for the body model
         self.model_name = model_name  # Model name (e.g., 'smpl', 'smplx', 'smplh')
         
@@ -1069,19 +1069,36 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
     
     print(f"Loading mesh file: {config.obj_file}")
     
-    # Load the original mesh
-    original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
-    input_vertices = np.asarray(original_mesh.vertices)
-    original_vertices = input_vertices.copy()  # Save original vertices
+
+
+    # Get file extension to determine file type
+    extension = config.obj_file.split('.')[-1].lower()  # Convert to lowercase for consistency
+
+    # Load the mesh based on file extension
+    if extension in ['obj', 'ply', 'stl', 'off', 'gltf', 'glb']:
+        # Open3D supports these formats natively
+        original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+        input_vertices = np.asarray(original_mesh.vertices)
+        original_vertices = input_vertices.copy()  # Save original vertices
+        
+
+        input_count = len(input_vertices)
+        target_count = len(smpl_vertices)
     
-    # Check if the mesh has vertex colors
-    has_colors = original_mesh.has_vertex_colors()
-    if has_colors:
-        print("Original mesh has vertex colors - these will be preserved")
-        original_colors = np.asarray(original_mesh.vertex_colors)
-    
-    input_count = len(input_vertices)
-    target_count = len(smpl_vertices)
+        # Check if the mesh has vertex colors
+        # Note: Not all formats support vertex colors (e.g., STL doesn't)
+        has_colors = original_mesh.has_vertex_colors()
+        if has_colors:
+            print(f"Original {extension} mesh has vertex colors - these will be preserved")
+            original_colors = np.asarray(original_mesh.vertex_colors)
+        else:
+            print(f"Original {extension} mesh does not have vertex colors")
+            # If you need colors for your pipeline, you could set default ones here
+            # original_mesh.paint_uniform_color([0.5, 0.5, 0.5])  # Gray default
+            # original_colors = np.asarray(original_mesh.vertex_colors)
+    else:
+        print(f"Unsupported file format: {extension}")
+
     
     print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
     
@@ -1307,6 +1324,10 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
     # Compute normals
     transformed_mesh.compute_vertex_normals()
     
+    if has_colors == False:
+        # If no colors, set to gray
+        original_colors = transformed_mesh.paint_uniform_color([0.5, 0.5, 0.5])
+        
     return aligned_vertices, original_vertices, original_colors,transformed_mesh, transform_params
 
 
@@ -5080,13 +5101,13 @@ def visualize_smpl_landmarks_and_pointcloud(point_cloud_vertices, smpl_landmarks
     ax.view_init(elev=20, azim=30)
     
     # Add a quality indicator in the corner
-    high_quality_count = len(smpl_landmarks['detection_summary']['high_quality_detections']) 
-    total_count = 22
-    quality_text = f"Detection: {len(detected_indices)}/{total_count} joints\n"
-    quality_text += f"High Quality: {high_quality_count}/{len(detected_indices)} joints"
+    # high_quality_count = len(smpl_landmarks['detection_summary']['high_quality_detections']) 
+    # total_count = 22
+    # quality_text = f"Detection: {len(detected_indices)}/{total_count} joints\n"
+    # quality_text += f"High Quality: {high_quality_count}/{len(detected_indices)} joints"
     
-    ax.text2D(0.02, 0.98, quality_text, transform=ax.transAxes, fontsize=9,
-             verticalalignment='top', bbox=dict(boxstyle='round', facecolor='white', alpha=0.6))
+    # ax.text2D(0.02, 0.98, quality_text, transform=ax.transAxes, fontsize=9,
+    #          verticalalignment='top', bbox=dict(boxstyle='round', facecolor='white', alpha=0.6))
     
     # Add simple legend for body parts
     legend_elements = []
@@ -5106,27 +5127,324 @@ def visualize_smpl_landmarks_and_pointcloud(point_cloud_vertices, smpl_landmarks
         plt.savefig(save_path, dpi=300, bbox_inches='tight')
     
     # Show plot
-    ax.set_facecolor('none')  # Transparent background
-    ax.grid(False)  # Remove grid
-    ax.set_xticks([])  # Remove x-axis ticks
-    ax.set_yticks([])  # Remove y-axis ticks
-    ax.set_zticks([])  # Remove z-axis ticks (for 3D plots)
-    ax.set_xlabel('')  # Remove x-axis label
-    ax.set_ylabel('')  # Remove y-axis label
-    ax.set_zlabel('')  # Remove z-axis label (for 3D plots)
-    ax.axis('off')  # Turn off axis lines and labels
+    # ax.set_facecolor('none')  # Transparent background
+    # ax.grid(False)  # Remove grid
+    # ax.set_xticks([])  # Remove x-axis ticks
+    # ax.set_yticks([])  # Remove y-axis ticks
+    # ax.set_zticks([])  # Remove z-axis ticks (for 3D plots)
+    # ax.set_xlabel('')  # Remove x-axis label
+    # ax.set_ylabel('')  # Remove y-axis label
+    # ax.set_zlabel('')  # Remove z-axis label (for 3D plots)
+    # ax.axis('off')  # Turn off axis lines and labels
 
-    # For 3D plots, you may also want:
-    ax.xaxis.pane.fill = False  # Remove x-pane fill
-    ax.yaxis.pane.fill = False  # Remove y-pane fill 
-    ax.zaxis.pane.fill = False  # Remove z-pane fill
-    ax.xaxis.pane.set_edgecolor('w')  # White edges for panes
-    ax.yaxis.pane.set_edgecolor('w')
-    ax.zaxis.pane.set_edgecolor('w')
+    # # For 3D plots, you may also want:
+    # ax.xaxis.pane.fill = False  # Remove x-pane fill
+    # ax.yaxis.pane.fill = False  # Remove y-pane fill 
+    # ax.zaxis.pane.fill = False  # Remove z-pane fill
+    # ax.xaxis.pane.set_edgecolor('w')  # White edges for panes
+    # ax.yaxis.pane.set_edgecolor('w')
+    # ax.zaxis.pane.set_edgecolor('w')
     
     plt.show()
 
     
+## smpl projection viewr for estimating the joint locations 
+
+def visualize_smpl_landmarks_and_pointcloud_projections(point_cloud_vertices, smpl_landmarks, 
+                                                 confidence_threshold=0.1, figsize=(16, 8),
+                                                 point_alpha=0.9, save_path=None):
+    """
+    Visualize the XZ and YZ projections of the point cloud and SMPL landmarks.
+    
+    Args:
+        point_cloud_vertices: Point cloud vertices as numpy array (N x 3)
+        smpl_landmarks: Dictionary of SMPL landmarks from convert_mediapipe_to_smpl_landmarks function
+        confidence_threshold: Minimum confidence to display a landmark
+        figsize: Figure size as tuple (width, height)
+        point_alpha: Alpha transparency for the point cloud (0-1)
+        save_path: Optional path to save the figure
+    """
+    import matplotlib.pyplot as plt
+    import numpy as np
+    import matplotlib.gridspec as gridspec
+    
+    # Define SMPL-H kinematic tree (parent-child relationships)
+    kinematic_tree = [
+        -1,    # 0: pelvis (root, no parent)
+        0,     # 1: left_hip
+        0,     # 2: right_hip
+        0,     # 3: spine1
+        1,     # 4: left_knee
+        2,     # 5: right_knee
+        3,     # 6: spine2
+        4,     # 7: left_ankle
+        5,     # 8: right_ankle
+        6,     # 9: spine3
+        7,     # 10: left_foot
+        8,     # 11: right_foot
+        9,     # 12: neck
+        12,    # 13: left_collar
+        12,    # 14: right_collar
+        12,    # 15: head
+        13,    # 16: left_shoulder
+        14,    # 17: right_shoulder
+        16,    # 18: left_elbow
+        17,    # 19: right_elbow
+        18,    # 20: left_wrist
+        19     # 21: right_wrist
+    ]
+    
+    # SMPL keypoint names (only used for legend)
+    smpl_keypoint_names = {
+        0: 'pelvis',
+        1: 'left_hip',
+        2: 'right_hip',
+        3: 'spine1',
+        4: 'left_knee',
+        5: 'right_knee',
+        6: 'spine2',
+        7: 'left_ankle',
+        8: 'right_ankle',
+        9: 'spine3',
+        10: 'left_foot',
+        11: 'right_foot',
+        12: 'neck',
+        13: 'left_collar',
+        14: 'right_collar',
+        15: 'head',
+        16: 'left_shoulder',
+        17: 'right_shoulder',
+        18: 'left_elbow',
+        19: 'right_elbow',
+        20: 'left_wrist',
+        21: 'right_wrist'
+    }
+    
+    # Create figure with two subplots
+    fig = plt.figure(figsize=figsize)
+    gs = gridspec.GridSpec(1, 2, width_ratios=[1, 1])
+    
+    # XZ projection (left subplot)
+    ax1 = plt.subplot(gs[0])
+    ax1.set_title('XZ Projection')
+    ax1.set_xlabel('X')
+    ax1.set_ylabel('Z')
+    ax1.grid(True, linestyle='--', alpha=0.7)
+    
+    # YZ projection (right subplot)
+    ax2 = plt.subplot(gs[1])
+    ax2.set_title('YZ Projection')
+    ax2.set_xlabel('Y')
+    ax2.set_ylabel('Z')
+    ax2.grid(True, linestyle='--', alpha=0.7)
+    
+    # Check if we have landmarks to visualize
+    if not smpl_landmarks or 'points' not in smpl_landmarks or not smpl_landmarks['points']:
+        print("No SMPL landmarks to visualize.")
+        
+        # Just show the point cloud if available
+        if point_cloud_vertices is not None and len(point_cloud_vertices) > 0:
+            # XZ projection
+            ax1.scatter(point_cloud_vertices[:, 0], point_cloud_vertices[:, 2], 
+                       c='lightgray', alpha=point_alpha, s=3, label='Point Cloud')
+            
+            # YZ projection
+            ax2.scatter(point_cloud_vertices[:, 1], point_cloud_vertices[:, 2], 
+                       c='lightgray', alpha=point_alpha, s=3, label='Point Cloud')
+        
+        plt.tight_layout()
+        if save_path:
+            plt.savefig(save_path, dpi=300, bbox_inches='tight')
+        plt.show()
+        return
+    
+    # Extract all points and confidences
+    all_points = []
+    all_confidences = []
+    detected_indices = []
+    
+    for idx in range(22):  # SMPL has 22 keypoints (0-21)
+        if idx in smpl_landmarks['points']:
+            point = smpl_landmarks['points'][idx]
+            confidence = smpl_landmarks['confidences'].get(idx, 0.0)
+            
+            if confidence >= confidence_threshold:
+                all_points.append(point)
+                all_confidences.append(confidence)
+                detected_indices.append(idx)
+    
+    # Convert to numpy arrays
+    points_array = np.array(all_points)
+    confidences_array = np.array(all_confidences)
+    
+    # Color for different parts
+    body_colors = {
+        'torso': 'blue',       # Pelvis, spine, neck
+        'left_leg': 'green',   # Left hip, knee, ankle, foot
+        'right_leg': 'cyan',   # Right hip, knee, ankle, foot
+        'left_arm': 'red',     # Left shoulder, elbow, wrist
+        'right_arm': 'magenta',# Right shoulder, elbow, wrist
+        'head': 'yellow'       # Head
+    }
+    
+    # Map keypoint indices to body parts
+    body_part_map = {
+        0: 'torso',    # pelvis
+        1: 'left_leg', # left_hip
+        2: 'right_leg',# right_hip
+        3: 'torso',    # spine1
+        4: 'left_leg', # left_knee
+        5: 'right_leg',# right_knee
+        6: 'torso',    # spine2
+        7: 'left_leg', # left_ankle
+        8: 'right_leg',# right_ankle
+        9: 'torso',    # spine3
+        10: 'left_leg',# left_foot
+        11: 'right_leg',# right_foot
+        12: 'torso',   # neck
+        13: 'left_arm',# left_collar
+        14: 'right_arm',# right_collar
+        15: 'head',    # head
+        16: 'left_arm',# left_shoulder
+        17: 'right_arm',# right_shoulder
+        18: 'left_arm',# left_elbow
+        19: 'right_arm',# right_elbow
+        20: 'left_arm',# left_wrist
+        21: 'right_arm' # right_wrist
+    }
+    
+    # Plot point cloud in both projections if available
+    if point_cloud_vertices is not None and len(point_cloud_vertices) > 0:
+        # XZ projection
+        ax1.scatter(point_cloud_vertices[:, 0], point_cloud_vertices[:, 2], 
+                   c='lightgray', alpha=point_alpha, s=1, label='Point Cloud')
+        
+        # YZ projection
+        ax2.scatter(point_cloud_vertices[:, 1], point_cloud_vertices[:, 2], 
+                   c='lightgray', alpha=point_alpha, s=1, label='Point Cloud')
+    
+    # Draw connections based on the kinematic tree for both projections
+    for child_idx in range(len(kinematic_tree)):
+        parent_idx = kinematic_tree[child_idx]
+        
+        # Skip the root joint
+        if parent_idx == -1:
+            continue
+        
+        # Check if both parent and child joints are detected
+        if parent_idx in smpl_landmarks['points'] and child_idx in smpl_landmarks['points']:
+            parent_conf = smpl_landmarks['confidences'].get(parent_idx, 0.0)
+            child_conf = smpl_landmarks['confidences'].get(child_idx, 0.0)
+            
+            # Only draw if both confidences are above threshold
+            if parent_conf >= confidence_threshold and child_conf >= confidence_threshold:
+                parent_point = smpl_landmarks['points'][parent_idx]
+                child_point = smpl_landmarks['points'][child_idx]
+                
+                # Choose line color based on body part
+                line_color = body_colors.get(body_part_map.get(child_idx, 'torso'))
+                
+                # Draw XZ projection line
+                ax1.plot([parent_point[0], child_point[0]], 
+                        [parent_point[2], child_point[2]], 
+                        c=line_color, linewidth=2, alpha=0.8)
+                
+                # Draw YZ projection line
+                ax2.plot([parent_point[1], child_point[1]], 
+                        [parent_point[2], child_point[2]], 
+                        c=line_color, linewidth=2, alpha=0.8)
+    
+    # Plot each keypoint for both projections
+    for i, idx in enumerate(detected_indices):
+        x, y, z = points_array[i]
+        confidence = confidences_array[i]
+        
+        # Point color based on body part
+        point_color = body_colors.get(body_part_map.get(idx, 'torso'))
+        
+        # Plot point with size based on confidence
+        point_size = 50 + 20 * confidence  # Larger points for higher confidence
+        
+        # XZ projection
+        ax1.scatter(x, z, c=point_color, s=point_size, 
+                   label=smpl_keypoint_names[idx] if i == 0 else "")
+        
+        # YZ projection
+        ax2.scatter(y, z, c=point_color, s=point_size)
+        
+        # Simplified label with just the joint number and coordinates
+        label_text = f'{idx}: ({x:.2f}, {y:.2f}, {z:.2f})'
+        
+        # Add text labels with coordinates - without background
+        ax1.annotate(label_text, (x, z), fontsize=8, 
+                   xytext=(5, 5), textcoords='offset points',
+                   color='black')
+        
+        ax2.annotate(label_text, (y, z), fontsize=8, 
+                   xytext=(5, 5), textcoords='offset points',
+                   color='black')
+    
+    # Set equal aspect ratio
+    ax1.set_aspect('equal')
+    ax2.set_aspect('equal')
+    
+    # Add simple legend for body parts in the first subplot
+    legend_elements = []
+    for part, color in body_colors.items():
+        legend_elements.append(plt.Line2D([0], [0], marker='o', color='w', 
+                                         label=part.replace('_', ' ').capitalize(),
+                                         markerfacecolor=color, markersize=8))
+    
+    ax1.legend(handles=legend_elements, loc='best', fontsize=8)
+    
+    # Set the limits to be the same for both axes
+    if len(points_array) > 0:
+        # Calculate the global min and max for better comparison
+        x_min, x_max = np.min(points_array[:, 0]), np.max(points_array[:, 0])
+        y_min, y_max = np.min(points_array[:, 1]), np.max(points_array[:, 1])
+        z_min, z_max = np.min(points_array[:, 2]), np.max(points_array[:, 2])
+        
+        # Add some margin
+        margin = 0.1
+        x_range = x_max - x_min
+        y_range = y_max - y_min
+        z_range = z_max - z_min
+        
+        x_min -= margin * x_range
+        x_max += margin * x_range
+        y_min -= margin * y_range
+        y_max += margin * y_range
+        z_min -= margin * z_range
+        z_max += margin * z_range
+        
+        # Set limits
+        ax1.set_xlim(x_min, x_max)
+        ax1.set_ylim(z_min, z_max)  # Z axis
+        ax2.set_xlim(y_min, y_max)
+        ax2.set_ylim(z_min, z_max)  # Z axis
+    
+    # Add finer grid
+    ax1.grid(True, linestyle='--', alpha=0.5, which='both')
+    ax2.grid(True, linestyle='--', alpha=0.5, which='both')
+    ax1.minorticks_on()
+    ax2.minorticks_on()
+    ax1.grid(which='minor', linestyle=':', alpha=0.2)
+    ax2.grid(which='minor', linestyle=':', alpha=0.2)
+    
+    # Overall figure title
+    plt.suptitle('SMPL Skeleton Projections with Coordinates', fontsize=16)
+    
+    # Tight layout
+    plt.tight_layout(rect=[0, 0, 1, 0.95])  # Make room for the overall title
+    
+    # Save figure if save_path is provided
+    if save_path:
+        plt.savefig(save_path, dpi=300, bbox_inches='tight')
+    
+    plt.show()
+    
+    return fig
+
 
 
 
