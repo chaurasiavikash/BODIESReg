@@ -402,7 +402,10 @@ class InteractiveJointEditor:
         # XZ image
         xz_path = filedialog.askopenfilename(
             title="Select XZ (Side View) Background Image",
-            filetypes=[("Image files", "*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff"), ("All files", "*.*")]
+            filetypes=[("PNG files", "*.png"), ("JPEG files", "*.jpg;*.jpeg"), 
+                  ("BMP files", "*.bmp"), ("TIFF files", "*.tif;*.tiff"), 
+                  ("All image files", "*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff"), 
+                  ("All files", "*.*")]
         )
         
         if xz_path:
@@ -427,7 +430,10 @@ class InteractiveJointEditor:
         # YZ image
         yz_path = filedialog.askopenfilename(
             title="Select YZ (Front View) Background Image",
-            filetypes=[("Image files", "*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff"), ("All files", "*.*")]
+            filetypes=[("PNG files", "*.png"), ("JPEG files", "*.jpg;*.jpeg"), 
+                  ("BMP files", "*.bmp"), ("TIFF files", "*.tif;*.tiff"), 
+                  ("All image files", "*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff"), 
+                  ("All files", "*.*")]
         )
         
         if yz_path:
@@ -605,24 +611,36 @@ class InteractiveJointEditor:
             z_min, z_max = np.min(self.points_array[:, 2]), np.max(self.points_array[:, 2])
             
             # Add larger margin (50%) to allow for more movement
-            margin = 0.5
+            margin =.2*(z_max-z_min)
             x_range = x_max - x_min
             y_range = y_max - y_min
             z_range = z_max - z_min
             
-            x_min -= margin * x_range
-            x_max += margin * x_range
+            # x_min -= margin * x_range
+            # x_max += margin * x_range
 
-            y_min -= margin * y_range
-            y_max += margin * y_range
-            z_min -= margin * z_range
-            z_max += margin * z_range
+            # y_min -= margin * y_range
+            # y_max += margin * y_range
+            # z_min -= margin * z_range
+            # z_max += margin * z_range
+            margin_x =0.05 
+            margin_y = 0.30
+            margin_z = 0.5
             
+            x_min -= margin_x
+            x_max += margin_x
+            y_min -= margin_y
+            y_max += margin_y
+            z_min -= margin
+            z_max +=  margin_z
+
             # Set limits for both views
-            self.ax_xz.set_xlim(x_min, x_max)
-            self.ax_xz.set_ylim(z_min, z_max)  # Z axis
-            self.ax_yz.set_xlim(y_min, y_max)
-            self.ax_yz.set_ylim(z_min, z_max)  # Z axis
+            xFactor = 1    ## for relaxing the limits 
+            yFactor = 1
+            self.ax_xz.set_xlim(xFactor *x_min, xFactor *x_max)
+            self.ax_xz.set_ylim(yFactor*z_min, yFactor*z_max)  # Z axis
+            self.ax_yz.set_xlim(xFactor*y_min, xFactor*y_max)
+            self.ax_yz.set_ylim(yFactor*z_min, yFactor*z_max)  # Z axis
         
         # Add finer grid
         self.ax_xz.grid(True, linestyle='--', alpha=0.5, which='both')
