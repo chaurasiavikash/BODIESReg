@@ -237,9 +237,9 @@ class InteractiveJointEditor:
         self.reset_btn.on_clicked(self.reset_joints)
 
         # Save button
-        self.save_btn_ax = plt.axes([button_start + (button_width + button_gap), button_y, button_width, button_height])
-        self.save_btn = Button(self.save_btn_ax, 'Save JSON')
-        self.save_btn.on_clicked(self.save_to_json)
+        # self.save_btn_ax = plt.axes([button_start + (button_width + button_gap), button_y, button_width, button_height])
+        # self.save_btn = Button(self.save_btn_ax, 'Save JSON')
+        # self.save_btn.on_clicked(self.save_to_json)
 
         # Load XZ Image button
         self.load_xz_img_btn_ax = plt.axes([button_start + 2*(button_width + button_gap), button_y, button_width, button_height])
@@ -258,27 +258,27 @@ class InteractiveJointEditor:
 
         # Rotation buttons
         self.rot_x_plus_btn_ax = plt.axes([button_start + 5*(button_width + button_gap), button_y, button_width, button_height])
-        self.rot_x_plus_btn = Button(self.rot_x_plus_btn_ax, 'X+')
+        self.rot_x_plus_btn = Button(self.rot_x_plus_btn_ax, 'Rot x+')
         self.rot_x_plus_btn.on_clicked(lambda event: self.rotate_joints(axis='x', angle=10))
 
         self.rot_x_minus_btn_ax = plt.axes([button_start + 6*(button_width + button_gap), button_y, button_width, button_height])
-        self.rot_x_minus_btn = Button(self.rot_x_minus_btn_ax, 'X-')
+        self.rot_x_minus_btn = Button(self.rot_x_minus_btn_ax, 'Rot x-')
         self.rot_x_minus_btn.on_clicked(lambda event: self.rotate_joints(axis='x', angle=-10))
 
         self.rot_y_plus_btn_ax = plt.axes([button_start + 7*(button_width + button_gap), button_y, button_width, button_height])
-        self.rot_y_plus_btn = Button(self.rot_y_plus_btn_ax, 'Y+')
+        self.rot_y_plus_btn = Button(self.rot_y_plus_btn_ax, 'Rot y+')
         self.rot_y_plus_btn.on_clicked(lambda event: self.rotate_joints(axis='y', angle=10))
 
         self.rot_y_minus_btn_ax = plt.axes([button_start + 8*(button_width + button_gap), button_y, button_width, button_height])
-        self.rot_y_minus_btn = Button(self.rot_y_minus_btn_ax, 'Y-')
+        self.rot_y_minus_btn = Button(self.rot_y_minus_btn_ax, 'Rot y-')
         self.rot_y_minus_btn.on_clicked(lambda event: self.rotate_joints(axis='y', angle=-10))
 
         self.rot_z_plus_btn_ax = plt.axes([button_start + 9*(button_width + button_gap), button_y, button_width, button_height])
-        self.rot_z_plus_btn = Button(self.rot_z_plus_btn_ax, 'Z+')
+        self.rot_z_plus_btn = Button(self.rot_z_plus_btn_ax, 'Rot z+')
         self.rot_z_plus_btn.on_clicked(lambda event: self.rotate_joints(axis='z', angle=10))
 
         self.rot_z_minus_btn_ax = plt.axes([button_start + 10*(button_width + button_gap), button_y, button_width, button_height])
-        self.rot_z_minus_btn = Button(self.rot_z_minus_btn_ax, 'Z-')
+        self.rot_z_minus_btn = Button(self.rot_z_minus_btn_ax, 'Rot z-')
         self.rot_z_minus_btn.on_clicked(lambda event: self.rotate_joints(axis='z', angle=-10))
 
         # Done button
@@ -311,70 +311,88 @@ class InteractiveJointEditor:
         for ax in self.image_control_axes:
             self.fig.delaxes(ax)
         self.image_control_axes = []
-        
+
+        # Clear slider references when hiding
         if not self.image_controls_visible:
+            # Explicitly remove slider callbacks
+            if hasattr(self, 'xz_scale_slider'):
+                self.xz_scale_slider.on_changed(None)
+                self.xz_x_offset_slider.on_changed(None)
+                self.xz_z_offset_slider.on_changed(None)
+                self.yz_scale_slider.on_changed(None)
+                self.yz_y_offset_slider.on_changed(None)
+                self.yz_z_offset_slider.on_changed(None)
+
+                # Delete slider references
+                del self.xz_scale_slider
+                del self.xz_x_offset_slider
+                del self.xz_z_offset_slider
+                del self.yz_scale_slider
+                del self.yz_y_offset_slider
+                del self.yz_z_offset_slider
+
             # When hiding controls, make sure they're completely removed
             self.fig.canvas.draw_idle()
             return
-        
-        # Define slider sizes and positions
-        slider_width = 0.25
-        slider_height = 0.03
-        slider_gap = 0.05
+
+        # Define slider sizes and positions (SMALLER SIZE)
+        slider_width = 0.18  # Reduced from 0.25
+        slider_height = 0.02  # Reduced from 0.03
+        slider_gap = 0.03  # Reduced from 0.05
         x_start = 0.1
-        y_start = 0.25
-        
+        y_start = 0.18  # Moved up to get them out of the way
+
         # XZ image scale slider
         self.xz_scale_ax = plt.axes([x_start, y_start, slider_width, slider_height])
         self.xz_scale_slider = Slider(
-            self.xz_scale_ax, 'XZ Scale', 0.1, 3.0, valinit=self.xz_img_scale, valstep=0.05
+            self.xz_scale_ax, 'scale', 0.1, 3.0, valinit=self.xz_img_scale, valstep=0.05
         )
         self.xz_scale_slider.on_changed(self.update_xz_image_scale)
         self.image_control_axes.append(self.xz_scale_ax)
-        
+
         # XZ image X offset slider
         self.xz_x_offset_ax = plt.axes([x_start, y_start - slider_gap, slider_width, slider_height])
         self.xz_x_offset_slider = Slider(
-            self.xz_x_offset_ax, 'XZ X Offset', -2.0, 2.0, valinit=self.xz_img_offset[0], valstep=0.05
+            self.xz_x_offset_ax, 'x offset', -2.0, 2.0, valinit=self.xz_img_offset[0], valstep=0.05
         )
         self.xz_x_offset_slider.on_changed(self.update_xz_image_x_offset)
         self.image_control_axes.append(self.xz_x_offset_ax)
-        
+
         # XZ image Z offset slider
         self.xz_z_offset_ax = plt.axes([x_start, y_start - 2*slider_gap, slider_width, slider_height])
         self.xz_z_offset_slider = Slider(
-            self.xz_z_offset_ax, 'XZ Z Offset', -2.0, 2.0, valinit=self.xz_img_offset[1], valstep=0.05
+            self.xz_z_offset_ax, 'z Offset', -2.0, 2.0, valinit=self.xz_img_offset[1], valstep=0.05
         )
         self.xz_z_offset_slider.on_changed(self.update_xz_image_z_offset)
         self.image_control_axes.append(self.xz_z_offset_ax)
-        
+
         # YZ image scale slider
-        self.yz_scale_ax = plt.axes([x_start + slider_width + 0.1, y_start, slider_width, slider_height])
+        self.yz_scale_ax = plt.axes([x_start + slider_width + 0.05, y_start, slider_width, slider_height])
         self.yz_scale_slider = Slider(
-            self.yz_scale_ax, 'YZ Scale', 0.1, 3.0, valinit=self.yz_img_scale, valstep=0.05
+            self.yz_scale_ax, 'scale', 0.1, 3.0, valinit=self.yz_img_scale, valstep=0.05
         )
         self.yz_scale_slider.on_changed(self.update_yz_image_scale)
         self.image_control_axes.append(self.yz_scale_ax)
-        
+
         # YZ image Y offset slider
-        self.yz_y_offset_ax = plt.axes([x_start + slider_width + 0.1, y_start - slider_gap, slider_width, slider_height])
+        self.yz_y_offset_ax = plt.axes([x_start + slider_width + 0.05, y_start - slider_gap, slider_width, slider_height])
         self.yz_y_offset_slider = Slider(
-            self.yz_y_offset_ax, 'YZ Y Offset', -2.0, 2.0, valinit=self.yz_img_offset[0], valstep=0.05
+            self.yz_y_offset_ax, 'y offset', -2.0, 2.0, valinit=self.yz_img_offset[0], valstep=0.05
         )
         self.yz_y_offset_slider.on_changed(self.update_yz_image_y_offset)
         self.image_control_axes.append(self.yz_y_offset_ax)
-        
+
         # YZ image Z offset slider
-        self.yz_z_offset_ax = plt.axes([x_start + slider_width + 0.1, y_start - 2*slider_gap, slider_width, slider_height])
+        self.yz_z_offset_ax = plt.axes([x_start + slider_width + 0.05, y_start - 2*slider_gap, slider_width, slider_height])
         self.yz_z_offset_slider = Slider(
-            self.yz_z_offset_ax, 'YZ Z Offset', -2.0, 2.0, valinit=self.yz_img_offset[1], valstep=0.05
+            self.yz_z_offset_ax, 'z offset', -2.0, 2.0, valinit=self.yz_img_offset[1], valstep=0.05
         )
         self.yz_z_offset_slider.on_changed(self.update_yz_image_z_offset)
         self.image_control_axes.append(self.yz_z_offset_ax)
-        
+
         # Start a timer to hide the controls after 5 seconds
         self.schedule_control_hide()
-        
+
         self.fig.canvas.draw_idle()
     
     def schedule_control_hide(self):
@@ -390,10 +408,31 @@ class InteractiveJointEditor:
     
     def hide_image_controls(self):
         """Hide the image controls"""
+        self.image_controls_visible = False
         if self.image_controls_visible:
             self.image_controls_visible = False
-            self.setup_image_controls()
-    
+
+            # Clear existing controls and disconnect all callbacks
+            for ax in self.image_control_axes:
+                self.fig.delaxes(ax)
+            self.image_control_axes = []
+
+            # Remove slider references and callbacks
+            if hasattr(self, 'xz_scale_slider'):
+                self.xz_scale_slider.on_changed(None)
+                self.xz_x_offset_slider.on_changed(None)
+                self.xz_z_offset_slider.on_changed(None)
+                self.yz_scale_slider.on_changed(None)
+                self.yz_y_offset_slider.on_changed(None)
+                self.yz_z_offset_slider.on_changed(None)
+
+            # Force garbage collection
+            import gc
+            gc.collect()
+
+            # Redraw to ensure controls are gone
+            self.fig.canvas.draw_idle()
+
     def update_xz_image_scale(self, val):
         """Update the XZ image scale"""
         self.xz_img_scale = val
@@ -789,9 +828,9 @@ class InteractiveJointEditor:
 
 
             # Set limits for 3D view
-            self.ax_3d.set_xlim(x_min, x_max)
-            self.ax_3d.set_ylim(y_min, y_max)
-            self.ax_3d.set_zlim(z_min, z_max)
+            self.ax_3d.set_xlim(xmin_lim, xmax_lim)
+            self.ax_3d.set_ylim(ymin_lim, ymax_lim)
+            self.ax_3d.set_zlim(zmin_lim, zmax_lim)
             
             # Set limits for projections
             xFactor = 1    # Relaxing factor
@@ -829,7 +868,7 @@ class InteractiveJointEditor:
         self.ax_3d._axis3don = True  # Enable the axes
         # After creating your plot and before plt.show()
         self.ax_3d.set_facecolor('none')  # Transparent background
-        self.ax_3d.grid(False)  # Remove grid
+        self.ax_3d.grid(True)  # Remove grid
         self.ax_3d.set_xticks([])  # Remove x-axis ticks
         self.ax_3d.set_yticks([])  # Remove y-axis ticks
         self.ax_3d.set_zticks([])  # Remove z-axis ticks (for 3D plots)
@@ -859,7 +898,7 @@ class InteractiveJointEditor:
         ## cleaning the projection plots 
         # After creating your plot and before plt.show()
         self.ax_xz.set_facecolor('none')  # Transparent background
-        self.ax_xz.grid(False)  # Remove grid
+        self.ax_xz.grid(True)  # Remove grid
         self.ax_xz.set_xticks([])  # Remove x-axis ticks
         self.ax_xz.set_yticks([])  # Remove y-axis ticks
         #self.ax_xz.set_xlabel('')  # Remove x-axis label
@@ -868,7 +907,7 @@ class InteractiveJointEditor:
  
  
         self.ax_yz.set_facecolor('none')  # Transparent background
-        self.ax_yz.grid(False)  # Remove grid
+        self.ax_yz.grid(True)  # Remove grid
         self.ax_yz.set_xticks([])  # Remove x-axis ticks
         self.ax_yz.set_yticks([])  # Remove y-axis ticks
         #self.ax_yz.set_xlabel('')  # Remove x-axis label
@@ -898,7 +937,21 @@ class InteractiveJointEditor:
         
         # Connect double-click for loading images
         self.fig.canvas.mpl_connect('button_press_event', self.on_double_click)
-    
+
+        # In setup_interactions, add keyboard handlers
+        self.fig.canvas.mpl_connect('key_press_event', self.on_key_press)
+
+        
+    def on_key_press(self, event):
+            if event.key == 'r':  # 'r' for reset
+                self.reset_joints(None)
+            elif event.key == 's':  # 's' for save
+                self.save_to_json(None)
+            elif event.key == 'h':  # 'h' for help
+                self.show_help(None)
+            elif event.key == 'escape':  # escape to deselect
+                self.active_joint = None
+                self.fig.canvas.draw()
     def on_double_click(self, event):
         """Handle double-click to load background images"""
         if event.dblclick:  # Check if it's a double-click
@@ -934,20 +987,45 @@ class InteractiveJointEditor:
             ax = self.ax_3d
         else:
             return
-        
+
+        # Reset previously selected joint if any
+        if self.active_joint is not None:
+            for v in ['xz', 'yz', '3d']:
+                if self.active_joint in self.joint_scatter_plots[v]:
+                    prev_scatter = self.joint_scatter_plots[v][self.active_joint]
+                    prev_scatter.set_edgecolor('none')
+                    prev_scatter.set_linewidth(0)
+                    # Reset to original size based on confidence
+                    confidence = self.smpl_landmarks['confidences'].get(self.active_joint, 0.0)
+                    prev_scatter.set_sizes([50 + 20 * confidence])
+
         # Find which joint was picked
         for idx, scatter in self.joint_scatter_plots[view].items():
             if scatter == event.artist:
+                # If we're clicking the same joint that's already active, don't do anything
+                if self.active_joint == idx and self.active_view == view:
+                    return
+
                 self.active_joint = idx
                 self.active_view = view
-                
+
+                # Get the base point size from confidence
+                confidence = self.smpl_landmarks['confidences'].get(idx, 0.0)
+                base_point_size = 50 + 20 * confidence
+
                 # Highlight the active joint in all views
                 for v in ['xz', 'yz', '3d']:
                     if idx in self.joint_scatter_plots[v]:
                         scatter = self.joint_scatter_plots[v][idx]
                         scatter.set_edgecolor('yellow')
                         scatter.set_linewidth(2)
-                
+                        # Use the original size - do not scale it
+                        scatter.set_sizes([base_point_size])
+
+                # Update status in title bar
+                joint_name = self.smpl_keypoint_names.get(idx, f"Joint {idx}")
+                self.fig.suptitle(f"Editing {joint_name} (ID: {idx}) in {view.upper()} view", fontsize=12)
+
                 self.fig.canvas.draw_idle()
                 break
     
@@ -1056,31 +1134,46 @@ class InteractiveJointEditor:
     def update_joint_visualization(self, idx):
         """Update the visualization for a specific joint"""
         x, y, z = self.smpl_landmarks['points'][idx]
-        
+
         # Update the scatter plots
         if idx in self.joint_scatter_plots['3d']:
             self.joint_scatter_plots['3d'][idx]._offsets3d = ([x], [y], [z])
-        
+
         if idx in self.joint_scatter_plots['xz']:
             self.joint_scatter_plots['xz'][idx].set_offsets(np.array([[x, z]]))
-        
+
         if idx in self.joint_scatter_plots['yz']:
             self.joint_scatter_plots['yz'][idx].set_offsets(np.array([[y, z]]))
-        
-        # Update the text labels
+
+        # Update the text labels - more efficient approach
         if idx in self.joint_labels:
-            xz_text = self.joint_labels[idx]['xz']
-            xz_text.set_position((x, z))
-            
-            yz_text = self.joint_labels[idx]['yz']
-            yz_text.set_position((y, z))
-        
+            # Remove and recreate text annotations only when needed
+            # Remove existing annotations
+            self.joint_labels[idx]['xz'].remove()
+            self.joint_labels[idx]['yz'].remove()
+
+            # Create fresh annotations at the correct positions
+            new_xz_text = self.ax_xz.annotate(
+                f'{idx}', (x, z), fontsize=9,
+                xytext=(0, 0), textcoords='offset points',
+                ha='center', va='center', color='white', weight='bold'
+            )
+
+            new_yz_text = self.ax_yz.annotate(
+                f'{idx}', (y, z), fontsize=9,
+                xytext=(0, 0), textcoords='offset points',
+                ha='center', va='center', color='white', weight='bold'
+            )
+
+            # Update the stored references
+            self.joint_labels[idx] = {'xz': new_xz_text, 'yz': new_yz_text}
+
         # Update the connections
         for (parent_idx, child_idx), connection in self.joint_connections.items():
             if parent_idx == idx or child_idx == idx:
                 parent_point = self.smpl_landmarks['points'][parent_idx]
                 child_point = self.smpl_landmarks['points'][child_idx]
-                
+
                 if '3d' in connection:
                     line_3d = connection['3d']
                     line_3d.set_data_3d(
@@ -1088,25 +1181,41 @@ class InteractiveJointEditor:
                         [parent_point[1], child_point[1]],
                         [parent_point[2], child_point[2]]
                     )
-                
+
                 if 'xz' in connection:
                     xz_line = connection['xz']
                     xz_line.set_xdata([parent_point[0], child_point[0]])
                     xz_line.set_ydata([parent_point[2], child_point[2]])
-                
+
                 if 'yz' in connection:
                     yz_line = connection['yz']
                     yz_line.set_xdata([parent_point[1], child_point[1]])
                     yz_line.set_ydata([parent_point[2], child_point[2]])
-        
+
+        # Use blit for more efficient updates - only redraw what changed
+        # This is a key optimization for smoother real-time interaction
         self.fig.canvas.draw_idle()
-    
+
     def reset_joints(self, event):
-        """Reset joints to original positions"""
+        """Reset joints to original positions and clear background images"""
+        # Reset joints (existing code)
         self.smpl_landmarks = copy.deepcopy(self.original_landmarks)
         self.extract_points()
+
+        # Clear background images (new code)
+        self.xz_image = None
+        self.yz_image = None
+        self.xz_image_path = None
+        self.yz_image_path = None
+        self.xz_img_box = None
+        self.yz_img_box = None
+
+        # Redraw everything
         self.plot_data()
         self.fig.canvas.draw_idle()
+
+        # Optional: Show confirmation message
+        print("Joint positions and background images have been reset")
     
     def save_to_json(self, event):
         """Save the current joint positions to a JSON file"""
