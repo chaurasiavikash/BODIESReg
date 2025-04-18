@@ -367,7 +367,7 @@ class InteractiveJointEditor:
         self.image_control_axes.append(self.xz_z_offset_ax)
 
         # YZ image scale slider
-        self.yz_scale_ax = plt.axes([x_start + slider_width + 0.05, y_start, slider_width, slider_height])
+        self.yz_scale_ax = plt.axes([x_start + slider_width + 0.15, y_start, slider_width, slider_height])
         self.yz_scale_slider = Slider(
             self.yz_scale_ax, 'scale', 0.1, 3.0, valinit=self.yz_img_scale, valstep=0.05
         )
@@ -375,7 +375,7 @@ class InteractiveJointEditor:
         self.image_control_axes.append(self.yz_scale_ax)
 
         # YZ image Y offset slider
-        self.yz_y_offset_ax = plt.axes([x_start + slider_width + 0.05, y_start - slider_gap, slider_width, slider_height])
+        self.yz_y_offset_ax = plt.axes([x_start + slider_width + 0.15, y_start - slider_gap, slider_width, slider_height])
         self.yz_y_offset_slider = Slider(
             self.yz_y_offset_ax, 'y offset', -2.0, 2.0, valinit=self.yz_img_offset[0], valstep=0.05
         )
@@ -383,7 +383,7 @@ class InteractiveJointEditor:
         self.image_control_axes.append(self.yz_y_offset_ax)
 
         # YZ image Z offset slider
-        self.yz_z_offset_ax = plt.axes([x_start + slider_width + 0.05, y_start - 2*slider_gap, slider_width, slider_height])
+        self.yz_z_offset_ax = plt.axes([x_start + slider_width + 0.15, y_start - 2*slider_gap, slider_width, slider_height])
         self.yz_z_offset_slider = Slider(
             self.yz_z_offset_ax, 'z offset', -2.0, 2.0, valinit=self.yz_img_offset[1], valstep=0.05
         )
