@@ -118,6 +118,7 @@ class Config:
         self.A_pose_dir = '../support_data/A_pose/'
         self.sit_pose_dir = '../support_data/sit_pose/'
         self.MRI_data_dir = '../support_data/MRI_data/'
+        self.partial_scan_dir = '../support_data/partial_scan/'
 
         self.results_dir = '../results/'
         
@@ -126,8 +127,8 @@ class Config:
         self.amass_npz_fname = os.path.join(self.support_dir, 'github_data/dmpl_sample.npz')
         
         # Model parameters
-        self.num_betas = 16  # Number of body shape parameters
-        self.num_dmpls = 8  # Number of DMPL parameters
+        self.num_betas =300  # Number of body shape parameters
+        self.num_dmpls = 16  # Number of DMPL parameters
         self.subject_gender = gender  # Gender for the body model
         self.model_name = model_name  # Model name (e.g., 'smpl', 'smplx', 'smplh')
         

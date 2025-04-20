@@ -1314,6 +1314,33 @@ class InteractiveJointEditor:
         return self.get_edited_landmarks()
 
 
+
+
+def create_smpl_dictionary(body_output):
+    """
+    Create a dictionary mapping joint names to their corresponding indices.
+    """
+    # Create a dictionary to store SMPL landmarks
+    # # Create a dictionary for smpl_landmarks
+    num_joints = 22
+    joints = body_output.Jtr[0, :num_joints]
+    joints = joints.cpu().detach().numpy()
+    smpl_landmarks = {
+        'points': {},  # Will contain 3D coordinates for each detected SMPL keypoint
+        'indices': [],  # Will contain the indices of detected SMPL keypoints
+        'confidences': {},  # Will contain confidence values for each SMPL keypoint
+        'detection_status': {}  # Will record which keypoints were detected/derived
+    }
+    for i in range(len(joints)):
+        smpl_landmarks['points'][i] = joints[i]
+        smpl_landmarks['indices'].append(i)
+        smpl_landmarks['confidences'][i] = 1
+        smpl_landmarks['detection_status'][i] = 'direct'
+             
+    return smpl_landmarks
+### main function we call from the outside
+
+
 def edit_smpl_joints(point_cloud_vertices=None, smpl_landmarks=None, xz_image_path=None, yz_image_path=None,
                    confidence_threshold=0.1, figsize=(16, 12)):
     """
@@ -1330,6 +1357,10 @@ def edit_smpl_joints(point_cloud_vertices=None, smpl_landmarks=None, xz_image_pa
     Returns:
         Dictionary of edited SMPL landmarks
     """
+
+
+
+
     editor = InteractiveJointEditor(
         point_cloud_vertices=point_cloud_vertices,
         smpl_landmarks=smpl_landmarks,

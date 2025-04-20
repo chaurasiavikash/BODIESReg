@@ -80,7 +80,8 @@ def main():
     temp_params = torch.load('MRI_optimized_params.pth')
      
     body_params['pose_body'] = temp_params['pose_body']
-     
+
+    body_params = temp_params 
       #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
     ### downsampling the original mesh if requested 
     if(downsampling is not None):
@@ -162,7 +163,7 @@ def main():
         learning_rate=0.05
     )
     
-    
+    torch.save(optimized_params, config.parameter_file)
     # # Generate mesh with optimized parameters
     body_output = bm(**optimized_params)
     optimized_mesh = trimesh.Trimesh(

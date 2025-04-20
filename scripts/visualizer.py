@@ -17,15 +17,46 @@ working_cloud = o3d.geometry.PointCloud()
 working_cloud.points = o3d.utility.Vector3dVector(working_vertices)
 working_cloud.paint_uniform_color([0, 0, 1])  # Blue
 
+# Create coordinate frame/triad to show XYZ directions
+coordinate_frame = o3d.geometry.TriangleMesh.create_coordinate_frame(
+    size=0.1, origin=[0, 0, 0]
+)
+
 # Create visualizer
 vis = o3d.visualization.Visualizer()
-vis.create_window("Point Cloud Alignment")
+vis.create_window("Point Cloud Alignment", width=800, height=600)  # Set window size to 800x600
 vis.add_geometry(target_cloud)
 vis.add_geometry(working_cloud)
+vis.add_geometry(coordinate_frame)
+
+# Function to set standard views
+def set_view(view_direction, vis):
+    view_control = vis.get_view_control()
+    if view_direction == "x":
+        # Look along X-axis
+        view_control.set_front([1, 0, 0])
+        view_control.set_up([0, 0, 1])
+    elif view_direction == "y":
+        # Look along Y-axis
+        view_control.set_front([0, 1, 0])
+        view_control.set_up([0, 0, 1])
+    elif view_direction == "z":
+        # Look along Z-axis
+        view_control.set_front([0, 0, 1])
+        view_control.set_up([0, 1, 0])
+    elif view_direction == "free":
+        # Set to a default free view (isometric-like)
+        view_control.set_front([1, 1, 1])
+        view_control.set_up([0, 0, 1])
+    # Reset bounding box to make sure we see all objects
+    view_control.set_zoom(0.8)
 
 # Main loop
 last_modified = os.path.getmtime("working_vertices.npy")
 running = True
+
+# Set initial view
+set_view("free", vis)
 
 while running:
     vis.poll_events()
@@ -42,6 +73,18 @@ while running:
         except Exception as e:
             print(f"Error updating: {e}")
     
+    # Check for view direction changes
+    view_file = "view_direction.txt"
+    if os.path.exists(view_file):
+        try:
+            with open(view_file, 'r') as f:
+                view_direction = f.read().strip()
+            set_view(view_direction, vis)
+            # Remove the file after processing
+            os.remove(view_file)
+        except Exception as e:
+            print(f"Error changing view: {e}")
+    
     # Check for exit signal
     if os.path.exists("exit_visualization.signal"):
         running = False
@@ -52,4 +95,7 @@ while running:
 vis.destroy_window()
 os.remove("target_vertices.npy")
 os.remove("working_vertices.npy")
-os.remove("exit_visualization.signal")
+if os.path.exists("view_direction.txt"):
+    os.remove("view_direction.txt")
+if os.path.exists("exit_visualization.signal"):
+    os.remove("exit_visualization.signal")
