@@ -98,7 +98,8 @@ def main():
 
 
     smpl_vertices = optimized_mesh.vertices
-     
+    
+    save_vertices_numpy(smpl_vertices, 'smpl_test_vertices.npy')
        
     smpl_landmarks = create_smpl_dictionary(body_output)
 

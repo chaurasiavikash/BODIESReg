@@ -79,9 +79,9 @@ def main():
     
     temp_params = torch.load('MRI_optimized_params.pth')
      
-    body_params['pose_body'] = temp_params['pose_body']
+    #body_params['pose_body'] = temp_params['pose_body']
 
-    body_params = temp_params 
+    #body_params = temp_params 
       #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
     ### downsampling the original mesh if requested 
     if(downsampling is not None):
@@ -100,7 +100,8 @@ def main():
     #aligned_input_vertices, original_vertices, transformed_mesh,transformation_1 = load_align_and_transform_mesh(config, smpl_vertices0)
     
     aligned_input_vertices, original_vertices, original_colors, transformed_mesh, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
-
+    
+    save_vertices_numpy(aligned_input_vertices,'MRI_test_vertices.npy')
     #visualize_two_point_clouds_plain(aligned_input_vertices, aligned_input_vertices,shift_distance=0.0)
     #aligned_input_vertices, centroid = center_vertices_to_smpl(smpl_vertices0, aligned_input_vertices)
     #transformed_mesh = translate_mesh_to_centroid(transformed_mesh, centroid)

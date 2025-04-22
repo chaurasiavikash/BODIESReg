@@ -94,7 +94,7 @@ def main():
     
      
     # hard coded rotation 
-    angle_degrees = 180
+    angle_degrees = 0
     axis = np.array([0, 0, 1])  # Rotate around the y-axis
     if(i==1):
 
@@ -369,7 +369,7 @@ for i in  range(0,1) :
     # Start timing this iteration
     iter_start_time = time.time()
     
-     
+    i = 1
     print("################################")
     print(f'processing {obj_list[i]}')
     obj_file_name = obj_list[i]
