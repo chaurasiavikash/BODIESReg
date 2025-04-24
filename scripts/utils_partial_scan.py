@@ -5924,7 +5924,7 @@ import time
 import os
 
 class VertexAlignerGUI:
-    def __init__(self, source_vertices, target_vertices):
+    def __init__(self, source_vertices, target_vertices, downsample_voxel = None):
         """
         Initialize the aligner with two sets of vertices.
         
@@ -5955,9 +5955,15 @@ class VertexAlignerGUI:
         self.working_cloud.points = o3d.utility.Vector3dVector(self.working_vertices)
         
         # Set different colors
-        self.target_cloud.paint_uniform_color([0, 0, 1])  # Red for target
-        self.working_cloud.paint_uniform_color([1, 0, 0])  # Blue for source
         
+
+        if downsample_voxel is not None:
+            # Downsample the point clouds
+            self.source_cloud = self.source_cloud.voxel_down_sample(voxel_size=downsample_voxel)
+            self.target_cloud = self.target_cloud.voxel_down_sample(voxel_size=downsample_voxel)
+            self.working_cloud = self.working_cloud.voxel_down_sample(voxel_size=downsample_voxel)
+            
+
         # Flag to control if visualization needs update
         self.needs_update = True
         
@@ -6004,7 +6010,7 @@ class VertexAlignerGUI:
         rotation_frame = ttk.LabelFrame(self.window, text="Rotation (degrees)")
         rotation_frame.pack(padx=10, pady=5, fill="x")
         
-        rot_range = 30
+        rot_range = 180
         # X rotation
         ttk.Label(rotation_frame, text="X:").grid(row=0, column=0, padx=5, pady=5)
         self.rx_slider = ttk.Scale(rotation_frame, from_=-180, to=180, length=200, 
@@ -6103,11 +6109,25 @@ working_vertices = np.load("working_vertices.npy")
 # Create point clouds
 target_cloud = o3d.geometry.PointCloud()
 target_cloud.points = o3d.utility.Vector3dVector(target_vertices)
-target_cloud.paint_uniform_color([1, 0, 0])  # Red
 
 working_cloud = o3d.geometry.PointCloud()
 working_cloud.points = o3d.utility.Vector3dVector(working_vertices)
-working_cloud.paint_uniform_color([0, 0, 1])  # Blue
+
+# Downsample point clouds for efficiency (adjust voxel_size based on your data)
+# voxel_size = 0.05  # Larger voxel_size reduces more points
+# target_cloud = target_cloud.voxel_down_sample(voxel_size)
+# working_cloud = working_cloud.voxel_down_sample(voxel_size)
+
+# Set colors with transparency effect
+transparency = 1  # 0.0 (fully transparent) to 1.0 (fully opaque)
+target_color = [1.0, 0.0, 0.0]  # Red for target
+working_color = [0.0, 0.0, 1.0]  # Blue for working
+# Blend with white to simulate transparency
+#target_color = [c * transparency + (1 - transparency) for c in target_color]
+#working_color = [c * transparency + (1 - transparency) for c in working_color]
+
+target_cloud.paint_uniform_color(target_color)
+working_cloud.paint_uniform_color(working_color)
 
 # Create coordinate frame/triad to show XYZ directions
 coordinate_frame = o3d.geometry.TriangleMesh.create_coordinate_frame(
@@ -6116,10 +6136,17 @@ coordinate_frame = o3d.geometry.TriangleMesh.create_coordinate_frame(
 
 # Create visualizer
 vis = o3d.visualization.Visualizer()
-vis.create_window("Point Cloud Alignment", width=800, height=600)  # Set window size to 800x600
+vis.create_window("Point Cloud Alignment", width=640, height=480)  # Smaller window for low-compute
 vis.add_geometry(target_cloud)
 vis.add_geometry(working_cloud)
 vis.add_geometry(coordinate_frame)
+
+# Optimize rendering options for low-compute
+render_option = vis.get_render_option()
+render_option.point_size = 1.5  # Small point size for faster rendering
+render_option.background_color = np.array([0.9, 0.9, 0.9])  # Light gray background
+render_option.show_coordinate_frame = False  # Disable extra coordinate frame for simplicity
+
 
 # Function to set standard views
 def set_view(view_direction, vis):

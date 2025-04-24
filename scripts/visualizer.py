@@ -11,11 +11,25 @@ working_vertices = np.load("working_vertices.npy")
 # Create point clouds
 target_cloud = o3d.geometry.PointCloud()
 target_cloud.points = o3d.utility.Vector3dVector(target_vertices)
-target_cloud.paint_uniform_color([1, 0, 0])  # Red
 
 working_cloud = o3d.geometry.PointCloud()
 working_cloud.points = o3d.utility.Vector3dVector(working_vertices)
-working_cloud.paint_uniform_color([0, 0, 1])  # Blue
+
+# Downsample point clouds for efficiency (adjust voxel_size based on your data)
+# voxel_size = 0.05  # Larger voxel_size reduces more points
+# target_cloud = target_cloud.voxel_down_sample(voxel_size)
+# working_cloud = working_cloud.voxel_down_sample(voxel_size)
+
+# Set colors with transparency effect
+transparency = 1  # 0.0 (fully transparent) to 1.0 (fully opaque)
+target_color = [1.0, 0.0, 0.0]  # Red for target
+working_color = [0.0, 0.0, 1.0]  # Blue for working
+# Blend with white to simulate transparency
+#target_color = [c * transparency + (1 - transparency) for c in target_color]
+#working_color = [c * transparency + (1 - transparency) for c in working_color]
+
+target_cloud.paint_uniform_color(target_color)
+working_cloud.paint_uniform_color(working_color)
 
 # Create coordinate frame/triad to show XYZ directions
 coordinate_frame = o3d.geometry.TriangleMesh.create_coordinate_frame(
@@ -24,10 +38,17 @@ coordinate_frame = o3d.geometry.TriangleMesh.create_coordinate_frame(
 
 # Create visualizer
 vis = o3d.visualization.Visualizer()
-vis.create_window("Point Cloud Alignment", width=800, height=600)  # Set window size to 800x600
+vis.create_window("Point Cloud Alignment", width=640, height=480)  # Smaller window for low-compute
 vis.add_geometry(target_cloud)
 vis.add_geometry(working_cloud)
 vis.add_geometry(coordinate_frame)
+
+# Optimize rendering options for low-compute
+render_option = vis.get_render_option()
+render_option.point_size = 1.5  # Small point size for faster rendering
+render_option.background_color = np.array([0.9, 0.9, 0.9])  # Light gray background
+render_option.show_coordinate_frame = False  # Disable extra coordinate frame for simplicity
+
 
 # Function to set standard views
 def set_view(view_direction, vis):
