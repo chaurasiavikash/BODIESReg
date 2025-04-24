@@ -81,7 +81,10 @@ sys.path.append(tools_path)
 sys.path.append(bodyVisualizer_path)
 
 # Import the modules globally
-from human_body_prior.tools.omni_tools import copy2cpu as c2c
+def c2c(tensor):
+    if isinstance(tensor, np.ndarray): return tensor
+    return tensor.detach().cpu().numpy()
+
 from human_body_prior.body_model.body_model import BodyModel
 #from body_visualizer.tools.vis_tools import colors
  
@@ -110,24 +113,61 @@ colors = {
     'yellowg': [0.83, 1, 0],
 }
 # Configuration parameters
+import os
+
 class Config:
     """Configuration class to hold all parameters."""
-    def __init__(self,obj_file_name,gender,model_name):
+    
+    def setup_result_paths(self, obj_file_name, results_dir):
+        """
+        Set up organized file paths for saving results.
+
+        Args:
+            obj_file_name: Name of the object file
+            results_dir: Base directory for results
+        """
+        # Extract base name without extension if it exists
+        if '.' in obj_file_name:
+            base_name = obj_file_name.split('.')[0]
+        else:
+            base_name = obj_file_name
+
+        # Create a dedicated folder for this object within results_dir
+        object_dir = os.path.join(results_dir, base_name)
+
+        # Create the directory if it doesn't exist
+        os.makedirs(object_dir, exist_ok=True)
+
+        # Store the object directory for reference
+        self.object_dir = object_dir
+
+        # Set up all file paths within this directory
+        self.parameter_file = os.path.join(object_dir, "parameters.pt")
+        self.correspondence_file = os.path.join(object_dir, "correspondence.npy")
+        self.error_file = os.path.join(object_dir, "error.png")
+        self.joints_original_path = os.path.join(object_dir, "joints_original.json")
+        self.joints_smpl_path = os.path.join(object_dir, "joints_smpl.json")
+        self.registered_vertices = os.path.join(object_dir, "vertices.npy")
+        self.smpl_vertices = os.path.join(object_dir, "smpl_vertices.npy")
+        self.smpl_object = os.path.join(object_dir, "smpl_object.obj")
+        self.segmentation = os.path.join(object_dir, "segmentation.json")
+        self.segmentation_reduced = os.path.join(object_dir, "segmentation_reduced.json")
+        self.processed_data = os.path.join(object_dir, "processed_data.json")
+    
+    def __init__(self, obj_file_name, gender, model_name):
         # Paths
         self.support_dir = '../support_data/'
         self.A_pose_dir = '../support_data/A_pose/'
         self.sit_pose_dir = '../support_data/sit_pose/'
         self.MRI_data_dir = '../support_data/MRI_data/'
         self.partial_scan_dir = '../support_data/partial_scan/'
-
         self.results_dir = '../results/'
-        
         self.html_folder = '../utils_html/'
         
         self.amass_npz_fname = os.path.join(self.support_dir, 'github_data/dmpl_sample.npz')
         
         # Model parameters
-        self.num_betas =300  # Number of body shape parameters
+        self.num_betas = 20  # Number of body shape parameters
         self.num_dmpls = 16  # Number of DMPL parameters
         self.subject_gender = gender  # Gender for the body model
         self.model_name = model_name  # Model name (e.g., 'smpl', 'smplx', 'smplh')
@@ -136,47 +176,34 @@ class Config:
         self.learning_rate = 0.01
         self.iterations = {
             'first_stage': 3000,     # Initial quick optimization
-            'second_stage': 10000 # Detailed optimization
+            'second_stage': 10000    # Detailed optimization
         }
         
-          
-        
-        self.file_name =  obj_file_name# self.file_options[0]  # Change index to select different file
+        self.file_name = obj_file_name
         self.ply_file = f"{self.support_dir}{self.file_name}.ply"
 
-        #file_index = 0
-        self.obj_file =  f"{self.support_dir}{obj_file_name}.obj"    ## 0, 4
-        self.obj_file =  f"{self.A_pose_dir}{obj_file_name}.obj"    ## 0, 4
-        self.obj_file =  f"{self.sit_pose_dir}{obj_file_name}.obj"    ## 0, 4
+        # Multiple obj file paths (uncomment the one you need)
+        self.obj_file = f"{self.support_dir}{obj_file_name}.obj"
+        # self.obj_file = f"{self.A_pose_dir}{obj_file_name}.obj"
+        # self.obj_file = f"{self.sit_pose_dir}{obj_file_name}.obj"
         
-
         ## for pose correction
         self.vposer_expr_dir = '../support_data/downloads/vposer_v2_05'
-        self.vposer_body_model_dir =    '../support_data/body_models/smplh/female/model.npz'
-        self.vposer_body_model_dir =  f"{self.support_dir}/body_models/{self.model_name}/{self.subject_gender}/model.npz"
+        self.vposer_body_model_dir = f"{self.support_dir}/body_models/{self.model_name}/{self.subject_gender}/model.npz"
         
-        self.downsampled_file =  f"{self.support_dir}{obj_file_name}_downsample.obj"    ## 0, 4
-        # for saving results   
-        self.parameter_file = f"{self.results_dir}{obj_file_name}_parameters.pt"
-        self.correspondence_file = f"{self.results_dir}{obj_file_name}_correspondence.npy"
-        self.error_file = f"{self.results_dir}{obj_file_name}_error.png"
-        self.joints_original_path = f"{self.results_dir}{obj_file_name}_joints_original.json"
-        self.joints_smpl_path = f"{self.results_dir}{obj_file_name}_joints_smpl.json"
-        self.registered_vertices = f"{self.results_dir}{obj_file_name}_vertices.npy"
-        self.smpl_vertices =  f"{self.results_dir}{obj_file_name}_smpl_vertices.npy"
-        self.smpl_object =  f"{self.results_dir}{obj_file_name}_smpl_object.obj"
-        self.segmentation = f"{self.results_dir}{obj_file_name}_segmentation.json"
-        self.segmentation_reduced = f"{self.results_dir}{obj_file_name}_segmentation_reduced.json"
-        self.processed_data = f"{self.results_dir}{obj_file_name}_processed_data.json"
+        self.downsampled_file = f"{self.support_dir}{obj_file_name}_downsample.obj"
+         
+        ## paths for results files
+        self.setup_result_paths(obj_file_name, self.results_dir)
+        
         # Frame selection
-        self.fID =  0 # Frame ID to use from the motion sequence
+        self.fID = 0  # Frame ID to use from the motion sequence
         
         # Parameters to optimize in different stages
         self.to_optimize = {
-            'first_stage': [ 'root_orient', 'pose_body', 'betas', 'trans','pose_hand', 'dmpls'],
+            'first_stage': ['root_orient', 'pose_body', 'betas', 'trans', 'pose_hand', 'dmpls'],
             'second_stage': ['betas']  # Focus on shape parameters in second stage
         }
-      
 
 print_gpu_memory()
 

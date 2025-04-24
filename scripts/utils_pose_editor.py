@@ -640,7 +640,9 @@ class InteractiveJointEditor:
         self.extract_points()
         self.plot_data()
     
-    def plot_data(self):
+    ## for plotting boundaries 
+     
+    def plot_data(self ):
         """Plot all data on the figure"""
         self.clear_axes()
         
@@ -667,7 +669,33 @@ class InteractiveJointEditor:
                 self.point_cloud_vertices[:, 2],
                 c='lightgray', alpha=0.7, s=1, label='Point Cloud'
             )
-        
+            # # If boundary plotting is requested
+            # plot_boundary = True
+            # # If boundary plotting is requested
+            # if plot_boundary:
+            #     from scipy.spatial import ConvexHull 
+            #     # XZ projection boundary using convex hull (more reliable)
+            #     try:
+            #         xz_points = np.column_stack((self.point_cloud_vertices[:, 0], 
+            #                                      self.point_cloud_vertices[:, 2]))
+            #         hull = ConvexHull(xz_points)
+            #         hull_vertices = np.append(hull.vertices, hull.vertices[0])  # Close the loop
+            #         self.ax_xz.plot(xz_points[hull_vertices, 0], xz_points[hull_vertices, 1], 
+            #                        'r-', linewidth=1.5, alpha=0.8)
+            #     except Exception as e:
+            #         print(f"Could not compute XZ boundary: {e}")
+
+            #     # YZ projection boundary using convex hull
+            #     try:
+            #         yz_points = np.column_stack((self.point_cloud_vertices[:, 1], 
+            #                                      self.point_cloud_vertices[:, 2]))
+            #         hull = ConvexHull(yz_points)
+            #         hull_vertices = np.append(hull.vertices, hull.vertices[0])  # Close the loop
+            #         self.ax_yz.plot(yz_points[hull_vertices, 0], yz_points[hull_vertices, 1], 
+            #                        'r-', linewidth=1.5, alpha=0.8)
+            #     except Exception as e:
+            #         print(f"Could not compute YZ boundary: {e}")
+
         # Draw connections based on the kinematic tree
         for child_idx in range(len(self.kinematic_tree)):
             parent_idx = self.kinematic_tree[child_idx]

@@ -131,15 +131,13 @@ def main():
 
     ### now using vposer for pose detection 
     optimized_params = run_with_memory_cleanup(
-    estimate_pose_and_update_body_params_LBFGS_test,
+    estimate_pose_and_update_body_params_LBFGS,
     edited_landmarks,
-    optimized_params,
-    config.vposer_expr_dir,
-    bm,#config.vposer_body_model_dir,
+    optimized_params, 
+    config,
     device=comp_device
     )
-    
-
+     
     torch.save(optimized_params, 'MRI_optimized_params.pth')
     # # Generate mesh with optimized parameters
     body_output = bm(**optimized_params)

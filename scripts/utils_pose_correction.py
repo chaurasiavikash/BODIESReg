@@ -6,178 +6,259 @@ from colour import Color
 from torch import nn
 
 ## pose estimation using l-bfgs optimization
-def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, body_params, vposer_expr_dir, bm_fname, device=torch.device('cuda')):
-    """
-    Takes SMPL landmarks dictionary directly, runs IK optimization, and updates body parameters.
-    Includes memory cleanup to prevent GPU memory issues.
+# def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, body_params, vposer_expr_dir, bm_fname, device=torch.device('cuda')):
+#     """
+#     Takes SMPL landmarks dictionary directly, runs IK optimization, and updates body parameters.
+#     Includes memory cleanup to prevent GPU memory issues.
     
-    Args:
-        smpl_landmarks (dict): Dictionary containing landmarks in the format:
-            {'points': {}, 'indices': [], 'confidences': {}, 'detection_status': {}}
-        body_params (dict): Original body parameters dictionary to update
-        vposer_expr_dir (str): Path to VPoser directory
-        bm_fname (str): Path to body model file
-        device (torch.device): Device to place tensors on
+#     Args:
+#         smpl_landmarks (dict): Dictionary containing landmarks in the format:
+#             {'points': {}, 'indices': [], 'confidences': {}, 'detection_status': {}}
+#         body_params (dict): Original body parameters dictionary to update
+#         vposer_expr_dir (str): Path to VPoser directory
+#         bm_fname (str): Path to body model file
+#         device (torch.device): Device to place tensors on
         
-    Returns:
-        dict: Updated body parameters dictionary with estimated pose
-    """
-    import gc
+#     Returns:
+#         dict: Updated body parameters dictionary with estimated pose
+#     """
+#     import gc
     
-    # Print initial memory usage
-    print(f"Initial GPU memory: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+#     # Print initial memory usage
+#     print(f"Initial GPU memory: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
     
-    # ------ 1. Convert SMPL landmarks to the format needed by IK engine ------
-    max_idx = max(smpl_landmarks['indices'])
-    n_joints = max_idx + 1
+#     # ------ 1. Convert SMPL landmarks to the format needed by IK engine ------
+#     max_idx = max(smpl_landmarks['indices'])
+#     n_joints = max_idx + 1
     
-    # Extract points into numpy arrays (batch size of 1)
-    points_array = np.zeros((1, n_joints, 3))  # Shape: (1, n_joints, 3)
-    confidence_array = np.zeros((1, n_joints))  # Shape: (1, n_joints)
+#     # Extract points into numpy arrays (batch size of 1)
+#     points_array = np.zeros((1, n_joints, 3))  # Shape: (1, n_joints, 3)
+#     confidence_array = np.zeros((1, n_joints))  # Shape: (1, n_joints)
     
-    for idx in smpl_landmarks['indices']:
-        if idx in smpl_landmarks['points']:
-            points_array[0, idx] = smpl_landmarks['points'][idx]
+#     for idx in smpl_landmarks['indices']:
+#         if idx in smpl_landmarks['points']:
+#             points_array[0, idx] = smpl_landmarks['points'][idx]
         
-        if idx in smpl_landmarks['confidences']:
-            confidence_array[0, idx] = smpl_landmarks['confidences'][idx]
+#         if idx in smpl_landmarks['confidences']:
+#             confidence_array[0, idx] = smpl_landmarks['confidences'][idx]
     
-    # Convert to torch tensors
-    target_pts = torch.tensor(points_array).float().to(device)
-    confidence = torch.tensor(confidence_array).float().to(device)
+#     # Convert to torch tensors
+#     target_pts = torch.tensor(points_array).float().to(device)
+#     confidence = torch.tensor(confidence_array).float().to(device)
     
-    # ------ 2. Define SourceKeyPoints class for the IK engine ------
-    class SourceKeyPoints(nn.Module):
-        def __init__(self, bm, n_joints, kpts_colors=None):
-            super(SourceKeyPoints, self).__init__()
-            self.bm = BodyModel(bm, persistant_buffer=False) if isinstance(bm, str) else bm
-            self.bm_f = []
-            self.n_joints = n_joints
-            self.kpts_colors = np.array([Color('grey').rgb for _ in range(n_joints)]) if kpts_colors is None else kpts_colors
+#     # ------ 2. Define SourceKeyPoints class for the IK engine ------
+#     class SourceKeyPoints(nn.Module):
+#         def __init__(self, bm, n_joints, kpts_colors=None):
+#             super(SourceKeyPoints, self).__init__()
+#             self.bm = BodyModel(bm, persistant_buffer=False) if isinstance(bm, str) else bm
+#             self.bm_f = []
+#             self.n_joints = n_joints
+#             self.kpts_colors = np.array([Color('grey').rgb for _ in range(n_joints)]) if kpts_colors is None else kpts_colors
 
-        def forward(self, body_parms):
-            new_body = self.bm(**body_parms)
-            return {'source_kpts': new_body.Jtr[:, :self.n_joints], 'body': new_body}
+#         def forward(self, body_parms):
+#             new_body = self.bm(**body_parms)
+#             return {'source_kpts': new_body.Jtr[:, :self.n_joints], 'body': new_body}
     
-    # ------ 3. Create gradient colors for joints visualization ------
-    red = Color("red")
-    blue = Color("blue")
-    kpts_colors = [c.rgb for c in list(red.range_to(blue, n_joints))]
+#     # ------ 3. Create gradient colors for joints visualization ------
+#     red = Color("red")
+#     blue = Color("blue")
+#     kpts_colors = [c.rgb for c in list(red.range_to(blue, n_joints))]
     
-    # ------ 4. Set up the IK engine with the correct number of betas ------
-    # Check the body model's properties
-    temp_bm = bm_fname  # Already a BodyModel instance
-    num_betas = temp_bm.shapedirs.shape[-1]
-    print(f"Model requires {num_betas} shape parameters (betas)")
+#     # ------ 4. Set up the IK engine with the correct number of betas ------
+#     # Check the body model's properties
+#     temp_bm = bm_fname  # Already a BodyModel instance
+#     num_betas = temp_bm.shapedirs.shape[-1]
+#     print(f"Model requires {num_betas} shape parameters (betas)")
     
-    # Create the IK engine with minimal history storage
-    data_loss = torch.nn.MSELoss(reduction='sum')
+#     # Create the IK engine with minimal history storage
+#     data_loss = torch.nn.MSELoss(reduction='sum')
     
-    # Adjust weights to emphasize data matching and translation
-    # Add this to your stepwise_weights
-    stepwise_weights = [
-        {'data': 10.0, 'poZ_body': 0.1, 'betas': 0.05, 'trans': 0.01,  'root_orient': .01},
-    ]
-
-    optimizer_args = {
-        'type': 'LBFGS', 
-        'max_iter': 300,
-       #      'max_eval': 1,  # Add this to limit function evaluations
-        'lr': 1, 
-        'tolerance_change': 1e-5,  # Slightly tighter tolerance
-        'history_size': 200  # Reduced history size for memory efficiency
-    }
+#     # Adjust weights to emphasize data matching and translation
+#     # Add this to your stepwise_weights
+#     stepwise_weights = [
+#         {'data': 10.0, 'poZ_body': 0.1, 'betas': 0.05, 'trans': 0.01,  'root_orient': .01},
+#     ]
 
 #     optimizer_args = {
-#     'type': 'ADAM',  # Change this from 'LBFGS' to 'ADAM'
-#     'max_iter': 1,   # This will limit to a single iteration
-#     'lr': 0.01       # Lower learning rate suitable for Adam
-# }
-    print(f"Memory before creating IK engine: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
-    ik_engine = IK_Engine(
-        vposer_expr_dir=vposer_expr_dir,
-        verbosity=1,  # Reduced verbosity
-        display_rc=(2, 2),
-        data_loss=data_loss,
-        stepwise_weights=stepwise_weights,
-        optimizer_args=optimizer_args,
-        num_betas=num_betas
-    ).to(device)
-    print(f"Memory after creating IK engine: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+#         'type': 'LBFGS', 
+#         'max_iter': 300,
+#        #      'max_eval': 1,  # Add this to limit function evaluations
+#         'lr': 1, 
+#         'tolerance_change': 1e-5,  # Slightly tighter tolerance
+#         'history_size': 200  # Reduced history size for memory efficiency
+#     }
+
+# #     optimizer_args = {
+# #     'type': 'ADAM',  # Change this from 'LBFGS' to 'ADAM'
+# #     'max_iter': 1,   # This will limit to a single iteration
+# #     'lr': 0.01       # Lower learning rate suitable for Adam
+# # }
+#     print(f"Memory before creating IK engine: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+#     ik_engine = IK_Engine(
+#         vposer_expr_dir=vposer_expr_dir,
+#         verbosity=1,  # Reduced verbosity
+#         display_rc=(2, 2),
+#         data_loss=data_loss,
+#         stepwise_weights=stepwise_weights,
+#         optimizer_args=optimizer_args,
+#         num_betas=num_betas
+#     ).to(device)
+#     print(f"Memory after creating IK engine: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
     
-    # ------ 5. Run IK optimization ------
-    # Create source keypoints model
-    source_pts = SourceKeyPoints(bm=bm_fname, n_joints=n_joints, kpts_colors=kpts_colors).to(device)
+#     # ------ 5. Run IK optimization ------
+#     # Create source keypoints model
+#     source_pts = SourceKeyPoints(bm=bm_fname, n_joints=n_joints, kpts_colors=kpts_colors).to(device)
     
-    # Store only the necessary results
-    try:
-        print(f"Memory before optimization: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
-        with torch.cuda.amp.autocast(enabled=False):  # Disable mixed precision to avoid memory issues
-            # Run the IK engine
-            # Extract parameters from the body model to use as initialization
-            initial_params = {}
-            for key in ['root_orient', 'pose_body', 'trans', 'betas']:
-                if hasattr(bm_fname, key):
-                    initial_params[key] = getattr(bm_fname, key)
-                elif key in body_params:
-                    initial_params[key] = body_params[key]
+#     # Store only the necessary results
+#     try:
+#         print(f"Memory before optimization: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+#         with torch.cuda.amp.autocast(enabled=False):  # Disable mixed precision to avoid memory issues
+#             # Run the IK engine
+#             # Extract parameters from the body model to use as initialization
+#             initial_params = {}
+#             for key in ['root_orient', 'pose_body', 'trans', 'betas']:
+#                 if hasattr(bm_fname, key):
+#                     initial_params[key] = getattr(bm_fname, key)
+#                 elif key in body_params:
+#                     initial_params[key] = body_params[key]
             
-                # Print the keys in initial_params
-            print("Initial parameters keys:", list(initial_params.keys()))
+#                 # Print the keys in initial_params
+#             print("Initial parameters keys:", list(initial_params.keys()))
 
-            # Print shape information for each parameter
-            for key, value in initial_params.items():
-                if isinstance(value, torch.Tensor):
-                    print(f"  {key}: shape={value.shape}, device={value.device}")
-                else:
-                    print(f"  {key}: type={type(value)}")
+#             # Print shape information for each parameter
+#             for key, value in initial_params.items():
+#                 if isinstance(value, torch.Tensor):
+#                     print(f"  {key}: shape={value.shape}, device={value.device}")
+#                 else:
+#                     print(f"  {key}: type={type(value)}")
             
-            ik_res = ik_engine(source_pts, target_pts,initial_params)  ## passing initial parameters for correct orign
+#             ik_res = ik_engine(source_pts, target_pts,initial_params)  ## passing initial parameters for correct orign
         
-        print(f"Memory after optimization: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+#         print(f"Memory after optimization: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
         
-        # Extract and detach only the needed tensors immediately
-        result_tensors = {}
-        for key in ['root_orient', 'pose_body', 'trans']:
-            if key in ik_res:
-                # Clone and detach to break computational history, move to CPU temporarily
-                result_tensors[key] = ik_res[key].clone().detach().cpu()
+#         # Extract and detach only the needed tensors immediately
+#         result_tensors = {}
+#         for key in ['root_orient', 'pose_body', 'trans']:
+#             if key in ik_res:
+#                 # Clone and detach to break computational history, move to CPU temporarily
+#                 result_tensors[key] = ik_res[key].clone().detach().cpu()
         
-        # Clear CUDA cache right after extracting results
-        del ik_res, ik_engine, source_pts, target_pts, confidence
-        gc.collect()
-        torch.cuda.empty_cache()
+#         # Clear CUDA cache right after extracting results
+#         del ik_res, ik_engine, source_pts, target_pts, confidence
+#         gc.collect()
+#         torch.cuda.empty_cache()
         
-        print(f"Memory after first cleanup: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+#         print(f"Memory after first cleanup: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
         
-        # Move only necessary tensors back to GPU and update params
-        updated_params = {k: v.clone() if isinstance(v, torch.Tensor) else v for k, v in body_params.items()}
+#         # Move only necessary tensors back to GPU and update params
+#         updated_params = {k: v.clone() if isinstance(v, torch.Tensor) else v for k, v in body_params.items()}
         
-        # Update from the saved tensors
-        for key, tensor in result_tensors.items():
-            updated_params[key] = tensor.to(device)
-            print(f"Updated {key} with shape {updated_params[key].shape}")
+#         # Update from the saved tensors
+#         for key, tensor in result_tensors.items():
+#             updated_params[key] = tensor.to(device)
+#             print(f"Updated {key} with shape {updated_params[key].shape}")
         
-        # Clear intermediate results
-        del result_tensors
+#         # Clear intermediate results
+#         del result_tensors
         
-    except Exception as e:
-        # Clean up on error
-        print(f"Error during optimization: {e}")
-        gc.collect()
-        torch.cuda.empty_cache()
-        raise e
+#     except Exception as e:
+#         # Clean up on error
+#         print(f"Error during optimization: {e}")
+#         gc.collect()
+#         torch.cuda.empty_cache()
+#         raise e
     
-    # Final memory cleanup
-    gc.collect()
-    torch.cuda.empty_cache()
-    print(f"Final GPU memory: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+#     # Final memory cleanup
+#     gc.collect()
+#     torch.cuda.empty_cache()
+#     print(f"Final GPU memory: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
     
-    return updated_params
+#     return updated_params
+import os.path as osp
+def c2c(tensor):
+    if isinstance(tensor, np.ndarray): return tensor
+    return tensor.detach().cpu().numpy()
+def load_body_model_for_vposer(config, comp_device):
+    """
+    Load the SMPL+H body model with DMPL parameters.
+    
+    Args:
+        config: Configuration object with paths and parameters
+        
+    Returns:
+        body_model: The loaded body model
+        faces: Face indices for the model mesh
+    """
+    # Construct paths to model files
+    bm_fname = osp.join(config.support_dir, f'body_models/{config.model_name}/{config.subject_gender}/model.npz')
+    dmpl_fname = osp.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
+    
+    # Load body model
+    body_model = BodyModel(
+        bm_fname=bm_fname, 
+        num_betas=10, 
+        num_dmpls=8, 
+        dmpl_fname=dmpl_fname
+    ).to(comp_device)
+    
+     
+    
+    return body_model 
 
+def load_amass_parameters_for_vposer(config,  comp_device):
+    """
+    Load motion parameters from AMASS dataset for a single frame (index 0).
+    
+    Args:
+        config: Configuration object
+        bm: Body model
+        
+    Returns:
+        body_params: Dictionary of body parameters for frame 0
+        body_mesh: Mesh for frame 0
+        vertices: Vertices of frame 0
+    """
+    # Load AMASS motion data
+    bdata = np.load(config.amass_npz_fname)
+    print(f"AMASS data keys: {list(bdata.keys())}")
+    
+    # Extract parameters for frame 0 only
+    body_params = {
+        'root_orient': torch.Tensor(bdata['poses'][0:1, :3]).to(comp_device),          # Global root orientation
+        'pose_body': torch.Tensor(bdata['poses'][0:1, 3:66]).to(comp_device),          # Body joint rotations
+        'pose_hand': torch.Tensor(bdata['poses'][0:1, 66:]).to(comp_device),           # Hand joint rotations
+        'trans': torch.Tensor(bdata['trans'][0:1]).to(comp_device),                    # Global body translation
+        'betas': torch.Tensor(bdata['betas'][:10]).unsqueeze(0).to(comp_device),  # Body shape parameters
+        'dmpls': torch.Tensor(bdata['dmpls'][0:1, :16]).to(comp_device)  # Soft tissue dynamics
+    }
+    
+     
+    
+    return body_params 
 
+def copy_dict_except_key(source_dict, target_dict, exclude_key='betas'):
+    """
+    Copy values from source_dict to target_dict for all keys except the excluded key.
+    
+    Args:
+        source_dict: Dictionary to copy values from
+        target_dict: Dictionary to copy values to
+        exclude_key: Key to exclude from copying (default: 'betas')
+        
+    Returns:
+        Updated target dictionary
+    """
+    # Create a new dictionary or update the existing one
+    result_dict = target_dict.copy()
+    
+    # Copy all keys except the excluded one
+    for key, value in source_dict.items():
+        if key != exclude_key:
+            result_dict[key] = value
+    
+    return result_dict
 
-def estimate_pose_and_update_body_params_LBFGS_test(smpl_landmarks, body_params, vposer_expr_dir, bm_fname, device=torch.device('cuda')):
+def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, input_params, config, device=torch.device('cuda')):
     """
     Takes SMPL landmarks dictionary directly, runs IK optimization, and updates body parameters.
     Includes memory cleanup to prevent GPU memory issues.
@@ -195,6 +276,18 @@ def estimate_pose_and_update_body_params_LBFGS_test(smpl_landmarks, body_params,
     """
     import gc
     
+
+    ## loading vpose dire
+    vposer_expr_dir = config.vposer_expr_dir
+    ## loading body model
+    bm_fname = load_body_model_for_vposer(config,device)
+    
+    ## loading default parameters 
+    body_params =load_amass_parameters_for_vposer(config,   device)
+
+    # modifying the pose parameters of body_params
+    #body_params['pose_body'] = input_params['pose_body'].to(device)
+    body_params = copy_dict_except_key(input_params, body_params, exclude_key='betas')
     # Print initial memory usage
     print(f"Initial GPU memory: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
     
@@ -239,6 +332,10 @@ def estimate_pose_and_update_body_params_LBFGS_test(smpl_landmarks, body_params,
     # Check the body model's properties
     temp_bm = bm_fname  # Already a BodyModel instance
     num_betas = temp_bm.shapedirs.shape[-1]
+
+    # fixing the body parameters in body_pararms for compatibility
+
+    body_params['betas'] = body_params['betas'][:num_betas]
     print(f"Model requires {num_betas} shape parameters (betas)")
     
     # Create the IK engine with minimal history storage
@@ -344,7 +441,9 @@ def estimate_pose_and_update_body_params_LBFGS_test(smpl_landmarks, body_params,
     torch.cuda.empty_cache()
     print(f"Final GPU memory: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
     
-    return updated_params
+    updated_params  = copy_dict_except_key(updated_params, input_params, exclude_key='betas')
+
+    return updated_params 
 
 def run_with_memory_cleanup(func, *args, **kwargs):
     """
