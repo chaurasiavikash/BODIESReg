@@ -1341,7 +1341,93 @@ def create_smpl_dictionary(body_output):
 ### main function we call from the outside
 
 
-def edit_smpl_joints(point_cloud_vertices=None, smpl_landmarks=None, xz_image_path=None, yz_image_path=None,
+import numpy as np
+import torch
+
+
+def farthest_point_downsample(vertices, n_samples, return_indices=True):
+    """
+    Downsample vertices using farthest point sampling to preserve shape features.
+    Works with both NumPy arrays and PyTorch tensors.
+    
+    Args:
+        vertices: array or tensor of shape (N, 3) representing 3D points
+        n_samples: number of vertices to sample
+        return_indices: whether to return indices of the selected vertices
+        
+    Returns:
+        downsampled_vertices: array or tensor of shape (n_samples, 3)
+        indices: (optional) indices of the selected vertices in the original data
+    """
+    # Check input type and convert if needed
+    is_torch = isinstance(vertices, torch.Tensor)
+    if not is_torch:
+        vertices_np = vertices
+        vertices_torch = torch.from_numpy(vertices).float()
+    else:
+        vertices_torch = vertices
+        vertices_np = vertices.detach().cpu().numpy()
+    
+    # Handle edge cases
+    n_points = len(vertices)
+    if n_samples >= n_points:
+        if return_indices:
+            return vertices, np.arange(n_points) if not is_torch else torch.arange(n_points)
+        return vertices
+    
+    # Initialize with a random point
+    indices = [np.random.randint(0, n_points)]
+    farthest_pts = [vertices_np[indices[0]]]
+    
+    # Calculate distances using the right type
+    if is_torch:
+        # Create distance matrix - will be updated each iteration
+        distances = torch.cdist(
+            vertices_torch[indices].unsqueeze(0), 
+            vertices_torch.unsqueeze(0)
+        ).squeeze(0)
+    else:
+        # NumPy version
+        distances = np.linalg.norm(vertices_np - vertices_np[indices[0]], axis=1)
+    
+    # Iteratively add the farthest point
+    for _ in range(1, n_samples):
+        # Find the farthest point from all selected points
+        if is_torch:
+            # Get minimum distance to any selected point
+            min_distances, _ = torch.min(distances, dim=0)
+            # Find the point with maximum minimum distance
+            idx = torch.argmax(min_distances).item()
+        else:
+            idx = np.argmax(distances)
+        
+        indices.append(idx)
+        farthest_pts.append(vertices_np[idx])
+        
+        # Update distances
+        if is_torch:
+            new_dists = torch.cdist(
+                vertices_torch[idx].unsqueeze(0).unsqueeze(0),
+                vertices_torch.unsqueeze(0)
+            ).squeeze(0)
+            distances = torch.min(distances, new_dists)
+        else:
+            new_dists = np.linalg.norm(vertices_np - vertices_np[idx], axis=1)
+            distances = np.minimum(distances, new_dists)
+    
+    # Return results in the original format
+    if is_torch:
+        result_vertices = vertices_torch[indices]
+        result_indices = torch.tensor(indices)
+    else:
+        result_vertices = vertices_np[indices]
+        result_indices = np.array(indices)
+    
+    if return_indices:
+        return result_vertices, result_indices
+    return result_vertices
+
+def edit_smpl_joints(point_cloud_vertices=None, downsampling=None, smpl_landmarks=None, xz_image_path=None, yz_image_path=None,
                    confidence_threshold=0.1, figsize=(16, 12)):
     """
     Launch the interactive joint editor and return the edited joint positions.
@@ -1358,9 +1444,11 @@ def edit_smpl_joints(point_cloud_vertices=None, smpl_landmarks=None, xz_image_pa
         Dictionary of edited SMPL landmarks
     """
 
-
-
-
+    if point_cloud_vertices is not None:
+        if downsampling is not None:
+            point_cloud_vertices = farthest_point_downsample(point_cloud_vertices, downsampling)[0]
+    
+     
     editor = InteractiveJointEditor(
         point_cloud_vertices=point_cloud_vertices,
         smpl_landmarks=smpl_landmarks,

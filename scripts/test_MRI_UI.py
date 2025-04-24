@@ -1,6 +1,8 @@
-from utils_main import *
+#from utils_main import *
+from utils_partial_scan import *
 from utils_pose_correction import *
 from utils_pose_editor import *
+from utils_vertex_selection import *
 ## inputs 
 obj_file_name = "3DScan_010_01_mesh_open"# '3DScan_009_03_mesh_open_high_clean'  ## file name without extension
 gender = 'female'  ## choose between "male", "female", and "neutral"
@@ -152,7 +154,7 @@ def main():
       
     # save aligned input for test 
 
-    save_vertices_numpy(aligned_input_vertices,'MRI_test_vertices.npy')
+    #save_vertices_numpy(aligned_input_vertices,'MRI_test_vertices.npy')
 
     ## UI for pose correction
     print("################################")
@@ -207,14 +209,21 @@ def main():
     smpl_vertices = optimized_mesh.vertices
     visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,shift_distance=0.3)
 
+    # establish correspondence manually 
+     
+    selector = CorrespondenceSelector(aligned_input_vertices, smpl_vertices)
+    correspondences = selector.run()
     ### 6. Optimize the full body parameters to align the input mesh to the template mesh
     print("################################")
     print('Step  6.  Optimize the full body parameters to align the input mesh to the template mesh')
     print("################################") 
+    
+    # register key for partial or full registration 
+    register = "full"
     optimized_params = optimize_body_parameters(aligned_input_vertices,  
         optimized_params, 
         bm, 
-        config.to_optimize['first_stage'], 
+        config.to_optimize['first_stage'], segmentation_indices=None, register=register,
         num_iterations= num_iterations  ,#config.iterations['first_stage'], 
         learning_rate=0.05
     )

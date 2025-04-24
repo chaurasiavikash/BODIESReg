@@ -116,7 +116,7 @@ def main():
  
    # Launch the interactive editor
     edited_landmarks = edit_smpl_joints(
-        point_cloud_vertices=aligned_input_vertices,
+        point_cloud_vertices=aligned_input_vertices, 
         smpl_landmarks=smpl_landmarks 
     )
 

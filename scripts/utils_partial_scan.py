@@ -491,26 +491,111 @@ def pose_correction( bm , body_params):
     return smpl_vertices, body_params 
 
 
-def chamfer_distance(smpl_vertices, input_vertices):
+def chamfer_distance(smpl_vertices, input_vertices, register = "full",correspondences=None):
     """
     Compute the Chamfer Distance between two point clouds: `smpl_vertices` and `input_vertices`.
-    """
-    # Expand and reshape for nearest neighbor calculation
-    smpl_vertices_expanded = smpl_vertices.unsqueeze(1)  # Shape: (N, 1, 3)
-    input_vertices_expanded = input_vertices.unsqueeze(0)  # Shape: (1, M, 3)
-
-    # Calculate pairwise distances
-    distances = torch.norm(smpl_vertices_expanded - input_vertices_expanded, dim=2)  # Shape: (N, M)
-
-    # Chamfer Distance: mean of nearest neighbor distances
-    min_smpl_to_input = torch.min(distances, dim=1)[0]  # Distance from each smpl vertex to closest input vertex
-    min_input_to_smpl = torch.min(distances, dim=0)[0]  # Distance from each input vertex to closest smpl vertex
+    Can optionally use manually selected correspondences.
     
-    chamfer_loss = torch.mean(min_smpl_to_input) + torch.mean(min_input_to_smpl)
-    return chamfer_loss
+    Args:
+        smpl_vertices: tensor of SMPL vertices [N, 3]
+        input_vertices: tensor of input vertices [M, 3]
+        correspondences: optional list of tuples [(cloud1_indices, cloud2_indices), ...] where:
+                         - cloud1_indices are indices in input_vertices
+                         - cloud2_indices are indices in smpl_vertices
+                         If None, standard Chamfer distance is computed for all points.
+    
+    Returns:
+        Chamfer distance loss
+    """
+    # If no correspondences provided, use standard Chamfer distance
+    if correspondences is None or len(correspondences) == 0:
+        # Expand and reshape for nearest neighbor calculation
+        smpl_vertices_expanded = smpl_vertices.unsqueeze(1)  # Shape: (N, 1, 3)
+        input_vertices_expanded = input_vertices.unsqueeze(0)  # Shape: (1, M, 3)
+        # Calculate pairwise distances
+        distances = torch.norm(smpl_vertices_expanded - input_vertices_expanded, dim=2)  # Shape: (N, M)
+        # Chamfer Distance: mean of nearest neighbor distances
+        min_smpl_to_input = torch.min(distances, dim=1)[0]  # Distance from each smpl vertex to closest input vertex
+        min_input_to_smpl = torch.min(distances, dim=0)[0]  # Distance from each input vertex to closest smpl vertex
+        
+        return torch.mean(min_smpl_to_input) + torch.mean(min_input_to_smpl)
+    
+    # With correspondences, process each group separately
+    total_loss = 0.0
+    correspondence_count = 0
+    
+    # Keep track of which vertices have been assigned correspondence
+    input_used_indices = set()
+    smpl_used_indices = set()
+    
+    # Process each correspondence group
+    for i, (input_indices, smpl_indices) in enumerate(correspondences):
+        # Convert to tensors if they're lists
+        input_indices = torch.tensor(input_indices, dtype=torch.long)
+        smpl_indices = torch.tensor(smpl_indices, dtype=torch.long)
+        
+        # Get the corresponding vertices from each cloud
+        input_correspondence = input_vertices[input_indices]
+        smpl_correspondence = smpl_vertices[smpl_indices]
+        
+        # Track used indices
+        input_used_indices.update(input_indices.tolist())
+        smpl_used_indices.update(smpl_indices.tolist())
+        
+        # Calculate loss for this correspondence group
+        # Expand for pairwise distance calculation
+        input_expanded = input_correspondence.unsqueeze(1)  # Shape: [len(input_indices), 1, 3]
+        smpl_expanded = smpl_correspondence.unsqueeze(0)    # Shape: [1, len(smpl_indices), 3]
+        
+        # Calculate pairwise distances for this correspondence group
+        group_distances = torch.norm(input_expanded - smpl_expanded, dim=2)
+        
+        # Compute bidirectional distance within this group
+        min_input_to_smpl = torch.min(group_distances, dim=1)[0]
+        min_smpl_to_input = torch.min(group_distances, dim=0)[0]
+        
+        # Add to total loss (weighted by number of points)
+        group_loss = torch.mean(min_input_to_smpl) + torch.mean(min_smpl_to_input)
+        total_loss += group_loss
+        correspondence_count += 1
+    
+    ## if register is not full then we return loss only from the correspondence indices 
+    if register!="full":
+        return total_loss / correspondence_count
+            
+    # Find unused indices
+    all_input_indices = set(range(len(input_vertices)))
+    all_smpl_indices = set(range(len(smpl_vertices)))
+    
+    remaining_input_indices = list(all_input_indices - input_used_indices)
+    remaining_smpl_indices = list(all_smpl_indices - smpl_used_indices)
+    
+    # If there are remaining points, compute standard Chamfer distance for them
+    if remaining_input_indices and remaining_smpl_indices:
+        remaining_input = input_vertices[remaining_input_indices]
+        remaining_smpl = smpl_vertices[remaining_smpl_indices]
+        
+        # Expand for nearest neighbor calculation
+        remaining_input_expanded = remaining_input.unsqueeze(1)
+        remaining_smpl_expanded = remaining_smpl.unsqueeze(0)
+        
+        # Calculate distances between remaining points
+        remaining_distances = torch.norm(remaining_input_expanded - remaining_smpl_expanded, dim=2)
+        
+        # Compute bidirectional distance for remaining points
+        min_remaining_input_to_smpl = torch.min(remaining_distances, dim=1)[0]
+        min_remaining_smpl_to_input = torch.min(remaining_distances, dim=0)[0]
+        
+        # Add to total loss
+        remaining_loss = torch.mean(min_remaining_input_to_smpl) + torch.mean(min_remaining_smpl_to_input)
+        total_loss += remaining_loss
+        correspondence_count += 1
+        
+    # Return average loss
+    return total_loss / correspondence_count
 
 
-def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize, segmentation_indices,
+def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize, segmentation_indices=None, register="full", correspondences=None,
                             num_iterations=3000, learning_rate=0.01):
     """
     Optimizes the SMPL parameters to fit the input point cloud.
@@ -532,6 +617,15 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     
     # Start timing
     start_time = time.time()
+    
+    ## when segmentation is not provides 
+
+    if segmentation_indices is None:
+        body_output = bm(**body_params)
+        # Extract vertices
+        model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
+        segmentation_indices = np.array(range(len(model_vertices)))
+
     
     # Convert input vertices to a PyTorch tensor if not already
     if not isinstance(input_vertices, torch.Tensor):
@@ -570,7 +664,7 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
         
         # Compute the loss (chamfer distance between model and target vertices)
-        loss = chamfer_distance(model_vertices[segmentation_indices], input_vertices)
+        loss = chamfer_distance(model_vertices[segmentation_indices], input_vertices, register,correspondences)
         losses.append(loss.item())
         
         # Print the loss at regular intervals
@@ -678,7 +772,7 @@ def optimize_body_parameters_hand(input_vertices, body_params, bm, params_to_opt
     
     return optimized_params
 
-def finetune_optimized_body_parameters(input_vertices, body_params, bm, params_to_optimize, segmentation_indices,
+def finetune_optimized_body_parameters(input_vertices, body_params, bm, params_to_optimize, segmentation_indices=None,
                             num_iterations=3000, learning_rate=0.01):
     """
     Optimizes the SMPL parameters to fit the input point cloud.
@@ -701,6 +795,12 @@ def finetune_optimized_body_parameters(input_vertices, body_params, bm, params_t
     # Start timing
     start_time = time.time()
     
+
+    if segmentation_indices is None:
+        body_output = bm(**body_params)
+        # Extract vertices
+        model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
+        segmentation_indices = np.array(range(len(model_vertices)))
     # Convert input vertices to a PyTorch tensor if not already
     if not isinstance(input_vertices, torch.Tensor):
         input_vertices = torch.tensor(input_vertices, dtype=torch.float32, device=comp_device)

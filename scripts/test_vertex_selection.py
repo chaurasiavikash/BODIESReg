@@ -7,8 +7,8 @@ cloud1 = np.random.rand(100 , 3)  # Your first point cloud
 cloud2 = np.random.rand(100 , 3)  # Your second point cloud
 
  ## loading input mesh
-cloud1 = np.load('MRI_test_vertices.npy')
-cloud2 = np.load('smpl_test_vertices.npy')
+#cloud1 = np.load('MRI_test_vertices.npy')
+#cloud2 = np.load('smpl_test_vertices.npy')
 # Run the correspondence selector
 result = select_point_correspondences(cloud1, cloud2)
 
