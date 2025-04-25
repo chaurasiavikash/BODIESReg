@@ -153,22 +153,19 @@ class Config:
         self.segmentation = os.path.join(object_dir, "segmentation.json")
         self.segmentation_reduced = os.path.join(object_dir, "segmentation_reduced.json")
         self.processed_data = os.path.join(object_dir, "processed_data.json")
+        self.final_registration = os.path.join(object_dir, "original_registration_cloud.png")
     
     def __init__(self, obj_file_name, input_dir, gender, model_name):
         # Paths
         self.support_dir = '../support_data/'
         self.input_dir = input_dir
-        self.A_pose_dir = '../support_data/A_pose/'
-        self.sit_pose_dir = '../support_data/sit_pose/'
-        self.MRI_data_dir = '../support_data/MRI_data/'
-        self.partial_scan_dir = '../support_data/partial_scan/'
         self.results_dir = '../results/'
         self.html_folder = '../utils_html/'
         
         self.amass_npz_fname = os.path.join(self.support_dir, 'github_data/dmpl_sample.npz')
         
         # Model parameters
-        self.num_betas = 20  # Number of body shape parameters
+        self.num_betas = 300  # Number of body shape parameters
         self.num_dmpls = 16  # Number of DMPL parameters
         self.subject_gender = gender  # Gender for the body model
         self.model_name = model_name  # Model name (e.g., 'smpl', 'smplx', 'smplh')
@@ -280,6 +277,61 @@ def load_amass_parameters(config, bm):
     
     return body_params, body_mesh, vertices
 
+
+def load_MRI_parameters(config):
+    """
+    Load motion parameters from AMASS dataset for a single frame (index 0).
+    
+    Args:
+        config: Configuration object
+        bm: Body model
+        
+    Returns:
+        body_params: Dictionary of body parameters for frame 0
+        body_mesh: Mesh for frame 0
+        vertices: Vertices of frame 0
+    """
+    # Load AMASS motion data
+    # Construct paths to model files
+    bm_fname = osp.join(config.support_dir, f'body_models/{config.model_name}/{config.subject_gender}/model.npz')
+    dmpl_fname = osp.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
+    
+    ## load the MRI pose 
+    body_params = torch.load('../support_data/MRI_pose.pt')
+    config.num_betas = body_params['betas'].shape[1]
+    config.num_dmpls = body_params['dmpls'].shape[1]
+
+    print("number of betas", config.num_betas)
+    print("number of dmpls", config.num_dmpls)
+
+    # Load body model
+    bm = BodyModel(
+        bm_fname=bm_fname, 
+        num_betas=config.num_betas, 
+        num_dmpls=config.num_dmpls, 
+        dmpl_fname=dmpl_fname
+    ).to(comp_device)
+    bdata = np.load(config.amass_npz_fname)
+    print(f"AMASS data keys: {list(bdata.keys())}")
+    
+   
+    # Generate the body model output
+    body_output = bm(**body_params)
+    
+    # Extract faces
+    faces = c2c(bm.f)
+    
+    # Create the mesh
+    body_mesh = trimesh.Trimesh(
+        vertices=c2c(body_output.v[0]), 
+        faces=faces, 
+        vertex_colors=np.tile(colors['grey'], (6890, 1))
+    )
+    
+    # Extract vertices
+    vertices = body_mesh.vertices
+    
+    return bm, body_params, vertices
 
 def update_body_mesh(bm, body_params, faces, param_updates=None):
     """
@@ -1487,7 +1539,7 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
 
     # Step 1: Check if transformation from UI is present 
     # Step 1: Check if transformation from UI is present 
-    if transform_UI:
+    if transform_UI is not False:
         # Extract transformation parameters
         ui_params = transform_UI
 
@@ -2695,7 +2747,7 @@ def visualize_two_point_clouds_stable(input_1, input_2, m=10, shift_distance = 0
 
  
 #####
-def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, output_path="point_clouds.png"):
+def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, verbose=True, output_path=None):
     """
     Create a visualization of two point clouds and save to file.
     
@@ -2774,8 +2826,10 @@ def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, output_
     
     # Save figure
     plt.tight_layout()
-    plt.savefig(output_path, dpi=300, bbox_inches='tight')
-    print(f"Visualization saved to {output_path}")
+
+    if output_path is not None:
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
+        print(f"Visualization saved to {output_path}")
     
     # After creating your plot and before plt.show()
     ax.set_facecolor('none')  # Transparent background
@@ -2796,10 +2850,11 @@ def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, output_
     ax.yaxis.pane.set_edgecolor('w')
     ax.zaxis.pane.set_edgecolor('w')
     # Try to display, but don't fail if it doesn't work
-    try:
-        plt.show()
-    except Exception as e:
-        print(f"Could not display interactive plot: {e}")
+    if verbose:
+        try:
+            plt.show()
+        except Exception as e:
+            print(f"Could not display interactive plot: {e}")
     
     return output_path
 
@@ -6225,7 +6280,7 @@ coordinate_frame = o3d.geometry.TriangleMesh.create_coordinate_frame(
 
 # Create visualizer
 vis = o3d.visualization.Visualizer()
-vis.create_window("Point Cloud Alignment", width=640, height=480)  # Smaller window for low-compute
+vis.create_window("Point Cloud Alignment", width=1280, height=900)  # Smaller window for low-compute
 vis.add_geometry(target_cloud)
 vis.add_geometry(working_cloud)
 vis.add_geometry(coordinate_frame)
@@ -6435,44 +6490,7 @@ if os.path.exists("exit_visualization.signal"):
             'scale': self.scale
         }
         return self.working_vertices, transformation
- 
-# # Example usage:
-# def main():
-#     # Example vertex data
-#     source_vertices = np.random.rand(1000, 3) * 10  # Random point cloud
-#     target_vertices = np.random.rand(1000, 3) * 10  # Random point cloud
-    
-#     # Create the GUI
-#     aligner = VertexAlignerGUI(source_vertices, target_vertices)
-    
-#     # Run the GUI and get the aligned vertices
-#     aligned_vertices, transformation = aligner.run()
-    
-#     # Now you can use the aligned_vertices in your further processing
-#     print("Applied transformation:", transformation)
-    
-#     # You could save the vertices to a file if needed
-#     np.save("aligned_vertices.npy", aligned_vertices)
-
-# if __name__ == "__main__":
-#     main()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+   
 
 #### post processing code 
 
@@ -7097,9 +7115,7 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices
     
         save_joints_to_json(transformed_joints, config.joints_original_path)
         
-        if(verbose):
-            visualize_smpl_json_and_pointcloud(original_target_vertices,  config.joints_smpl_path)
-            visualize_two_point_clouds_plain(original_target_vertices, transformed_smpl_vertices,shift_distance=0)
+        visualize_two_point_clouds_plain(original_target_vertices, transformed_smpl_vertices,shift_distance=0,verbose=verbose, output_path=config.final_registration)
 
-
+            
     

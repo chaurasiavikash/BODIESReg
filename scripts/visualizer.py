@@ -38,7 +38,7 @@ coordinate_frame = o3d.geometry.TriangleMesh.create_coordinate_frame(
 
 # Create visualizer
 vis = o3d.visualization.Visualizer()
-vis.create_window("Point Cloud Alignment", width=640, height=480)  # Smaller window for low-compute
+vis.create_window("Point Cloud Alignment", width=1280, height=900)  # Smaller window for low-compute
 vis.add_geometry(target_cloud)
 vis.add_geometry(working_cloud)
 vis.add_geometry(coordinate_frame)

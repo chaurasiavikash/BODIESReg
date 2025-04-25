@@ -13,8 +13,8 @@ obj_list = ['3DScan_118_01_mesh_open',"3DScan_107_01_x2_mesh_open",
 gender_list = ["male", "male","female","female"] 
 
 # Specify the input OBJ file (without extension) located in the support_data directory
-obj_file_name ='3DScan_118_01_mesh_open.obj'  # Example: '3DScan_009_03_mesh_open_high_clean'
-input_dir = '../support_data/A_pose/'  # Directory containing the input OBJ file
+obj_file_name ='mri_freev.ply'  # Example: '3DScan_009_03_mesh_open_high_clean'
+input_dir = '../support_data/'  # Directory containing the input OBJ file
 # Specify the gender for the body model
 gender = 'male'  # Options: 'male', 'female', 'neutral'
 
@@ -26,7 +26,7 @@ verbose = 1  # Set to True for verbose output, False for silent
 num_iterations = 3000  # Number of registration iterations
 
 # Downsampling settings for point cloud optimization
-downsampling = 60000 #100000  # Target number of points after downsampling (None for no downsampling)
+downsampling =None#100000  # Target number of points after downsampling (None for no downsampling)
 
 # ----------------------
 # Configuration Setup
@@ -144,7 +144,7 @@ def main():
 
     if(verbose):
 
-        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,output_path=f'../results/{obj_file_name}.png')
+        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
 
     
 
@@ -191,7 +191,7 @@ def main():
     #torch.save(optimized_params, config.optimized_params_file)
     # shapes after full optimization 
     print('shapes after full optimization')
-    visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices  ,output_path=f'../results/{obj_file_name}.png')
+    visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
 
   
 
@@ -243,7 +243,7 @@ def main():
     #smpl_vertices = optimized_mesh.vertices
   
     if(verbose):
-        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,shift_distance=0.3)
+        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,shift_distance=0.3, verbose=verbose)
 
 
 

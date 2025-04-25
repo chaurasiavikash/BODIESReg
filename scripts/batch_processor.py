@@ -11,8 +11,8 @@ model_name = "smplh"  ## choose between "smpl", smplx, and "smplh"
 
 
 
-## debug mode true or false
-debug = True
+## verbose mode true or false
+verbose = True
 num_iterations = 7000
 downsampling = None    
 #downsampling = 100000
@@ -42,7 +42,7 @@ def cleanup_gpu_memory():
 # Use this after your optimization
 cleanup_gpu_memory()
 
-
+ 
 def main():
     # Load model
     bm, faces = load_body_model(config)
@@ -69,21 +69,13 @@ def main():
 
  
 
-    # if(gender=="male"):
-    #     axis = np.array([0,0,1])
-    #     angle_degrees = 180
-
-    #     transformed_mesh,_ = rotate_mesh_around_centroid(transformed_mesh, axis, angle_degrees)
-    #     aligned_input_vertices  = rotate_vertices_around_centroid(aligned_input_vertices, axis, angle_degrees)
-
-    
-
+   
     ## correctign translation 
     body_params = optimize_body_parameters(aligned_input_vertices,  
         body_params, 
         bm, 
          ['trans' ], 
-        num_iterations= 500  ,#config.iterations['first_stage'], 
+        num_iterations= 300  ,#config.iterations['first_stage'], 
         learning_rate=0.1
     )
 
@@ -121,7 +113,7 @@ def main():
     projection_info = create_mesh_projections(
         transformed_mesh, 
         obj_file_name,
-        output_dir= '../results',
+        output_dir= config.object_dir,
         resolution=1200, 
        add_calibration=True
     )
@@ -133,8 +125,8 @@ def main():
     smpl_landmarks = estimate_pose_from_point_cloud(
         aligned_input_vertices, 
         projection_info,
-        output_dir='../results',
-       debug=debug
+        output_dir= config.object_dir,
+       verbose=verbose
     )
     
 
@@ -167,16 +159,13 @@ def main():
  
     ### now using vposer for pose detection 
     optimized_params = run_with_memory_cleanup(
-    estimate_pose_and_update_body_params_LBFGS,
-    smpl_landmarks,
-    optimized_params,
-    config.vposer_expr_dir,
-    bm,#config.vposer_body_model_dir,
-    device=comp_device
-    )
+        estimate_pose_and_update_body_params_LBFGS,
+        smpl_landmarks,
+        optimized_params,
+       config,
+        device=comp_device
+        )
     
-    # Clear PyTorch cache
-    cleanup_gpu_memory()
     # # Generate mesh with optimized parameters
     body_output = bm(**optimized_params)
     optimized_mesh = trimesh.Trimesh(
@@ -190,9 +179,9 @@ def main():
 
      
 
-    if(debug):
+    if(verbose):
 
-        visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices,output_path=f'../results/{obj_file_name}.png')
+        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,verbose=verbose)
 
     
 
@@ -268,8 +257,8 @@ def main():
 
     #smpl_vertices = optimized_mesh.vertices
   
-    if(debug):
-        visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices,shift_distance=0.3)
+    if(verbose):
+        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,shift_distance=0.3, verbose=verbose)
 
 
 
@@ -293,12 +282,9 @@ def main():
 
     ## new target vertices
     original_target_vertices = original_vertices[correspondence]
-    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config,debug)
+    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config,  verbose=verbose)
   
-    if(debug):
-        visualize_two_point_clouds_plain(original_target_vertices, smpl_vertices,shift_distance=0)
  
-
 
     print("Correspondence saved as correspondence.npy")
     # Evaluate quality
@@ -313,27 +299,12 @@ def main():
         smpl_vertices, 
         dense_aligned_input_vertices, 
         correspondence,
-        output_path=config.error_file, debug = debug
+        output_path=config.error_file, verbose = verbose
     )
-
-    ## visualize registration 
-
-
-    # Visualize the correspondence
-    visualize_sparse_to_dense_correspondence(
-        smpl_vertices0,
-        dense_aligned_input_vertices,
-        correspondence,
-        m=15,  # Number of points to highlight
-        shift_distance=1.0, debug = debug  # Distance to separate the point clouds
-    )
-    
-
-
 
 # model to use 
-obj_list = ['3DScan_118_01_mesh_open',"3DScan_107_01_x2_mesh_open",
-            "3DScan_010_01_mesh_open","3DScan_009_01_mesh_open"]
+obj_list = ['3DScan_118_01_mesh_open.obj',"3DScan_107_01_x2_mesh_open.obj",
+            "3DScan_010_01_mesh_open.obj","3DScan_009_01_mesh_open.obj"]
 
 gender_list = ["male", "male","female","female"] 
 
@@ -353,9 +324,10 @@ for i in range(len(obj_list)):
     obj_file_name = obj_list[i]
     gender = gender_list[i]
     # Initialize configuration
-    debug=False
-    config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
-    config.obj_file =  f"{config.A_pose_dir}{obj_file_name}.obj"
+    verbose=False
+    input_dir = '../support_data/A_pose/'
+    config = Config(obj_file_name=obj_file_name, input_dir=input_dir, gender=gender, model_name=model_name)
+
     main()
     
     # End timing and record

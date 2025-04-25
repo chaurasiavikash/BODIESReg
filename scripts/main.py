@@ -172,7 +172,7 @@ def main():
 
     if(verbose):
 
-        visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices,output_path=f'../results/{obj_file_name}.png')
+        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,verbose=verbose)
 
     
 
@@ -249,7 +249,7 @@ def main():
     #smpl_vertices = optimized_mesh.vertices
   
     if(verbose):
-        visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices,shift_distance=0.3)
+        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,shift_distance=0.3, verbose=verbose)
 
 
 
@@ -273,7 +273,7 @@ def main():
 
     ## new target vertices
     original_target_vertices = original_vertices[correspondence]
-    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config,verbose)
+    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config,  verbose=verbose)
   
  
 
