@@ -118,7 +118,7 @@ import os
 class Config:
     """Configuration class to hold all parameters."""
     
-    def setup_result_paths(self, obj_file_name, results_dir):
+    def setup_result_paths(self, obj_file_name,  results_dir):
         """
         Set up organized file paths for saving results.
 
@@ -154,9 +154,10 @@ class Config:
         self.segmentation_reduced = os.path.join(object_dir, "segmentation_reduced.json")
         self.processed_data = os.path.join(object_dir, "processed_data.json")
     
-    def __init__(self, obj_file_name, gender, model_name):
+    def __init__(self, obj_file_name, input_dir, gender, model_name):
         # Paths
         self.support_dir = '../support_data/'
+        self.input_dir = input_dir
         self.A_pose_dir = '../support_data/A_pose/'
         self.sit_pose_dir = '../support_data/sit_pose/'
         self.MRI_data_dir = '../support_data/MRI_data/'
@@ -180,13 +181,11 @@ class Config:
         }
         
         self.file_name = obj_file_name
-        self.ply_file = f"{self.support_dir}{self.file_name}.ply"
-
+       
         # Multiple obj file paths (uncomment the one you need)
-        self.obj_file = f"{self.support_dir}{obj_file_name}.obj"
-        # self.obj_file = f"{self.A_pose_dir}{obj_file_name}.obj"
-        # self.obj_file = f"{self.sit_pose_dir}{obj_file_name}.obj"
-        
+        self.obj_file = f"{self.input_dir}{obj_file_name}"
+          
+
         ## for pose correction
         self.vposer_expr_dir = '../support_data/downloads/vposer_v2_05'
         self.vposer_body_model_dir = f"{self.support_dir}/body_models/{self.model_name}/{self.subject_gender}/model.npz"
@@ -518,26 +517,111 @@ def pose_correction( bm , body_params):
     return smpl_vertices, body_params 
 
 
-def chamfer_distance(smpl_vertices, input_vertices):
+def chamfer_distance(smpl_vertices, input_vertices, register = "full",correspondences=None):
     """
     Compute the Chamfer Distance between two point clouds: `smpl_vertices` and `input_vertices`.
-    """
-    # Expand and reshape for nearest neighbor calculation
-    smpl_vertices_expanded = smpl_vertices.unsqueeze(1)  # Shape: (N, 1, 3)
-    input_vertices_expanded = input_vertices.unsqueeze(0)  # Shape: (1, M, 3)
-
-    # Calculate pairwise distances
-    distances = torch.norm(smpl_vertices_expanded - input_vertices_expanded, dim=2)  # Shape: (N, M)
-
-    # Chamfer Distance: mean of nearest neighbor distances
-    min_smpl_to_input = torch.min(distances, dim=1)[0]  # Distance from each smpl vertex to closest input vertex
-    min_input_to_smpl = torch.min(distances, dim=0)[0]  # Distance from each input vertex to closest smpl vertex
+    Can optionally use manually selected correspondences.
     
-    chamfer_loss = torch.mean(min_smpl_to_input) + torch.mean(min_input_to_smpl)
-    return chamfer_loss
+    Args:
+        smpl_vertices: tensor of SMPL vertices [N, 3]
+        input_vertices: tensor of input vertices [M, 3]
+        correspondences: optional list of tuples [(cloud1_indices, cloud2_indices), ...] where:
+                         - cloud1_indices are indices in input_vertices
+                         - cloud2_indices are indices in smpl_vertices
+                         If None, standard Chamfer distance is computed for all points.
+    
+    Returns:
+        Chamfer distance loss
+    """
+    # If no correspondences provided, use standard Chamfer distance
+    if correspondences is None or len(correspondences) == 0:
+        # Expand and reshape for nearest neighbor calculation
+        smpl_vertices_expanded = smpl_vertices.unsqueeze(1)  # Shape: (N, 1, 3)
+        input_vertices_expanded = input_vertices.unsqueeze(0)  # Shape: (1, M, 3)
+        # Calculate pairwise distances
+        distances = torch.norm(smpl_vertices_expanded - input_vertices_expanded, dim=2)  # Shape: (N, M)
+        # Chamfer Distance: mean of nearest neighbor distances
+        min_smpl_to_input = torch.min(distances, dim=1)[0]  # Distance from each smpl vertex to closest input vertex
+        min_input_to_smpl = torch.min(distances, dim=0)[0]  # Distance from each input vertex to closest smpl vertex
+        
+        return torch.mean(min_smpl_to_input) + torch.mean(min_input_to_smpl)
+    
+    # With correspondences, process each group separately
+    total_loss = 0.0
+    correspondence_count = 0
+    
+    # Keep track of which vertices have been assigned correspondence
+    input_used_indices = set()
+    smpl_used_indices = set()
+    
+    # Process each correspondence group
+    for i, (input_indices, smpl_indices) in enumerate(correspondences):
+        # Convert to tensors if they're lists
+        input_indices = torch.tensor(input_indices, dtype=torch.long)
+        smpl_indices = torch.tensor(smpl_indices, dtype=torch.long)
+        
+        # Get the corresponding vertices from each cloud
+        input_correspondence = input_vertices[input_indices]
+        smpl_correspondence = smpl_vertices[smpl_indices]
+        
+        # Track used indices
+        input_used_indices.update(input_indices.tolist())
+        smpl_used_indices.update(smpl_indices.tolist())
+        
+        # Calculate loss for this correspondence group
+        # Expand for pairwise distance calculation
+        input_expanded = input_correspondence.unsqueeze(1)  # Shape: [len(input_indices), 1, 3]
+        smpl_expanded = smpl_correspondence.unsqueeze(0)    # Shape: [1, len(smpl_indices), 3]
+        
+        # Calculate pairwise distances for this correspondence group
+        group_distances = torch.norm(input_expanded - smpl_expanded, dim=2)
+        
+        # Compute bidirectional distance within this group
+        min_input_to_smpl = torch.min(group_distances, dim=1)[0]
+        min_smpl_to_input = torch.min(group_distances, dim=0)[0]
+        
+        # Add to total loss (weighted by number of points)
+        group_loss = torch.mean(min_input_to_smpl) + torch.mean(min_smpl_to_input)
+        total_loss += group_loss
+        correspondence_count += 1
+    
+    ## if register is not full then we return loss only from the correspondence indices 
+    if register!="full":
+        return total_loss / correspondence_count
+            
+    # Find unused indices
+    all_input_indices = set(range(len(input_vertices)))
+    all_smpl_indices = set(range(len(smpl_vertices)))
+    
+    remaining_input_indices = list(all_input_indices - input_used_indices)
+    remaining_smpl_indices = list(all_smpl_indices - smpl_used_indices)
+    
+    # If there are remaining points, compute standard Chamfer distance for them
+    if remaining_input_indices and remaining_smpl_indices:
+        remaining_input = input_vertices[remaining_input_indices]
+        remaining_smpl = smpl_vertices[remaining_smpl_indices]
+        
+        # Expand for nearest neighbor calculation
+        remaining_input_expanded = remaining_input.unsqueeze(1)
+        remaining_smpl_expanded = remaining_smpl.unsqueeze(0)
+        
+        # Calculate distances between remaining points
+        remaining_distances = torch.norm(remaining_input_expanded - remaining_smpl_expanded, dim=2)
+        
+        # Compute bidirectional distance for remaining points
+        min_remaining_input_to_smpl = torch.min(remaining_distances, dim=1)[0]
+        min_remaining_smpl_to_input = torch.min(remaining_distances, dim=0)[0]
+        
+        # Add to total loss
+        remaining_loss = torch.mean(min_remaining_input_to_smpl) + torch.mean(min_remaining_smpl_to_input)
+        total_loss += remaining_loss
+        correspondence_count += 1
+        
+    # Return average loss
+    return total_loss / correspondence_count
 
 
-def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize, 
+def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize, segmentation_indices=None, register="full", correspondences=None,
                             num_iterations=3000, learning_rate=0.01):
     """
     Optimizes the SMPL parameters to fit the input point cloud.
@@ -559,6 +643,15 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     
     # Start timing
     start_time = time.time()
+    
+    ## when segmentation is not provides 
+
+    if segmentation_indices is None:
+        body_output = bm(**body_params)
+        # Extract vertices
+        model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
+        segmentation_indices = np.array(range(len(model_vertices)))
+
     
     # Convert input vertices to a PyTorch tensor if not already
     if not isinstance(input_vertices, torch.Tensor):
@@ -597,7 +690,7 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
         
         # Compute the loss (chamfer distance between model and target vertices)
-        loss = chamfer_distance(model_vertices, input_vertices)
+        loss = chamfer_distance(model_vertices[segmentation_indices], input_vertices, register,correspondences)
         losses.append(loss.item())
         
         # Print the loss at regular intervals
@@ -1101,10 +1194,13 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
 
     # Get file extension to determine file type
     extension = config.obj_file.split('.')[-1].lower()  # Convert to lowercase for consistency
-
+    
+    
     # Load the mesh based on file extension
     if extension in ['obj', 'ply', 'stl', 'off', 'gltf', 'glb']:
         # Open3D supports these formats natively
+
+         
         original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
         input_vertices = np.asarray(original_mesh.vertices)
         original_vertices = input_vertices.copy()  # Save original vertices
@@ -1360,7 +1456,7 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
 
 
 
-def apply_inverse_transformation(vertices, transform_params):
+def apply_inverse_transformation(vertices, transform_params, transform_UI = False):
     """
     Apply the inverse of all transformations to get back to the original vertices.
     
@@ -1388,13 +1484,80 @@ def apply_inverse_transformation(vertices, transform_params):
     print("Applying inverse transformations...")
     transformed_vertices = vertices.copy()
     
+
+    # Step 1: Check if transformation from UI is present 
+    # Step 1: Check if transformation from UI is present 
+    if transform_UI:
+        # Extract transformation parameters
+        ui_params = transform_UI
+
+        # Get the centroid for rotation/scaling operations
+        centroid = np.mean(transformed_vertices, axis=0)
+
+        # 1. Inverse of translation (subtract instead of add)
+        if 'translation' in ui_params and any(t != 0 for t in ui_params['translation']):
+            transformed_vertices -= np.array(ui_params['translation'])
+
+        # 2. Inverse of rotation
+        if 'rotation' in ui_params and any(r != 0 for r in ui_params['rotation']):
+            rotation = ui_params['rotation']
+
+            # Create rotation matrices for X, Y, and Z axes (same as forward transformation)
+            rx = np.array([
+                [1, 0, 0],
+                [0, np.cos(rotation[0]), -np.sin(rotation[0])],
+                [0, np.sin(rotation[0]), np.cos(rotation[0])]
+            ])
+
+            ry = np.array([
+                [np.cos(rotation[1]), 0, np.sin(rotation[1])],
+                [0, 1, 0],
+                [-np.sin(rotation[1]), 0, np.cos(rotation[1])]
+            ])
+
+            rz = np.array([
+                [np.cos(rotation[2]), -np.sin(rotation[2]), 0],
+                [np.sin(rotation[2]), np.cos(rotation[2]), 0],
+                [0, 0, 1]
+            ])
+
+            # Combine the rotations in REVERSE order (rz @ ry @ rx becomes rx.T @ ry.T @ rz.T)
+            # Note: The inverse of a rotation matrix is its transpose
+            R_inverse = rx.T @ ry.T @ rz.T
+
+            # Apply inverse rotation around centroid
+            transformed_vertices = (transformed_vertices - centroid) @ R_inverse.T + centroid
+
+        # 3. Inverse of scale (divide instead of multiply)
+        if 'scale' in ui_params and ui_params['scale'] != 1.0:
+            scale_factor = ui_params['scale']
+            transformed_vertices = (transformed_vertices - centroid) / scale_factor + centroid
+
+        print("UI transformation inversions applied.")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    ### Step 2: Inverse of transformation due to automatic alignment
     # Extract transformation parameters
-    target_centroid = transform_params['target_centroid']
-    source_centroid = transform_params['source_centroid']
+    target_centroid  = transform_params['target_centroid']
+    source_centroid  = transform_params['source_centroid']
     rotation_matrix1 = transform_params['rotation_matrix1']
     rotation_matrix2 = transform_params['rotation_matrix2']
     rotation_matrix3 = transform_params['rotation_matrix3']
-    scale_factor = transform_params['scale_factor']
+    scale_factor     = transform_params['scale_factor']
     mass_scale_factor = transform_params.get('mass_scale_factor', 1.0)
     
     # Calculate current centroid
@@ -2785,8 +2948,7 @@ def create_mesh_projections(mesh, obj_file_name,output_dir='.', resolution=800, 
     import os
     import matplotlib.colors as mcolors
     
-    os.makedirs(output_dir, exist_ok=True)
-    
+     
     # Get mesh vertices
     vertices = np.asarray(mesh.vertices)
     
@@ -2834,7 +2996,7 @@ def create_mesh_projections(mesh, obj_file_name,output_dir='.', resolution=800, 
     print(f"Max dimension: {max_dim:.4f}")
     
     # Create front view (XZ projection)
-    front_image_path = os.path.join(output_dir,f'{obj_file_name}_front_view.png')
+    front_image_path = os.path.join(output_dir,'front_view.png')
     print(f"Creating front view projection (XZ plane)...")
     front_info = create_projection_image(
         vertices, colors, 'xz', front_image_path, resolution, 
@@ -2842,7 +3004,7 @@ def create_mesh_projections(mesh, obj_file_name,output_dir='.', resolution=800, 
     )
     
     # Create side view (YZ projection)
-    side_image_path = os.path.join(output_dir, f'{obj_file_name}_side_view.png')
+    side_image_path = os.path.join(output_dir,'side_view.png')
     print(f"Creating side view projection (YZ plane)...")
     side_info = create_projection_image(
         vertices, colors, 'yz', side_image_path, resolution, 
@@ -3049,7 +3211,7 @@ def create_projection_image(vertices, colors, plane, output_path, resolution=800
         'center_coord': [center[x_idx], center[y_idx]]
     }
     
-    # Print key mapping information for debugging
+    # Print key mapping information for verboseging
     print(f"\nProjection info for {plane}:")
     print(f"Image dimensions: {img_width}px × {img_height}px")
     print(f"Coordinate range: X[{x_min:.4f}, {x_max:.4f}], Y[{y_min:.4f}, {y_max:.4f}]")
@@ -3061,7 +3223,7 @@ def create_projection_image(vertices, colors, plane, output_path, resolution=800
     print(f"Saved clean projection to {output_path}")
     return projection_info
 
-def detect_pose_from_projection(image_path, projection_info=None, view_type=None,debug=True):
+def detect_pose_from_projection(image_path, projection_info=None, view_type=None,verbose=True):
     """
     Detect pose landmarks from a projection image and convert to actual 2D coordinates
     
@@ -3176,7 +3338,7 @@ def detect_pose_from_projection(image_path, projection_info=None, view_type=None
     
     # Visualize landmarks
     if landmarks_2d:
-        if debug:
+        if verbose:
             # Create a figure with two subplots
             plt.figure(figsize=(15, 6))
 
@@ -3419,7 +3581,7 @@ def combine_projections_to_3d_with_report(front_landmarks, side_landmarks, visib
                 z = (front_z + side_z) / 2
                 z_source = "simple_average"
                 
-            # Print Z comparison for debugging
+            # Print Z comparison for verboseging
             if abs(front_z - side_z) > 0.1:  # Significant difference in Z values
                 print(f"Z-coordinate difference for landmark {idx} ({landmark_names.get(idx, 'unknown')}): "
                       f"front_z={front_z:.4f}, side_z={side_z:.4f}, diff={abs(front_z-side_z):.4f}, "
@@ -4532,7 +4694,7 @@ def conditionally_swap_left_right_landmarks(combined_landmarks):
     print(f"Swapped coordinates for {swapped_count} pairs of left-right landmarks")
     return corrected_landmarks
 
-def estimate_pose_from_point_cloud(aligned_points,  projection_info, output_dir='.',debug=True):
+def estimate_pose_from_point_cloud(aligned_points,  projection_info, output_dir='.',verbose=True):
     """
     Main function to estimate SMPL pose parameters from aligned point cloud.
     
@@ -4563,14 +4725,14 @@ def estimate_pose_from_point_cloud(aligned_points,  projection_info, output_dir=
         front_path, 
         projection_info=projection_info, 
         view_type='front',
-        debug=debug
+        verbose=verbose
     )
     
     side_landmarks, side_detection = detect_pose_from_projection(
         side_path, 
         projection_info=projection_info, 
         view_type='side',
-        debug=debug
+        verbose=verbose
     )
 
 
@@ -4627,7 +4789,7 @@ def estimate_pose_from_point_cloud(aligned_points,  projection_info, output_dir=
      
 
     ## visualizing mediapipe landmarks
-    if debug:
+    if verbose:
         # Visualize the 3D landmarks in mediapipe
         visualize_3d_landmarks_and_pointcloud(aligned_points, combined_landmarks, confidence_threshold=0.1) 
         ## visualizing SMPL landmarks
@@ -5848,9 +6010,10 @@ import numpy as np
 import tkinter as tk
 from tkinter import ttk
 import time
+import os
 
 class VertexAlignerGUI:
-    def __init__(self, source_vertices, target_vertices):
+    def __init__(self, source_vertices, target_vertices, downsample_voxel = None):
         """
         Initialize the aligner with two sets of vertices.
         
@@ -5881,9 +6044,15 @@ class VertexAlignerGUI:
         self.working_cloud.points = o3d.utility.Vector3dVector(self.working_vertices)
         
         # Set different colors
-        self.target_cloud.paint_uniform_color([0, 0, 1])  # Red for target
-        self.working_cloud.paint_uniform_color([1, 0, 0])  # Blue for source
         
+
+        if downsample_voxel is not None:
+            # Downsample the point clouds
+            self.source_cloud = self.source_cloud.voxel_down_sample(voxel_size=downsample_voxel)
+            self.target_cloud = self.target_cloud.voxel_down_sample(voxel_size=downsample_voxel)
+            self.working_cloud = self.working_cloud.voxel_down_sample(voxel_size=downsample_voxel)
+            
+
         # Flag to control if visualization needs update
         self.needs_update = True
         
@@ -5892,39 +6061,36 @@ class VertexAlignerGUI:
         
         # Initialize visualizer but don't start it yet
         self.vis = None
-        
+        self.start_visualization()  
+
     def setup_gui(self):
         # Create the Tkinter window
         self.window = tk.Tk()
         self.window.title("Vertex Set Alignment Controls")
         self.window.protocol("WM_DELETE_WINDOW", self.on_closing)
         
-        # Add a button to start the visualization
-        self.start_vis_button = ttk.Button(self.window, text="Start 3D Visualization", 
-                                          command=self.start_visualization)
-        self.start_vis_button.pack(padx=10, pady=10)
-        
         # Translation controls
         translation_frame = ttk.LabelFrame(self.window, text="Translation")
         translation_frame.pack(padx=10, pady=5, fill="x")
         
+        slider_range = 0.5
         # X translation
         ttk.Label(translation_frame, text="X:").grid(row=0, column=0, padx=5, pady=5)
-        self.tx_slider = ttk.Scale(translation_frame, from_=-1.0, to=1.0, length=200, 
+        self.tx_slider = ttk.Scale(translation_frame, from_=-slider_range, to=slider_range, length=200, 
                                   command=lambda x: self.update_translation(0, float(x)))
         self.tx_slider.set(0.0)
         self.tx_slider.grid(row=0, column=1, padx=5, pady=5)
         
         # Y translation
         ttk.Label(translation_frame, text="Y:").grid(row=1, column=0, padx=5, pady=5)
-        self.ty_slider = ttk.Scale(translation_frame, from_=-1.0, to=1.0, length=200, 
+        self.ty_slider = ttk.Scale(translation_frame, from_=-slider_range, to=slider_range, length=200, 
                                   command=lambda y: self.update_translation(1, float(y)))
         self.ty_slider.set(0.0)
         self.ty_slider.grid(row=1, column=1, padx=5, pady=5)
         
         # Z translation
         ttk.Label(translation_frame, text="Z:").grid(row=2, column=0, padx=5, pady=5)
-        self.tz_slider = ttk.Scale(translation_frame, from_=-1.0, to=1.0, length=200, 
+        self.tz_slider = ttk.Scale(translation_frame, from_=-slider_range, to=slider_range, length=200, 
                                   command=lambda z: self.update_translation(2, float(z)))
         self.tz_slider.set(0.0)
         self.tz_slider.grid(row=2, column=1, padx=5, pady=5)
@@ -5933,6 +6099,7 @@ class VertexAlignerGUI:
         rotation_frame = ttk.LabelFrame(self.window, text="Rotation (degrees)")
         rotation_frame.pack(padx=10, pady=5, fill="x")
         
+        rot_range = 180
         # X rotation
         ttk.Label(rotation_frame, text="X:").grid(row=0, column=0, padx=5, pady=5)
         self.rx_slider = ttk.Scale(rotation_frame, from_=-180, to=180, length=200, 
@@ -5942,14 +6109,14 @@ class VertexAlignerGUI:
         
         # Y rotation
         ttk.Label(rotation_frame, text="Y:").grid(row=1, column=0, padx=5, pady=5)
-        self.ry_slider = ttk.Scale(rotation_frame, from_=-180, to=180, length=200, 
+        self.ry_slider = ttk.Scale(rotation_frame, from_=-rot_range, to=rot_range, length=200, 
                                   command=lambda y: self.update_rotation(1, float(y)))
         self.ry_slider.set(0.0)
         self.ry_slider.grid(row=1, column=1, padx=5, pady=5)
         
         # Z rotation
         ttk.Label(rotation_frame, text="Z:").grid(row=2, column=0, padx=5, pady=5)
-        self.rz_slider = ttk.Scale(rotation_frame, from_=-180, to=180, length=200, 
+        self.rz_slider = ttk.Scale(rotation_frame, from_=-rot_range, to=rot_range, length=200, 
                                   command=lambda z: self.update_rotation(2, float(z)))
         self.rz_slider.set(0.0)
         self.rz_slider.grid(row=2, column=1, padx=5, pady=5)
@@ -5964,12 +6131,29 @@ class VertexAlignerGUI:
         self.scale_slider.set(1.0)
         self.scale_slider.grid(row=0, column=1, padx=5, pady=5)
         
+        # View control buttons
+        view_frame = ttk.LabelFrame(self.window, text="View Controls")
+        view_frame.pack(padx=10, pady=5, fill="x")
+        
+        # X, Y, Z view buttons
+        self.x_view_button = ttk.Button(view_frame, text="X View", command=lambda: self.change_view("x"))
+        self.x_view_button.grid(row=0, column=0, padx=5, pady=5)
+        
+        self.y_view_button = ttk.Button(view_frame, text="Y View", command=lambda: self.change_view("y"))
+        self.y_view_button.grid(row=0, column=1, padx=5, pady=5)
+        
+        self.z_view_button = ttk.Button(view_frame, text="Z View", command=lambda: self.change_view("z"))
+        self.z_view_button.grid(row=0, column=2, padx=5, pady=5)
+        
+        # Free view button
+        self.free_view_button = ttk.Button(view_frame, text="Free View", command=lambda: self.change_view("free"))
+        self.free_view_button.grid(row=0, column=3, padx=5, pady=5)
+        
         # Apply button
         self.apply_button = ttk.Button(self.window, text="Apply Transformation", 
                                       command=self.apply_transformation)
         self.apply_button.pack(padx=10, pady=10)
         
-        # Reset button
         # Reset button
         self.reset_button = ttk.Button(self.window, text="Reset", 
                                       command=self.reset_transformation)
@@ -5979,11 +6163,19 @@ class VertexAlignerGUI:
         self.status_label = ttk.Label(self.window, text="Status: Ready")
         self.status_label.pack(padx=10, pady=5)
 
+    def change_view(self, view_direction):
+        """Change the viewpoint of the visualizer"""
+        # Signal the visualizer to change view
+        view_file = "view_direction.txt"
+        with open(view_file, "w") as f:
+            f.write(view_direction)
+        
+        self.status_label.config(text=f"Status: Changed view to {view_direction.upper()}")
+
     def start_visualization(self):
         # This runs in a separate process to avoid OpenGL context issues
         import subprocess
         import pickle
-        import os
         
         # Save the point clouds to temporary files
         target_file = "target_vertices.npy"
@@ -6006,21 +6198,73 @@ working_vertices = np.load("working_vertices.npy")
 # Create point clouds
 target_cloud = o3d.geometry.PointCloud()
 target_cloud.points = o3d.utility.Vector3dVector(target_vertices)
-target_cloud.paint_uniform_color([1, 0, 0])  # Red
 
 working_cloud = o3d.geometry.PointCloud()
 working_cloud.points = o3d.utility.Vector3dVector(working_vertices)
-working_cloud.paint_uniform_color([0, 0, 1])  # Blue
+
+# Downsample point clouds for efficiency (adjust voxel_size based on your data)
+# voxel_size = 0.05  # Larger voxel_size reduces more points
+# target_cloud = target_cloud.voxel_down_sample(voxel_size)
+# working_cloud = working_cloud.voxel_down_sample(voxel_size)
+
+# Set colors with transparency effect
+transparency = 1  # 0.0 (fully transparent) to 1.0 (fully opaque)
+target_color = [1.0, 0.0, 0.0]  # Red for target
+working_color = [0.0, 0.0, 1.0]  # Blue for working
+# Blend with white to simulate transparency
+#target_color = [c * transparency + (1 - transparency) for c in target_color]
+#working_color = [c * transparency + (1 - transparency) for c in working_color]
+
+target_cloud.paint_uniform_color(target_color)
+working_cloud.paint_uniform_color(working_color)
+
+# Create coordinate frame/triad to show XYZ directions
+coordinate_frame = o3d.geometry.TriangleMesh.create_coordinate_frame(
+    size=0.1, origin=[0, 0, 0]
+)
 
 # Create visualizer
 vis = o3d.visualization.Visualizer()
-vis.create_window("Point Cloud Alignment")
+vis.create_window("Point Cloud Alignment", width=640, height=480)  # Smaller window for low-compute
 vis.add_geometry(target_cloud)
 vis.add_geometry(working_cloud)
+vis.add_geometry(coordinate_frame)
+
+# Optimize rendering options for low-compute
+render_option = vis.get_render_option()
+render_option.point_size = 1.5  # Small point size for faster rendering
+render_option.background_color = np.array([0.9, 0.9, 0.9])  # Light gray background
+render_option.show_coordinate_frame = False  # Disable extra coordinate frame for simplicity
+
+
+# Function to set standard views
+def set_view(view_direction, vis):
+    view_control = vis.get_view_control()
+    if view_direction == "x":
+        # Look along X-axis
+        view_control.set_front([1, 0, 0])
+        view_control.set_up([0, 0, 1])
+    elif view_direction == "y":
+        # Look along Y-axis
+        view_control.set_front([0, 1, 0])
+        view_control.set_up([0, 0, 1])
+    elif view_direction == "z":
+        # Look along Z-axis
+        view_control.set_front([0, 0, 1])
+        view_control.set_up([0, 1, 0])
+    elif view_direction == "free":
+        # Set to a default free view (isometric-like)
+        view_control.set_front([1, 1, 1])
+        view_control.set_up([0, 0, 1])
+    # Reset bounding box to make sure we see all objects
+    view_control.set_zoom(0.8)
 
 # Main loop
 last_modified = os.path.getmtime("working_vertices.npy")
 running = True
+
+# Set initial view
+set_view("free", vis)
 
 while running:
     vis.poll_events()
@@ -6037,6 +6281,18 @@ while running:
         except Exception as e:
             print(f"Error updating: {e}")
     
+    # Check for view direction changes
+    view_file = "view_direction.txt"
+    if os.path.exists(view_file):
+        try:
+            with open(view_file, 'r') as f:
+                view_direction = f.read().strip()
+            set_view(view_direction, vis)
+            # Remove the file after processing
+            os.remove(view_file)
+        except Exception as e:
+            print(f"Error changing view: {e}")
+    
     # Check for exit signal
     if os.path.exists("exit_visualization.signal"):
         running = False
@@ -6047,7 +6303,10 @@ while running:
 vis.destroy_window()
 os.remove("target_vertices.npy")
 os.remove("working_vertices.npy")
-os.remove("exit_visualization.signal")
+if os.path.exists("view_direction.txt"):
+    os.remove("view_direction.txt")
+if os.path.exists("exit_visualization.signal"):
+    os.remove("exit_visualization.signal")
 """
         
         # Write the script to a file
@@ -6057,8 +6316,6 @@ os.remove("exit_visualization.signal")
         # Run the script in a separate process
         self.vis_process = subprocess.Popen(["python", "visualizer.py"])
         
-        # Update the button
-        self.start_vis_button.config(text="Visualizer Running", state="disabled")
         self.status_label.config(text="Status: Visualizer started")
     
     def update_translation(self, axis, value):
@@ -6144,6 +6401,7 @@ os.remove("exit_visualization.signal")
         self.working_cloud.points = o3d.utility.Vector3dVector(self.working_vertices)
         np.save("working_vertices.npy", self.working_vertices)
         
+        self.change_view("free")
         self.status_label.config(text="Status: Reset to original")
     
     def apply_transformation(self):
@@ -6392,7 +6650,7 @@ def evaluate_correspondence_quality(smpl_vertices, aligned_input_vertices, corre
     
     return distances
 
-def visualize_correspondence_quality(smpl_vertices, aligned_input_vertices, correspondence, output_path="correspondence_quality.png",debug=False):
+def visualize_correspondence_quality(smpl_vertices, aligned_input_vertices, correspondence, output_path="correspondence_quality.png",verbose=False):
     """
     Visualize the quality of correspondence by coloring SMPL vertices based on distance to corresponding input vertices.
     
@@ -6485,7 +6743,7 @@ def visualize_correspondence_quality(smpl_vertices, aligned_input_vertices, corr
     plt.savefig(histogram_path, dpi=300, bbox_inches='tight')
     print(f"Histogram saved to {histogram_path}")
     
-    if(debug):
+    if(verbose):
         plt.show()
      
 
@@ -6499,7 +6757,7 @@ import matplotlib.colors as mcolors
 
 def visualize_sparse_to_dense_correspondence(smpl_vertices, aligned_input_vertices, correspondence, 
                                             m=10, shift_distance=1.5, 
-                                            output_path="sparse_to_dense_correspondence.png",debug=False):
+                                            output_path="sparse_to_dense_correspondence.png",verbose=False):
     """
     Create a visualization of correspondence between a sparse point cloud (SMPL) and 
     a dense point cloud (aligned input), with color-coding for corresponding vertices.
@@ -6544,12 +6802,12 @@ def visualize_sparse_to_dense_correspondence(smpl_vertices, aligned_input_vertic
         aligned_input_vertices, 
         correspondence, 
         smpl_colors,
-        output_path=output_path.replace('.png', '_focused.png'),debug=debug
+        output_path=output_path.replace('.png', '_focused.png'),verbose=verbose
     )
     
     return output_path
 def create_focused_correspondence_view(smpl_vertices, aligned_input_vertices, correspondence, 
-                                       smpl_colors, output_path="focused_correspondence.png",debug=False):
+                                       smpl_colors, output_path="focused_correspondence.png",verbose=False):
     """
     Create a focused view showing only the matched vertices from both point clouds.
     Separates the point clouds with proper spacing and maintains equal aspect ratio.
@@ -6633,7 +6891,7 @@ def create_focused_correspondence_view(smpl_vertices, aligned_input_vertices, co
     plt.savefig(output_path, dpi=300, bbox_inches='tight')
     print(f"Focused visualization saved to {output_path}")
     
-    if(debug):
+    if(verbose):
         # Try to display
         try:
             plt.show()
@@ -6802,7 +7060,7 @@ def map_smpl_indices_with_correspondence(smpl_json_path, output_json_path, corre
 
 
 
-def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config,debug=True):
+def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=True):
         
         body_output = bm(**optimized_params)
         ## extracting and saving joints 
@@ -6833,14 +7091,14 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices
 
 
         ## mapping smpl to original joints 
-        transformed_joints = apply_inverse_transformation(joints, transformation)
-        transformed_smpl_vertices = apply_inverse_transformation(smpl_vertices, transformation)
+        transformed_joints = apply_inverse_transformation(joints, transformation, transformation_UI)
+        transformed_smpl_vertices = apply_inverse_transformation(smpl_vertices, transformation,transformation_UI)
         transformed_smpl_vertices, transformed_joints = translate_to_match_centroid(transformed_smpl_vertices,transformed_joints, original_target_vertices)
     
         save_joints_to_json(transformed_joints, config.joints_original_path)
         
-        if(debug):
-            visualize_smpl_json_and_pointcloud(transformed_smpl_vertices,  config.joints_smpl_path)
+        if(verbose):
+            visualize_smpl_json_and_pointcloud(original_target_vertices,  config.joints_smpl_path)
             visualize_two_point_clouds_plain(original_target_vertices, transformed_smpl_vertices,shift_distance=0)
 
 

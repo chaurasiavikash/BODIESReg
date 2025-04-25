@@ -63,7 +63,8 @@ for i in range(1,2):
     gender =  gender_list[i]
     # Initialize configuration
      
-    config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
+    input_dir = "../support_data/MRI_data/"
+    config = Config(obj_file_name=obj_file_name,   gender=gender, model_name=model_name)
     config.obj_file =  f"{config.MRI_data_dir}{obj_file_name}"
 
  
@@ -189,11 +190,10 @@ def main():
 
     ### now using vposer for pose detection 
     optimized_params = run_with_memory_cleanup(
-    estimate_pose_and_update_body_params_LBFGS_test,
+    estimate_pose_and_update_body_params_LBFGS,
     edited_landmarks,
     optimized_params,
-    config.vposer_expr_dir,
-    bm,#config.vposer_body_model_dir,
+   config,
     device=comp_device
     )
     
@@ -223,7 +223,10 @@ def main():
     optimized_params = optimize_body_parameters(aligned_input_vertices,  
         optimized_params, 
         bm, 
-        config.to_optimize['first_stage'], segmentation_indices=None, register=register,
+        config.to_optimize['first_stage'], 
+        segmentation_indices=None,
+        register=register,
+        correspondences=correspondences, 
         num_iterations= num_iterations  ,#config.iterations['first_stage'], 
         learning_rate=0.05
     )
