@@ -198,7 +198,9 @@ class Config:
         # Parameters to optimize in different stages
         self.to_optimize = {
             'first_stage': ['root_orient', 'pose_body', 'betas', 'trans', 'pose_hand', 'dmpls'],
+            'without_pose':['root_orient',  'betas', 'trans',  'dmpls'],
             'second_stage': ['betas']  # Focus on shape parameters in second stage
+             
         }
 
 print_gpu_memory()
@@ -297,7 +299,7 @@ def load_MRI_parameters(config):
     dmpl_fname = osp.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
     
     ## load the MRI pose 
-    body_params = torch.load('../support_data/MRI_pose.pt')
+    body_params = torch.load('../support_data/MRI_optimized_parameters.pt')
     config.num_betas = body_params['betas'].shape[1]
     config.num_dmpls = body_params['dmpls'].shape[1]
 
@@ -676,17 +678,22 @@ def chamfer_distance(smpl_vertices, input_vertices, register = "full",correspond
 
 
 def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize, segmentation_indices=None, register="full", correspondences=None,
-                            num_iterations=3000, learning_rate=0.01):
+                           num_iterations=3000, learning_rate=0.01, param_weights=None):
     """
-    Optimizes the SMPL parameters to fit the input point cloud.
+    Optimizes the SMPL parameters to fit the input point cloud with parameter-specific penalties.
     
     Args:
         input_vertices: Target input vertices for matching (numpy array)
         body_params: Initial body parameters dictionary
         bm: The BodyModel instance
         params_to_optimize: List of parameters to optimize (e.g., ['pose_body', 'betas'])
+        segmentation_indices: Indices of vertices to use for optimization (None for all)
+        register: Registration mode ('full' or 'partial')
+        correspondences: Optional correspondences between input and model
         num_iterations: Number of optimization iterations
         learning_rate: Learning rate for the optimizer
+        param_weights: Dictionary mapping parameter names to their regularization weights
+                       e.g., {'pose_body': 10.0, 'pose_hand': 5.0} (higher = more penalized)
     
     Returns:
         optimized_params: Dictionary of optimized parameters
@@ -698,14 +705,26 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     # Start timing
     start_time = time.time()
     
-    ## when segmentation is not provides 
-
+    # Set default parameter weights if not provided
+    if param_weights is None:
+        param_weights = {param: 1.0 for param in params_to_optimize}
+    else:
+        # Fill in missing weights with default value 1.0
+        for param in params_to_optimize:
+            if param not in param_weights:
+                param_weights[param] = 1.0
+    
+    print("Parameter weights:")
+    for param, weight in param_weights.items():
+        if param in params_to_optimize:
+            print(f"  {param}: {weight}")
+    
+    # When segmentation is not provided
     if segmentation_indices is None:
         body_output = bm(**body_params)
         # Extract vertices
         model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
         segmentation_indices = np.array(range(len(model_vertices)))
-
     
     # Convert input vertices to a PyTorch tensor if not already
     if not isinstance(input_vertices, torch.Tensor):
@@ -714,14 +733,20 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     # Create a working copy of the parameters
     params_copy = {k: v.clone() for k, v in body_params.items()}
     
+    # Store initial parameter values for regularization reference
+    initial_params = {param_name: params_copy[param_name].clone().detach() 
+                     for param_name in params_to_optimize if param_name in params_copy}
+    
     # Prepare parameters for optimization
     parameters = []
+    param_names = []  # Keep track of parameter names in the same order
     for param_name in params_to_optimize:
         if param_name in params_copy:
             # Make parameter requires gradient
             param = params_copy[param_name].clone().detach().requires_grad_(True)
             params_copy[param_name] = param
             parameters.append(param)
+            param_names.append(param_name)
         else:
             print(f"Warning: Parameter '{param_name}' not found in body parameters.")
     
@@ -734,7 +759,7 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         optimizer.zero_grad()
         
         # Update the parameters dictionary with current values
-        for param_name, param in zip(params_to_optimize, parameters):
+        for param_name, param in zip(param_names, parameters):
             params_copy[param_name] = param
         
         # Forward pass through the body model
@@ -743,13 +768,26 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         # Extract vertices
         model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
         
-        # Compute the loss (chamfer distance between model and target vertices)
-        loss = chamfer_distance(model_vertices[segmentation_indices], input_vertices, register,correspondences)
+        # Compute the base loss (chamfer distance between model and target vertices)
+        base_loss = chamfer_distance(model_vertices[segmentation_indices], input_vertices, register, correspondences)
+        
+        # Add parameter-specific regularization terms
+        reg_loss = 0.0
+        for i, (param_name, param) in enumerate(zip(param_names, parameters)):
+            # Calculate deviation from initial parameter value
+            if param_name in initial_params:
+                # Apply parameter-specific weight
+                weight = param_weights.get(param_name, 1.0)
+                param_deviation = torch.norm(param - initial_params[param_name]) * weight
+                reg_loss += param_deviation
+        
+        # Combine losses
+        loss = base_loss + reg_loss * 0.001  # Scale regularization to be comparable to base loss
         losses.append(loss.item())
         
         # Print the loss at regular intervals
         if iteration % 100 == 0:
-            print(f"Iteration {iteration}: Loss = {loss.item():.6f}")
+            print(f"Iteration {iteration}: Base Loss = {base_loss.item():.6f}, Reg Loss = {reg_loss.item():.6f}, Total = {loss.item():.6f}")
         
         # Backpropagation and optimization step
         loss.backward()
@@ -761,7 +799,7 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     
     # Create the final optimized parameters dictionary
     optimized_params = {k: v.clone() for k, v in body_params.items()}
-    for param_name, param in zip(params_to_optimize, parameters):
+    for param_name, param in zip(param_names, parameters):
         optimized_params[param_name] = param.detach()
     
     return optimized_params
@@ -1488,6 +1526,149 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
         original_colors = transformed_mesh.paint_uniform_color([0.5, 0.5, 0.5])
         
     return aligned_vertices, original_vertices, original_colors,transformed_mesh, transform_params
+
+
+def load_vertices_and_mesh(config, smpl_vertices, desired_resolution=None):
+    """
+    Load a mesh file, align it with SMPL mesh, and create a transformed mesh
+    with mass preservation scaling.
+    
+    Args:
+        config: Configuration object
+        smpl_vertices: Vertices of the SMPL mesh for alignment
+        
+    Returns:
+        aligned_input_vertices: Aligned input vertices (point-to-point with SMPL)
+        original_vertices: Original untransformed vertices
+        transformed_mesh: Open3D mesh object with all transformations applied
+        transformation_params: Combined transformation parameters
+    """
+    import open3d as o3d
+    import numpy as np
+    import pymeshlab
+     
+    print(f"Loading mesh file: {config.obj_file}")
+    
+
+
+    # Get file extension to determine file type
+    extension = config.obj_file.split('.')[-1].lower()  # Convert to lowercase for consistency
+
+    # Load the mesh based on file extension
+    if extension in ['obj', 'ply', 'stl', 'off', 'gltf', 'glb']:
+        # Open3D supports these formats natively
+        original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+        input_vertices = np.asarray(original_mesh.vertices)
+        original_vertices = input_vertices.copy()  # Save original vertices
+        
+
+        input_count = len(input_vertices)
+        target_count = len(smpl_vertices)
+    
+        # Check if the mesh has vertex colors
+        # Note: Not all formats support vertex colors (e.g., STL doesn't)
+        has_colors = original_mesh.has_vertex_colors()
+        if has_colors:
+            print(f"Original {extension} mesh has vertex colors - these will be preserved")
+            original_colors = np.asarray(original_mesh.vertex_colors)
+        else:
+            print(f"Original {extension} mesh does not have vertex colors")
+            # If you need colors for your pipeline, you could set default ones here
+            # original_mesh.paint_uniform_color([0.5, 0.5, 0.5])  # Gray default
+            # original_colors = np.asarray(original_mesh.vertex_colors)
+    else:
+        print(f"Unsupported file format: {extension}")
+
+    if desired_resolution is not None:
+        target_count = desired_resolution
+         
+    print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
+    
+    # Step 1: Downsample if needed
+    if input_count > target_count:
+        try:
+            # Use PyMeshLab for decimation
+            ms = pymeshlab.MeshSet()
+            ms.load_new_mesh(config.obj_file)
+            
+            # Apply decimation
+            ms.apply_filter(
+                'meshing_decimation_quadric_edge_collapse',
+                targetfacenum=target_count,
+                qualitythr=0.2,
+                preserveboundary=False,
+                preservetopology=False,
+                optimalplacement=True
+            )
+            
+            # Extract vertices directly
+            mesh = ms.current_mesh()
+            decimated_vertices = mesh.vertex_matrix()
+            print(f"After PyMeshLab decimation: {len(decimated_vertices)} vertices")
+            
+        except Exception as e:
+            print(f"PyMeshLab decimation failed: {e}")
+            print("Using Open3D voxel downsampling instead")
+            
+            # Create a point cloud for voxel downsampling
+            temp_pcd = o3d.geometry.PointCloud()
+            temp_pcd.points = o3d.utility.Vector3dVector(input_vertices)
+            
+            # Fallback to voxel downsampling
+            voxel_size = 0.01 * (input_count / target_count)**(1/3)
+            downsampled_pcd = temp_pcd.voxel_down_sample(voxel_size=voxel_size)
+            decimated_vertices = np.asarray(downsampled_pcd.points)
+            print(f"After voxel downsampling: {len(decimated_vertices)} vertices")
+    else:
+        decimated_vertices = input_vertices
+    
+    # Step 2: Exact point count matching
+    current_count = len(decimated_vertices)
+    
+    if current_count > target_count:
+        # Downsample to exact count
+        indices = np.linspace(0, current_count-1, target_count, dtype=int)
+        matched_vertices = decimated_vertices[indices]
+    elif current_count < target_count:
+        # Upsample to exact count
+        to_add = target_count - current_count
+        indices = np.random.choice(current_count, to_add, replace=True)
+        noise = np.random.normal(0, 0.001, (to_add, 3))
+        extra_points = decimated_vertices[indices] + noise
+        matched_vertices = np.asarray(np.vstack([decimated_vertices, extra_points]))
+    else:
+        matched_vertices = np.asarray(decimated_vertices)
+    
+    print(f"Matched point cloud has {len(matched_vertices)} vertices")
+    
+    
+    
+    # Create transformed mesh
+    transformed_mesh = o3d.geometry.TriangleMesh()
+    transformed_mesh.vertices = o3d.utility.Vector3dVector(original_vertices)
+    transformed_mesh.triangles = original_mesh.triangles
+    
+    # Copy texture information if available
+    if hasattr(original_mesh, 'triangle_uvs') and len(original_mesh.triangle_uvs) > 0:
+        transformed_mesh.triangle_uvs = original_mesh.triangle_uvs
+    if hasattr(original_mesh, 'triangle_material_ids') and len(original_mesh.triangle_material_ids) > 0:
+        transformed_mesh.triangle_material_ids = original_mesh.triangle_material_ids
+    if hasattr(original_mesh, 'textures') and len(original_mesh.textures) > 0:
+        transformed_mesh.textures = original_mesh.textures
+    
+    # Apply colors
+    if has_colors:
+        # Use original colors
+        transformed_mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
+    
+    # Compute normals
+    transformed_mesh.compute_vertex_normals()
+    
+    if has_colors == False:
+        # If no colors, set to gray
+        original_colors = transformed_mesh.paint_uniform_color([0.5, 0.5, 0.5])
+        
+    return matched_vertices, original_vertices, original_colors,transformed_mesh 
 
 
 def rotate_root_orient(original_root_orient, axis="y", angle_z=180):
@@ -7155,4 +7336,246 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices
         visualize_two_point_clouds_plain(original_target_vertices, transformed_smpl_vertices,shift_distance=0,verbose=verbose, output_path=config.final_registration)
 
             
+
+
+
+
+
+## codes for preparing parameters for batch processing
+
+
+
+
+### utils for saving transformations
+import json
+import numpy as np
+import os
+
+class NumpyEncoder(json.JSONEncoder):
+    """Custom encoder for numpy data types"""
+    def default(self, obj):
+        if isinstance(obj, (np.ndarray, np.number)):
+            return obj.tolist()
+        return json.JSONEncoder.default(self, obj)
+
+def save_transformations(transformation_params, transformation_UI, filename="transformations.json"):
+    """
+    Save both transformation parameters to a JSON file.
     
+    Args:
+        transformation_params: Dictionary from load_align_and_transform_mesh_with_mass_preservation
+        transformation_UI: Dictionary from VertexAlignerGUI
+        filename: Output JSON filename
+    """
+    # Create a combined dictionary with both transformations
+    combined_transforms = {
+        "mass_preservation_transform": transformation_params,
+        "ui_transform": transformation_UI
+    }
+    
+    # Save to JSON file using custom encoder for numpy arrays
+    with open(filename, 'w') as f:
+        json.dump(combined_transforms, f, cls=NumpyEncoder, indent=2)
+    
+    print(f"Saved transformations to {filename}")
+    
+def apply_saved_transformations_to_data(
+    transformation_file, 
+    aligned_input_vertices, 
+    transformed_mesh
+):
+    """
+    Apply saved transformations from a JSON file to both aligned input vertices and transformed mesh.
+    First applies the mass preservation transform, then the UI transform.
+    
+    Args:
+        transformation_file: Path to the JSON file containing transformations
+        aligned_input_vertices: Numpy array of aligned input vertices [N, 3]
+        transformed_mesh: Open3D mesh object
+        
+    Returns:
+        tuple: (updated_aligned_vertices, updated_transformed_mesh)
+    """
+    import json
+    import numpy as np
+    import copy
+    import open3d as o3d
+    import os
+    
+    # Check if transformation file exists
+    if not os.path.exists(transformation_file):
+        print(f"Error: Transformation file {transformation_file} not found")
+        return aligned_input_vertices, transformed_mesh
+    
+    # Load transformations from JSON
+    with open(transformation_file, 'r') as f:
+        combined_transforms = json.load(f)
+    
+    # Extract the transformations
+    transformation_params = combined_transforms.get("mass_preservation_transform", {})
+    transformation_UI = combined_transforms.get("ui_transform", {})
+    
+    # Convert lists to numpy arrays where needed
+    for key in transformation_params:
+        if key in ['rotation_matrix1', 'rotation_matrix2', 'rotation_matrix3', 
+                  'source_centroid', 'target_centroid', 'minmax_translation', 
+                  'min_values_offset', 'central_axis', 'alignment_offset']:
+            if transformation_params[key] is not None:
+                transformation_params[key] = np.array(transformation_params[key])
+    
+    # Convert translation arrays in UI transform if they exist
+    if 'translations' in transformation_params:
+        for i, trans in enumerate(transformation_params['translations']):
+            if 'vector' in trans:
+                transformation_params['translations'][i]['vector'] = np.array(trans['vector'])
+    
+    # Function to apply mass preservation transform to vertices
+    def apply_mass_preservation_transform_to_vertices(vertices, params):
+        """Apply mass preservation transform to vertices"""
+        # Extract transformation parameters
+        source_centroid = params.get('source_centroid')
+        rotation_matrix1 = params.get('rotation_matrix1')
+        rotation_matrix2 = params.get('rotation_matrix2')
+        rotation_matrix3 = params.get('rotation_matrix3')
+        scale_factor = params.get('scale_factor')
+        mass_scale_factor = params.get('mass_scale_factor')
+        target_centroid = params.get('target_centroid')
+        
+        if not all([source_centroid is not None, rotation_matrix1 is not None, 
+                   rotation_matrix2 is not None, rotation_matrix3 is not None,
+                   scale_factor is not None, mass_scale_factor is not None,
+                   target_centroid is not None]):
+            print("Warning: Missing required transformation parameters")
+            return vertices
+        
+        # 1. Center vertices
+        centered_vertices = vertices - source_centroid
+        
+        # 2. Apply rotations
+        rotated_vertices = centered_vertices @ rotation_matrix1.T
+        twice_rotated_vertices = rotated_vertices @ rotation_matrix2.T
+        thrice_rotated_vertices = twice_rotated_vertices @ rotation_matrix3.T
+        
+        # 3. Apply original scaling
+        scaled_vertices = thrice_rotated_vertices * scale_factor
+        
+        # 4. Apply appropriate translation based on the method used
+        if 'minmax_translation' in params and params['minmax_translation'] is not None:
+            minmax_translation = params['minmax_translation']
+            intermediate_vertices = scaled_vertices + minmax_translation
+        elif 'min_values_offset' in params and params['min_values_offset'] is not None:
+            min_values_offset = params['min_values_offset']
+            intermediate_vertices = scaled_vertices + min_values_offset
+        else:
+            # Using centroid alignment or central axis alignment
+            if 'central_axis' in params and params['central_axis'] is not None and \
+               'alignment_offset' in params and params['alignment_offset'] is not None:
+                central_axis = params['central_axis']
+                alignment_offset = params['alignment_offset']
+                offset_vector = alignment_offset * central_axis
+                intermediate_vertices = scaled_vertices + offset_vector + target_centroid
+            else:
+                # Simple centroid alignment
+                intermediate_vertices = scaled_vertices + target_centroid
+        
+        # 5. Apply any additional translations
+        if 'translations' in params and params['translations']:
+            for translation in params['translations']:
+                if 'vector' in translation:
+                    intermediate_vertices = intermediate_vertices + translation['vector']
+        
+        # 6. Apply mass-preserving scale transformation
+        intermediate_centroid = np.mean(intermediate_vertices, axis=0)
+        mass_centered = intermediate_vertices - intermediate_centroid
+        mass_scaled = mass_centered * mass_scale_factor
+        transformed_vertices = mass_scaled + target_centroid
+        
+        return transformed_vertices
+    
+    # Function to apply UI transform to vertices
+    def apply_ui_transform_to_vertices(vertices, transform_ui):
+        """Apply UI transformation to vertices"""
+        if not transform_ui:
+            return vertices
+            
+        # Make a copy of vertices
+        transformed_vertices = vertices.copy()
+        
+        # Calculate centroid once for use in rotation and scaling
+        centroid = np.mean(transformed_vertices, axis=0)
+        
+        # Apply scale if present
+        if 'scale' in transform_ui and transform_ui['scale'] != 1.0:
+            scale_factor = transform_ui['scale']
+            transformed_vertices = (transformed_vertices - centroid) * scale_factor + centroid
+        
+        # Apply rotation if present
+        if 'rotation' in transform_ui and any(r != 0 for r in transform_ui['rotation']):
+            rotation = transform_ui['rotation']
+            
+            # Create rotation matrices for X, Y, and Z axes
+            rx = np.array([
+                [1, 0, 0],
+                [0, np.cos(rotation[0]), -np.sin(rotation[0])],
+                [0, np.sin(rotation[0]), np.cos(rotation[0])]
+            ])
+            
+            ry = np.array([
+                [np.cos(rotation[1]), 0, np.sin(rotation[1])],
+                [0, 1, 0],
+                [-np.sin(rotation[1]), 0, np.cos(rotation[1])]
+            ])
+            
+            rz = np.array([
+                [np.cos(rotation[2]), -np.sin(rotation[2]), 0],
+                [np.sin(rotation[2]), np.cos(rotation[2]), 0],
+                [0, 0, 1]
+            ])
+            
+            # Combine the rotations (order: XYZ)
+            R = rz @ ry @ rx
+            
+            # Apply rotation around centroid
+            transformed_vertices = (transformed_vertices - centroid) @ R.T + centroid
+        
+        # Apply translation if present
+        if 'translation' in transform_ui and any(t != 0 for t in transform_ui['translation']):
+            transformed_vertices += np.array(transform_ui['translation'])
+        
+        return transformed_vertices
+    
+    # 1. Apply mass preservation transform to aligned input vertices
+    print("Applying mass preservation transform to vertices...")
+    vertices_after_mass_transform = apply_mass_preservation_transform_to_vertices(
+        aligned_input_vertices, transformation_params
+    )
+    
+    # 2. Apply UI transform to vertices
+    print("Applying UI transform to vertices...")
+    updated_aligned_vertices = apply_ui_transform_to_vertices(
+        vertices_after_mass_transform, transformation_UI
+    )
+    
+    # 3. Update transformed mesh with both transformations
+    print("Applying transformations to mesh...")
+    updated_transformed_mesh = copy.deepcopy(transformed_mesh)
+    
+    # Get the mesh vertices and apply the same transformations
+    mesh_vertices = np.asarray(transformed_mesh.vertices)
+    
+    # Apply mass preservation transform to mesh vertices
+    mesh_vertices_after_mass = apply_mass_preservation_transform_to_vertices(
+        mesh_vertices, transformation_params
+    )
+    
+    # Apply UI transform to mesh vertices
+    updated_mesh_vertices = apply_ui_transform_to_vertices(
+        mesh_vertices_after_mass, transformation_UI
+    )
+    
+    # Update the mesh with transformed vertices
+    updated_transformed_mesh.vertices = o3d.utility.Vector3dVector(updated_mesh_vertices)
+    updated_transformed_mesh.compute_vertex_normals()
+    
+    print("Transformation complete!")
+    return updated_aligned_vertices, updated_transformed_mesh, transformation_params,transformation_UI

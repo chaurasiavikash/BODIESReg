@@ -167,7 +167,7 @@ def main():
     optimized_params = optimize_body_parameters(aligned_input_vertices,  
         optimized_params, 
         bm, 
-        config.to_optimize['first_stage'], 
+        config.to_optimize['without_pose'], 
         segmentation_indices=None,
         register=register,
         correspondences=correspondences, 

@@ -1,3 +1,20 @@
+"""
+SMPL Model Registration and Fitting Tool
+
+This script performs registration of 3D scans to SMPL body models through:
+1. Mesh loading and preprocessing
+2. Initial alignment and transformation
+3. Interactive refinement via GUI
+4. Pose estimation and parameter optimization
+5. Correspondence establishment
+6. Registration quality evaluation
+
+Author: Vikash
+"""
+
+import os
+import json
+import numpy as np
 from utils_partial_scan2 import *
 from utils_pose_correction import *
 from utils_pose_editor import *
@@ -7,73 +24,73 @@ from utils_vertex_selection import *
 # User Inputs
 # ----------------------
 # # model to use 
-obj_list = ['3DScan_118_03_mesh_open_legs.obj',"3DScan_107_03_mesh_open_legs.obj",
-            "3DScan_010_03_mesh_open_legs.obj","3DScan_009_03_mesh_open_legs.obj"]
+obj_list = ['3DScan_118_03_mesh_open_legs.obj', "3DScan_107_03_mesh_open_legs.obj",
+            "3DScan_010_03_mesh_open_legs.obj", "3DScan_009_03_mesh_open_legs.obj"]
 
-gender_list = ["male", "male","female","female"] 
+gender_list = ["male", "male", "female", "female"] 
 
 segmentation_indices = None
 ## available segmentation keys
 #available_segmentation_keys = ['rightHand', 'rightUpLeg', 'leftArm', 'leftLeg', 'leftToeBase', 'leftFoot', 'spine1', 'spine2', 'leftShoulder', 'rightShoulder', 'rightFoot', 'head', 'rightArm', 'leftHandIndex1', 'rightLeg', 'rightHandIndex1', 'leftForeArm', 'rightForeArm', 'neck', 'rightToeBase', 'spine', 'leftUpLeg', 'leftHand', 'hips']
 
-
 segmentation_keys = ['leftLeg', 
                     'leftToeBase',
                     'leftFoot',
                     'leftUpLeg',
-                    'rightLeg',  # Fixed typo from "reftLeg" 
+                    'rightLeg',  
                     'rightToeBase',
                     'rightFoot',
                     'rightUpLeg',
                     'hips'] 
 
+# Load segmentation indices from file if keys are specified
+if segmentation_keys:
+    try:
+        with open('../support_data/json_files/smpl_vert_segmentation.json', 'r') as f:
+            segmentation_dict = json.load(f)
+            
+            # Initialize an empty list to store all indices
+            segmentation_indices = []
+            
+            # Loop through each key and collect indices
+            for key in segmentation_keys:
+                if key in segmentation_dict:
+                    segmentation_indices.extend(segmentation_dict[key])
+                else:
+                    print(f"Warning: Key '{key}' not found in segmentation dictionary")
+            
+            # Optional: remove duplicates if any vertices appear in multiple body parts
+            segmentation_indices = np.unique(segmentation_indices)
+    except Exception as e:
+        print(f"Failed to load segmentation indices: {e}")
+        segmentation_indices = None
 
-# segmentation_keys = ['rightHand',
-#                    'rightForeArm']
-with open('../support_data/json_files/smpl_vert_segmentation.json', 'r') as f:
-    segmentation_dict = json.load(f)
-    
-    # Initialize an empty list to store all indices
-    segmentation_indices = []
-    
-    # Loop through each key and collect indices
-    for key in segmentation_keys:
-        if key in segmentation_dict:
-            segmentation_indices.extend(segmentation_dict[key])
-        else:
-            print(f"Warning: Key '{key}' not found in segmentation dictionary")
-    
-    # Optional: remove duplicates if any vertices appear in multiple body parts
-    segmentation_indices = np.unique(segmentation_indices)
-
-
+# Reset segmentation indices for now
 segmentation_indices = None
 desired_resolution = 10000
 
+# Set correspondence selection and registration mode based on segmentation
 if segmentation_indices is not None:
     select_correspondence = False
     register = 'full'
 else:
     select_correspondence = True
-    register ='partial'
+    register = 'partial'
 
- 
-# Specify the input OBJ file (without extension) located in the support_data directory
-obj_file_name ='3DScan_118_01_mesh_open_hands.obj'  # Example: '3DScan_009_03_mesh_open_high_clean'
 
-input_dir = "../support_data/partial_scan/" # Directory containing the input OBJ file
-# Specify the gender for the body model
+
+
+
+# Specify the input OBJ file located in the support_data directory
+obj_file_name = '3DScan_118_01_mesh_open_hands.obj'
+input_dir = "../support_data/partial_scan/" 
 gender = 'male'  # Options: 'male', 'female', 'neutral'
-
-# Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
-# Debug mode and iteration settings
+# Debug and optimization settings
 verbose = 1  # Set to True for verbose output, False for silent
 num_iterations = 3000  # Number of registration iterations
-
-# Downsampling settings for point cloud optimization
-downsampling =None#100000  # Target number of points after downsampling (None for no downsampling)
+downsampling = None  # Target number of points after downsampling (None for no downsampling)
 
 # ----------------------
 # Configuration Setup
@@ -81,298 +98,272 @@ downsampling =None#100000  # Target number of points after downsampling (None fo
 # Initialize configuration with user inputs
 config = Config(obj_file_name=obj_file_name, input_dir=input_dir, gender=gender, model_name=model_name)
 
-# specifiy the path of the input mesh 
- 
 def main(segmentation_indices):
+    """
+    Main function that runs the entire registration pipeline
+    
+    Args:
+        segmentation_indices: Numpy array of indices to use for segmentation or None
+    """
+    # -----------------------------------------------------------------------------
+    # Step 1: Load SMPL model and parameters
+    # -----------------------------------------------------------------------------
+    print("\n" + "="*80)
+    print("STEP 1: Loading SMPL model and parameters")
+    print("="*80)
+    
     # Load model
     bm, faces = load_body_model(config)
     
-
-    ### 1.  Load parameters
-    print("################################")
-    print('Step 1.  loading parameters')
-    print("################################")
+    # Load parameters
     body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
     
-
+    # Use all vertices if no segmentation indices provided
     if segmentation_indices is None:
         segmentation_indices = np.array(range(len(smpl_vertices0)))
 
-    #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
-    ### downsampling the original mesh if requested 
-    if(downsampling is not None):
-        downsample_mesh(config.obj_file,downsampling,config.downsampled_file)
+    # Downsample the original mesh if requested
+    if downsampling is not None:
+        downsample_mesh(config.obj_file, downsampling, config.downsampled_file)
         config.obj_file = config.downsampled_file
+        print(f"Downsampled mesh to approximately {downsampling} vertices")
 
+    # -----------------------------------------------------------------------------
+    # Step 2: Align input mesh to the template mesh
+    # -----------------------------------------------------------------------------
+    print("\n" + "="*80)
+    print("STEP 2: Aligning input mesh to the template mesh")
+    print("="*80)
     
-
-
-
-    ### 2. Align the input mesh to the template mesh  
-    print("################################")
-    print('Step 2.  Aligning the input mesh to the template mesh')
-    print("################################") 
-    
-    
-    
-    ## checking if transformation json file exists and then applying transformations
+    # Check if transformation file exists
     transformation_file = "./transformations.json"
     if os.path.exists(transformation_file):
-        print("transformation information found")
-        aligned_input_vertices, original_vertices, _, transformed_mesh = load_vertices_and_mesh(config, smpl_vertices0[segmentation_indices], desired_resolution=desired_resolution)
-        aligned_input_vertices, transformed_mesh,transformation_params,transformation_UI = apply_saved_transformations_to_data(transformation_file, aligned_input_vertices, transformed_mesh)
-
+        print("Transformation information found - loading saved transformations")
+        # Load vertices and mesh
+        aligned_input_vertices, original_vertices, _, transformed_mesh = load_vertices_and_mesh(
+            config, 
+            smpl_vertices0[segmentation_indices], 
+            desired_resolution=desired_resolution
+        )
+        # Apply saved transformations
+        aligned_input_vertices, transformed_mesh, transformation_params, transformation_UI = apply_saved_transformations_to_data(
+            transformation_file, 
+            aligned_input_vertices, 
+            transformed_mesh
+        )
     else:
-        aligned_input_vertices, original_vertices, _, transformed_mesh, transformation_params = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0[segmentation_indices], desired_resolution=desired_resolution)
-         ### 3. Apply the transformation to the mesh using the UI
-        # # Create the GUI
-        print("################################")
-        print('Step  3.  Apply the transformation to the mesh using the UI')
-        print("################################") 
-        aligner = VertexAlignerGUI(aligned_input_vertices, smpl_vertices0 )
+        print("No saved transformations found - performing new alignment")
+        # Perform alignment and transformation from scratch
+        aligned_input_vertices, original_vertices, _, transformed_mesh, transformation_params = load_align_and_transform_mesh_with_mass_preservation(
+            config, 
+            smpl_vertices0[segmentation_indices], 
+            desired_resolution=desired_resolution
+        )
+        
+        # -----------------------------------------------------------------------------
+        # Step 3: Interactive alignment refinement
+        # -----------------------------------------------------------------------------
+        print("\n" + "="*80)
+        print("STEP 3: Apply the transformation to the mesh using the UI")
+        print("="*80)
+        
+        # Create and run the alignment GUI
+        aligner = VertexAlignerGUI(aligned_input_vertices, smpl_vertices0)
         aligned_input_vertices, transformation_UI = aligner.run()
-        transformed_mesh = apply_transformation_to_mesh_UI(transformed_mesh,transformation_UI)
+        transformed_mesh = apply_transformation_to_mesh_UI(transformed_mesh, transformation_UI)
 
-    ## correctign translation 
-    optimized_params = optimize_body_parameters(aligned_input_vertices,  
-        body_params, 
-        bm, 
-         ['trans' ], 
-         segmentation_indices=segmentation_indices,
-        num_iterations= 300  ,#config.iterations['first_stage'], 
+    # -----------------------------------------------------------------------------
+    # Step 4: Initial translation optimization
+    # -----------------------------------------------------------------------------
+    print("\n" + "="*80)
+    print("STEP 4: Initial translation optimization")
+    print("="*80)
+    
+    # Optimize translation parameters
+    optimized_params = optimize_body_parameters(
+        aligned_input_vertices,
+        body_params,
+        bm,
+        ['trans'],
+        segmentation_indices=segmentation_indices,
+        num_iterations=300,
         learning_rate=0.1
     )
 
-    ## establishing correspondence for rotation after pose estimation 
-    # # Generate mesh with optimized parameters
+    # Generate mesh with optimized parameters for visualization
     body_output = bm(**body_params)
     optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
+        vertices=c2c(body_output.v[0]),
+        faces=faces,
         vertex_colors=np.tile(colors['red'], (6890, 1))
     )
     smpl_vertices = optimized_mesh.vertices
 
-      
-
-    ### 4. Create mesh projections for pose detection using media pipe 
-    print("################################")
-    print('Step   4.  Pose editing ')
-    print("################################") 
-
-    smpl_vertices = optimized_mesh.vertices
+    # -----------------------------------------------------------------------------
+    # Step 5: Pose editing and optimization
+    # -----------------------------------------------------------------------------
+    print("\n" + "="*80)
+    print("STEP 5: Pose editing")
+    print("="*80)
+    
+    # Create SMPL landmarks dictionary
     smpl_landmarks = create_smpl_dictionary(body_output)
-
+    
+    # Edit SMPL joints
     edited_landmarks = edit_smpl_joints(
-        point_cloud_vertices= aligned_input_vertices,
-        smpl_landmarks=smpl_landmarks 
+        point_cloud_vertices=aligned_input_vertices,
+        smpl_landmarks=smpl_landmarks
     )
     
-
-    # Now edited_landmarks contains the updated joint positions
+    # Print edited landmarks
     print("Edited joint positions:")
     for idx, point in edited_landmarks['points'].items():
         print(f"Joint {idx}: {point}")
 
-
-
-    ### now using vposer for pose detection 
+    # Use VPoser for pose estimation
     optimized_params = run_with_memory_cleanup(
-    estimate_pose_and_update_body_params_LBFGS,
-    edited_landmarks,
-    optimized_params,
-   config,
-    device=comp_device
+        estimate_pose_and_update_body_params_LBFGS,
+        edited_landmarks,
+        optimized_params,
+        config,
+        device=comp_device
     )
     
-    
-    # # Generate mesh with optimized parameters
+    # Generate mesh with optimized pose
     body_output = bm(**optimized_params)
     optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
+        vertices=c2c(body_output.v[0]),
+        faces=faces,
         vertex_colors=np.tile(colors['red'], (6890, 1))
     )
-  
     smpl_vertices = optimized_mesh.vertices
 
-     
-
-    if(verbose):
-
+    # Visualize results if verbose mode is on
+    if verbose:
         visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
 
+    # -----------------------------------------------------------------------------
+    # Step 6: Establish correspondence for registration
+    # -----------------------------------------------------------------------------
+    print("\n" + "="*80)
+    print("STEP 6: Establish index correspondence between input mesh and template mesh")
+    print("="*80)
     
-
-     # establish correspondence manually 
-    
-    print("################################")
-    print('Step  5.  Establish index correspondence between the input mesh and the template mesh ')
-    print("################################") 
-    
+    # Select correspondence manually if needed
+    correspondences = None
     if select_correspondence:
         selector = CorrespondenceSelector(aligned_input_vertices, smpl_vertices)
         correspondences = selector.run()
- 
-        
-        print("segmentation indices are ",segmentation_indices)
-        ### 6. Optimize the full body parameters to align the input mesh to the template mesh
-        print("################################")
-        print('Step  6.  Optimize the full body parameters to align the input mesh to the template mesh')
-        print("################################") 
-
-        # register key for partial or full registration 
-        
-    else:
-        correspondences = None
-        
-    register = "partial"
-    optimized_params = optimize_body_parameters(aligned_input_vertices,  
-        optimized_params, 
-        bm, 
-        config.to_optimize['first_stage'], 
-        segmentation_indices= segmentation_indices,
+        print(f"Created {len(correspondences)} manual correspondence pairs")
+    
+    # -----------------------------------------------------------------------------
+    # Step 7: Full body parameter optimization
+    # -----------------------------------------------------------------------------
+    print("\n" + "="*80)
+    print("STEP 7: Optimize full body parameters to align input mesh to template mesh")
+    print("="*80)
+    
+    # Optimize body parameters with correspondence or segmentation
+    optimized_params = optimize_body_parameters(
+        aligned_input_vertices,
+        optimized_params,
+        bm,
+        config.to_optimize['first_stage'],
+        segmentation_indices=segmentation_indices,
         register=register,
-        correspondences=correspondences, 
-        num_iterations= num_iterations  ,#config.iterations['first_stage'], 
+        correspondences=correspondences,
+        num_iterations=num_iterations,
         learning_rate=0.05
     )
     
-    
-
-    # # Generate mesh with optimized parameters
+    # Generate mesh with optimized parameters
     body_output = bm(**optimized_params)
     optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
+        vertices=c2c(body_output.v[0]),
+        faces=faces,
         vertex_colors=np.tile(colors['red'], (6890, 1))
     )
     
-    ## for visualizing parts 
-
+    # Get part indices (either from segmentation or correspondence)
     part_indices = segmentation_indices
-
-
-    if select_correspondence:
-        part_indices  = correspondence_to_segmentation_indices(correspondences) 
-
-
-    smpl_vertices = optimized_mesh.vertices[part_indices ]
+    if select_correspondence and correspondences:
+        part_indices = correspondence_to_segmentation_indices(correspondences)
     
- 
-    #torch.save(optimized_params, config.optimized_params_file)
-    # shapes after full optimization 
-    print('shapes after full optimization')
+    # Extract vertices for visualization
+    smpl_vertices = optimized_mesh.vertices[part_indices]
+    
+    # Visualize results after optimization
+    print('Shapes after full optimization')
     visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
 
-  
-
-    ### 7. Establish index correspondence between the input mesh and the template mesh 
-    print("################################")
-    print('Step  7.  Establish index correspondence between the input mesh and the template mesh ')
-    print("################################") 
+    # -----------------------------------------------------------------------------
+    # Step 8: Establish final correspondence between meshes
+    # -----------------------------------------------------------------------------
+    print("\n" + "="*80)
+    print("STEP 8: Establish final correspondence between input mesh and template mesh")
+    print("="*80)
+    
+    # Get dense aligned input vertices from transformed mesh
     dense_aligned_input_vertices = np.asarray(transformed_mesh.vertices)
-    ### post processing
+    
     # Find correspondence
     correspondence = spatial_filter_correspondence(
-        smpl_vertices, 
+        smpl_vertices,
         dense_aligned_input_vertices,
         scale_factor=50.0
     )
     
-    
-    ## extracting the corresponding vertices on the original mesh
+    # Extract corresponding vertices
     target_vertices = dense_aligned_input_vertices[correspondence]
 
-
-    ## 8. Optimize the full body parameters to align the input mesh to the template mesh using the correspondence
-    print("################################")
-    print('Step  8.  Optimize the full body parameters to align the input mesh to the template mesh using the correspondence')
-    print("################################") 
-#     optimized_params = finetune_optimized_body_parameters(target_vertices,  
-#         optimized_params, 
-#         bm, 
-#         config.to_optimize['first_stage'], 
-#         segmentation_indices,
-#         num_iterations= 1000  ,#config.iterations['first_stage'], 
-#         learning_rate=0.005
-#     )
-
+    # -----------------------------------------------------------------------------
+    # Step 9: Evaluate correspondence quality
+    # -----------------------------------------------------------------------------
+    print("\n" + "="*80)
+    print("STEP 9: Evaluate the quality of the correspondence")
+    print("="*80)
     
-#    # # Generate mesh with optimized parameters
-#     body_output = bm(**optimized_params)
-#     optimized_mesh = trimesh.Trimesh(
-#         vertices=c2c(body_output.v[0]), 
-#         faces=faces, 
-#         vertex_colors=np.tile(colors['red'], (6890, 1))
-#     )
-  
-#     smpl_vertices = optimized_mesh.vertices[part_indices ]
-#     # save the optimized parameters 
-    
-#     print('path of the parameter file', config.parameter_file)
-
-#     torch.save(optimized_params, config.parameter_file)
-
-    #smpl_vertices = optimized_mesh.vertices
-  
-    if(verbose):
-        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,shift_distance=0.3, verbose=verbose)
-
-
-
-
-
-    ### 9. Evaluate the quality of the correspondence
-    print("################################")
-    print('Step  9.  Evaluate the quality of the correspondence')
-    print("################################") 
-     # Find correspondence
+    # Recalculate correspondence to ensure accuracy
     correspondence = spatial_filter_correspondence(
-        smpl_vertices, 
+        smpl_vertices,
         dense_aligned_input_vertices,
         scale_factor=50.0
     )
-    print("################################")
-    print('Step  10.  Saving resigetered mesh and joints')
-    print("################################") 
-     # Find correspondence
-
-
-    ## new target vertices
-    original_target_vertices = original_vertices[correspondence]
-    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation_params,config, transformation_UI=transformation_UI,verbose=verbose)
-  
- 
-
-    print("Correspondence saved as correspondence.npy")
-    # Evaluate quality
-    # distances = evaluate_correspondence_quality(
-    #     smpl_vertices, 
-    #     aligned_input_vertices, 
-    #     correspondence
-    # )
     
-    # Visualize quality
-    visualize_correspondence_quality(
-        smpl_vertices, 
-        dense_aligned_input_vertices, 
+    # -----------------------------------------------------------------------------
+    # Step 10: Save registration results
+    # -----------------------------------------------------------------------------
+    print("\n" + "="*80)
+    print("STEP 10: Saving registered mesh and joints")
+    print("="*80)
+    
+    # Get original target vertices
+    original_target_vertices = original_vertices[correspondence]
+    
+    # Save SMPL to original space mapping
+    smpl_to_original(
+        bm,
+        optimized_params,
+        smpl_vertices,
+        original_target_vertices,
         correspondence,
-        output_path=config.error_file, verbose = verbose
+        transformation_params,
+        config,
+        transformation_UI=transformation_UI,
+        verbose=verbose
+    )
+    
+    print("Correspondence saved as correspondence.npy")
+    
+    # Visualize correspondence quality
+    visualize_correspondence_quality(
+        smpl_vertices,
+        dense_aligned_input_vertices,
+        correspondence,
+        output_path=config.error_file,
+        verbose=verbose
     )
 
-    ## visualize registration 
-
-
-    # Visualize the correspondence
-    # visualize_sparse_to_dense_correspondence(
-    #     smpl_vertices0,
-    #     dense_aligned_input_vertices,
-    #     correspondence,
-    #     m=15,  # Number of points to highlight
-    #     shift_distance=1.0, verbose = verbose  # Distance to separate the point clouds
-    # )
-  
- 
-
-main(segmentation_indices)
+# Run the main function
+if __name__ == "__main__":
+    main(segmentation_indices)
