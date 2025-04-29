@@ -59,7 +59,7 @@ else:
 
  
 # Specify the input OBJ file (without extension) located in the support_data directory
-obj_file_name ='3DScan_118_03_mesh_open_legs.obj'  # Example: '3DScan_009_03_mesh_open_high_clean'
+obj_file_name ='3DScan_118_01_mesh_open_hands.obj'  # Example: '3DScan_009_03_mesh_open_high_clean'
 
 input_dir = "../support_data/partial_scan/" # Directory containing the input OBJ file
 # Specify the gender for the body model
@@ -104,14 +104,35 @@ def main(segmentation_indices):
         downsample_mesh(config.obj_file,downsampling,config.downsampled_file)
         config.obj_file = config.downsampled_file
 
+    
+
+
 
     ### 2. Align the input mesh to the template mesh  
     print("################################")
     print('Step 2.  Aligning the input mesh to the template mesh')
     print("################################") 
-    aligned_input_vertices, original_vertices, _, transformed_mesh, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0[segmentation_indices], desired_resolution=desired_resolution)
- 
-   
+    
+    
+    
+    ## checking if transformation json file exists and then applying transformations
+    transformation_file = "./transformations.json"
+    if os.path.exists(transformation_file):
+        print("transformation information found")
+        aligned_input_vertices, original_vertices, _, transformed_mesh = load_vertices_and_mesh(config, smpl_vertices0[segmentation_indices], desired_resolution=desired_resolution)
+        aligned_input_vertices, transformed_mesh,transformation_params,transformation_UI = apply_saved_transformations_to_data(transformation_file, aligned_input_vertices, transformed_mesh)
+
+    else:
+        aligned_input_vertices, original_vertices, _, transformed_mesh, transformation_params = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0[segmentation_indices], desired_resolution=desired_resolution)
+         ### 3. Apply the transformation to the mesh using the UI
+        # # Create the GUI
+        print("################################")
+        print('Step  3.  Apply the transformation to the mesh using the UI')
+        print("################################") 
+        aligner = VertexAlignerGUI(aligned_input_vertices, smpl_vertices0 )
+        aligned_input_vertices, transformation_UI = aligner.run()
+        transformed_mesh = apply_transformation_to_mesh_UI(transformed_mesh,transformation_UI)
+
     ## correctign translation 
     optimized_params = optimize_body_parameters(aligned_input_vertices,  
         body_params, 
@@ -132,23 +153,8 @@ def main(segmentation_indices):
     )
     smpl_vertices = optimized_mesh.vertices
 
-     
+      
 
-
-    ### 3. Apply the transformation to the mesh using the UI
-    # # Create the GUI
-    print("################################")
-    print('Step  3.  Apply the transformation to the mesh using the UI')
-    print("################################") 
-    aligner = VertexAlignerGUI(aligned_input_vertices, smpl_vertices0 )
-    
-    # Run the GUI and get the aligned vertices
-    aligned_input_vertices, transformation_UI = aligner.run()
-
-     
-    transformed_mesh = apply_transformation_to_mesh_UI(transformed_mesh,transformation_UI)
-
- 
     ### 4. Create mesh projections for pose detection using media pipe 
     print("################################")
     print('Step   4.  Pose editing ')
@@ -207,6 +213,9 @@ def main(segmentation_indices):
     if select_correspondence:
         selector = CorrespondenceSelector(aligned_input_vertices, smpl_vertices)
         correspondences = selector.run()
+ 
+        
+        print("segmentation indices are ",segmentation_indices)
         ### 6. Optimize the full body parameters to align the input mesh to the template mesh
         print("################################")
         print('Step  6.  Optimize the full body parameters to align the input mesh to the template mesh')
@@ -238,8 +247,17 @@ def main(segmentation_indices):
         faces=faces, 
         vertex_colors=np.tile(colors['red'], (6890, 1))
     )
-  
-    smpl_vertices = optimized_mesh.vertices[segmentation_indices]
+    
+    ## for visualizing parts 
+
+    part_indices = segmentation_indices
+
+
+    if select_correspondence:
+        part_indices  = correspondence_to_segmentation_indices(correspondences) 
+
+
+    smpl_vertices = optimized_mesh.vertices[part_indices ]
     
  
     #torch.save(optimized_params, config.optimized_params_file)
@@ -271,30 +289,30 @@ def main(segmentation_indices):
     print("################################")
     print('Step  8.  Optimize the full body parameters to align the input mesh to the template mesh using the correspondence')
     print("################################") 
-    optimized_params = finetune_optimized_body_parameters(target_vertices,  
-        optimized_params, 
-        bm, 
-        config.to_optimize['first_stage'], 
-        segmentation_indices,
-        num_iterations= 1000  ,#config.iterations['first_stage'], 
-        learning_rate=0.005
-    )
+#     optimized_params = finetune_optimized_body_parameters(target_vertices,  
+#         optimized_params, 
+#         bm, 
+#         config.to_optimize['first_stage'], 
+#         segmentation_indices,
+#         num_iterations= 1000  ,#config.iterations['first_stage'], 
+#         learning_rate=0.005
+#     )
 
     
-   # # Generate mesh with optimized parameters
-    body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
+#    # # Generate mesh with optimized parameters
+#     body_output = bm(**optimized_params)
+#     optimized_mesh = trimesh.Trimesh(
+#         vertices=c2c(body_output.v[0]), 
+#         faces=faces, 
+#         vertex_colors=np.tile(colors['red'], (6890, 1))
+#     )
   
-    smpl_vertices = optimized_mesh.vertices[segmentation_indices]
-    # save the optimized parameters 
+#     smpl_vertices = optimized_mesh.vertices[part_indices ]
+#     # save the optimized parameters 
     
-    print('path of the parameter file', config.parameter_file)
+#     print('path of the parameter file', config.parameter_file)
 
-    torch.save(optimized_params, config.parameter_file)
+#     torch.save(optimized_params, config.parameter_file)
 
     #smpl_vertices = optimized_mesh.vertices
   
@@ -323,7 +341,7 @@ def main(segmentation_indices):
 
     ## new target vertices
     original_target_vertices = original_vertices[correspondence]
-    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI=transformation_UI,verbose=verbose)
+    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation_params,config, transformation_UI=transformation_UI,verbose=verbose)
   
  
 

@@ -7118,4 +7118,3 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices
         visualize_two_point_clouds_plain(original_target_vertices, transformed_smpl_vertices,shift_distance=0,verbose=verbose, output_path=config.final_registration)
 
             
-    
