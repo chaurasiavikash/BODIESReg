@@ -1,5 +1,12 @@
-from utils_main import *
-from utils_pose_correction import *
+
+import os
+import sys 
+#sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'utils_python')))
+
+
+from utils_python.utils_main import *
+from utils_python.utils_pose_correction import *
+
 
 # ----------------------
 # User Inputs
@@ -12,7 +19,9 @@ gender_list = ["male", "male","female","female"]
 
 # Specify the input OBJ file (without extension) located in the support_data directory
 obj_file_name ='3DScan_118_01_mesh_open.obj'  # Example: '3DScan_009_03_mesh_open_high_clean'
-input_dir = '../support_data/A_pose/'  # Directory containing the input OBJ file
+
+
+input_dir = 'input/A_pose/'  # Directory containing the input OBJ file
 # Specify the gender for the body model
 gender = 'male'  # Options: 'male', 'female', 'neutral'
 
@@ -113,10 +122,9 @@ def main():
     # # Estimate pose using projection info
     
     
-    smpl_landmarks = estimate_pose_from_point_cloud(
+    smpl_landmarks = estimate_pose_from_point_cloud(config,
         aligned_input_vertices, 
-        projection_info,
-        output_dir= config.object_dir,
+        projection_info, 
        verbose=verbose
     )
     

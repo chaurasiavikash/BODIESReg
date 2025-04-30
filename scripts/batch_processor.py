@@ -1,16 +1,12 @@
-from utils_main import *
-from utils_pose_correction  import *
+from utils_python.utils_main import *
+from utils_python.utils_pose_correction  import *
 
 ## inputs 
 obj_file_name =  "3DScan_118_01_mesh_open"#"3DScan_107_01_x2_mesh_open"# '3DScan_009_01_mesh_open'# '3DScan_009_03_mesh_open_high_clean'  ## file name without extension
 gender = 'male'  ## choose between "male", "female", and "neutral"
 
 model_name = "smplh"  ## choose between "smpl", smplx, and "smplh"
-
-
-
-
-
+ 
 ## verbose mode true or false
 verbose = True
 num_iterations = 7000
@@ -122,10 +118,9 @@ def main():
     # # Estimate pose using projection info
     
     
-    smpl_landmarks = estimate_pose_from_point_cloud(
+    smpl_landmarks = estimate_pose_from_point_cloud(config,
         aligned_input_vertices, 
-        projection_info,
-        output_dir= config.object_dir,
+        projection_info, 
        verbose=verbose
     )
     
@@ -325,7 +320,7 @@ for i in range(len(obj_list)):
     gender = gender_list[i]
     # Initialize configuration
     verbose=False
-    input_dir = '../support_data/A_pose/'
+    input_dir = 'input/A_pose/'
     config = Config(obj_file_name=obj_file_name, input_dir=input_dir, gender=gender, model_name=model_name)
 
     main()

@@ -1,7 +1,7 @@
-from utils_mri import *
-from utils_pose_correction import *
-from utils_pose_editor import *
-from utils_vertex_selection import *
+from utils_python.utils_mri import *
+from utils_python.utils_pose_correction import *
+from utils_python.utils_pose_editor import *
+from utils_python.utils_vertex_selection import *
 
 # ----------------------
 # User Inputs
@@ -10,7 +10,7 @@ from utils_vertex_selection import *
 # Specify the input OBJ file (without extension) located in the support_data directory
 obj_file_name ='test.ply'  # Example: '3DScan_009_03_mesh_open_high_clean'
 
-input_dir = "../support_data/MRI_data/" # Directory containing the input OBJ file
+input_dir = "input/MRI_data/" # Directory containing the input OBJ file
 # Specify the gender for the body model
 gender = 'male'  # Options: 'male', 'female', 'neutral'
 
@@ -167,12 +167,13 @@ def main():
     optimized_params = optimize_body_parameters(aligned_input_vertices,  
         optimized_params, 
         bm, 
-        config.to_optimize['without_pose'], 
+        config.to_optimize['first_stage'], 
         segmentation_indices=None,
         register=register,
         correspondences=correspondences, 
         num_iterations= num_iterations  ,#config.iterations['first_stage'], 
-        learning_rate=0.05
+        learning_rate=0.05, 
+        param_weights=config.param_weights
     )
     
     

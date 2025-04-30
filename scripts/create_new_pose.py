@@ -1,8 +1,13 @@
-from utils_main import *
-from utils_pose_correction import *
-from utils_pose_editor import *
+from utils_python.utils_main import *
+from utils_python.utils_pose_correction import *
+from utils_python.utils_pose_editor import *
+
+
+
+
 ## inputs 
-obj_file_name = "3DScan_010_01_mesh_open"# '3DScan_009_03_mesh_open_high_clean'  ## file name without extension
+obj_file_name = "3DScan_010_01_mesh_open.obj"# '3DScan_009_03_mesh_open_high_clean'  ## file name without extension
+input_dir = 'input/A_pose/'
 gender = 'female'  ## choose between "male", "female", and "neutral"
 
 # model to use 
@@ -19,12 +24,7 @@ num_iterations_pose = 1000
 downsampling = None    
 #downsampling = 100000
 
-
-## registration process beings
-# Initialize configuration
-config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
-
-
+ 
 # model to use 
 obj_list = ['3DScan_118_01_mesh_open',"3DScan_107_01_x2_mesh_open",
             "3DScan_010_01_mesh_open","3DScan_009_01_mesh_open"]
@@ -54,8 +54,7 @@ for i in range(1,2):
     gender =  gender_list[i]
     # Initialize configuration
      
-    config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
-    config.obj_file =  f"{config.sit_pose_dir}{obj_file_name}.obj"
+    config = Config(obj_file_name=obj_file_name, input_dir=input_dir, gender=gender, model_name=model_name)
 
 
 
@@ -72,7 +71,8 @@ def main():
     body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
     
     ## loading input mesh
-    aligned_input_vertices = np.load('MRI_test_vertices.npy')
+    test_vertices = os.path.join(config.input_dir,'MRI_test_vertices.npy')
+    aligned_input_vertices = np.load(test_vertices)
 
 
     ## translating mesh to aligned input mesh 
@@ -99,7 +99,7 @@ def main():
 
     smpl_vertices = optimized_mesh.vertices
     
-    save_vertices_numpy(smpl_vertices, 'smpl_test_vertices.npy')
+    #save_vertices_numpy(smpl_vertices, 'smpl_test_vertices.npy')
        
     smpl_landmarks = create_smpl_dictionary(body_output)
 

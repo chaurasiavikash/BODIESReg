@@ -1,7 +1,13 @@
-from utils_main import *
-from utils_pose_correction import *
-from utils_pose_editor import *
-from utils_vertex_selection import *
+
+
+from utils_python.utils_main import *
+from utils_python.utils_pose_correction import *
+
+from utils_python.utils_pose_editor import *
+from utils_python.utils_vertex_selection import *
+
+
+ 
 
 # ----------------------
 # User Inputs
@@ -14,8 +20,9 @@ gender_list = ["male", "male","female","female"]
 
 # Specify the input OBJ file (without extension) located in the support_data directory
 obj_file_name ='mri_freev.ply'  # Example: '3DScan_009_03_mesh_open_high_clean'
-input_dir = '../support_data/'  # Directory containing the input OBJ file
-# Specify the gender for the body model
+
+
+input_dir = 'input/'  # Directory containing the input OBJ file# Specify the gender for the body model
 gender = 'male'  # Options: 'male', 'female', 'neutral'
 
 # Specify the body model to use
