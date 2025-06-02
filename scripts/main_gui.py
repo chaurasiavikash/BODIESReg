@@ -25,6 +25,15 @@ obj_file_name ='mri_freev.ply'  # Example: '3DScan_009_03_mesh_open_high_clean'
 input_dir = 'input/'  # Directory containing the input OBJ file# Specify the gender for the body model
 gender = 'male'  # Options: 'male', 'female', 'neutral'
 
+#obj_file_name = "pilot_3DScan.obj"
+#input_dir = "input/pilot_3DScan"
+gender = 'female'
+
+obj_file_name = '3DScan_118_01_mesh_open.obj'
+input_dir = 'input/A_pose/'  # Directory containing the input OBJ file
+
+gender = 'female'
+
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
@@ -179,7 +188,8 @@ def main():
         register=register,
         correspondences=correspondences, 
         num_iterations= num_iterations  ,#config.iterations['first_stage'], 
-        learning_rate=0.05
+        learning_rate=0.05,
+         param_weights=config.param_weights
     )
     
     

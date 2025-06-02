@@ -18,12 +18,12 @@ obj_list = ['3DScan_118_01_mesh_open',"3DScan_107_01_x2_mesh_open",
 gender_list = ["male", "male","female","female"] 
 
 # Specify the input OBJ file (without extension) located in the support_data directory
-obj_file_name ='3DScan_118_01_mesh_open.obj'  # Example: '3DScan_009_03_mesh_open_high_clean'
+obj_file_name ="3DScan_009_03_mesh_open.obj"#'3DScan_118_03_mesh_open.obj'  # Example: '3DScan_009_03_mesh_open_high_clean'
 
 
-input_dir = 'input/A_pose/'  # Directory containing the input OBJ file
+input_dir = 'input/sit_pose/'  # Directory containing the input OBJ file
 # Specify the gender for the body model
-gender = 'male'  # Options: 'male', 'female', 'neutral'
+gender = 'female'  # Options: 'male', 'female', 'neutral'
 
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
@@ -33,7 +33,7 @@ verbose = 1  # Set to True for verbose output, False for silent
 num_iterations = 3000  # Number of registration iterations
 
 # Downsampling settings for point cloud optimization
-downsampling = 60000 #100000  # Target number of points after downsampling (None for no downsampling)
+downsampling = None#100000  # Target number of points after downsampling (None for no downsampling)
 
 # ----------------------
 # Configuration Setup
@@ -53,8 +53,12 @@ def main():
     print('Step 1.  loading parameters')
     print("################################")
     body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
+    
+    #vertices = np.load(config.smpl_vertices)
+    #visualize_point_cloud_plain(vertices) ## for presentation
+    save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
 
-    #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
+    print("template prepared")
     ### downsampling the original mesh if requested 
     if(downsampling is not None):
         downsample_mesh(config.obj_file,downsampling,config.downsampled_file)
@@ -68,7 +72,7 @@ def main():
     aligned_input_vertices, original_vertices, _, transformed_mesh, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
 
  
-
+    save_vertices_numpy(aligned_input_vertices ,config.aligned_vertices)
    
     ## correctign translation 
     body_params = optimize_body_parameters(aligned_input_vertices,  

@@ -138,7 +138,7 @@ def main():
     device=comp_device
     )
      
-    torch.save(optimized_params, 'MRI_optimized_params.pth')
+    #torch.save(optimized_params, 'MRI_optimized_params.pth')
     # # Generate mesh with optimized parameters
     body_output = bm(**optimized_params)
     optimized_mesh = trimesh.Trimesh(
@@ -149,6 +149,7 @@ def main():
   
     smpl_vertices = optimized_mesh.vertices
     
+    save_vertices_numpy(smpl_vertices,"./for_figure3.npy")
 
     ## visualize the pose corrected mesh 
     visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices ) 

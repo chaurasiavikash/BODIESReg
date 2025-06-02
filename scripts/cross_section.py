@@ -9,8 +9,8 @@ import os
 
 
 
-from utils_main import *
-from utils_pose_correction  import *
+from utils_python.utils_main import *
+from utils_python.utils_pose_correction  import *
  
 
 import numpy as np
@@ -477,13 +477,14 @@ def main():
     visualize_two_point_clouds_plain(original_vertices, registered_vertices,shift_distance=200)
     ## segment length estimation 
     joints_json_path  = config.joints_original_path
-     
+    body_parts_json_path = config.body_parts_joints_path
+    smpl_vert_segmentation_json_path = config.template_segmentation  
 
     result = calculate_cross_section(
         "leftForeArm", 
         joints_json_path, 
-        "body_parts_to_joints.json", 
-        "smpl_vert_segmentation.json", 
+        body_parts_json_path, 
+        smpl_vert_segmentation_json_path, 
         original_vertices,
         registered_vertices,
         0.5,  # Measure at 50% of segment length
@@ -495,14 +496,14 @@ def main():
 
 # model to use 
 
-obj_list = ['3DScan_118_03_mesh_open',"3DScan_107_03_mesh_open",
-            "3DScan_010_03_mesh_open","3DScan_009_03_mesh_open"]
+obj_list = ['3DScan_118_03_mesh_open.obj',"3DScan_107_03_mesh_open.obj",
+            "3DScan_010_03_mesh_open.obj","3DScan_009_03_mesh_open.obj"]
 
 gender_list = ["male", "male","female","female"] 
 
 # model to use 
-obj_list = ['3DScan_118_01_mesh_open',"3DScan_107_01_x2_mesh_open",
-            "3DScan_010_01_mesh_open","3DScan_009_01_mesh_open"]
+obj_list = ['3DScan_118_01_mesh_open.obj',"3DScan_107_01_x2_mesh_open.obj",
+            "3DScan_010_01_mesh_open.obj","3DScan_009_01_mesh_open.obj"]
 
 gender_list = ["male", "male","female","female"] 
 
@@ -522,10 +523,10 @@ for i in range(1,2):#range(len(obj_list)):
     obj_file_name = obj_list[i]
     gender = gender_list[i]
     # Initialize configuration
-    debug=False
-    config = Config(obj_file_name=obj_file_name, gender=gender, model_name=model_name)
-    config.obj_file =  f"{config.A_pose_dir}{obj_file_name}.obj"
-
+    debug= True
+    input_dir = 'input/A_pose'
+    config = Config(obj_file_name=obj_file_name, input_dir = input_dir,gender=gender, model_name=model_name)
+   
     main()
     
     # End timing and record

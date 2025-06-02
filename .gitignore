@@ -27,6 +27,7 @@ __pycache__/
 *.blend
 *.3ds
 *.dae
+*.ckpt
 
 # Machine Learning and Large Data Files
 *.pth
@@ -72,3 +73,12 @@ results/*
 
 support_data/*
 !support_data/.gitkeep
+
+input/
+
+
+# Ignore Blender backup files
+*.blend1
+
+# Ignore VTK files
+*.vtk

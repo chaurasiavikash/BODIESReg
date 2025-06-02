@@ -14,6 +14,11 @@ input_dir = "input/MRI_data/" # Directory containing the input OBJ file
 # Specify the gender for the body model
 gender = 'male'  # Options: 'male', 'female', 'neutral'
 
+
+obj_file_name = "pilot_3DScan.obj"
+input_dir = "input/pilot_3DScan"
+gender = 'male'
+
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
@@ -44,9 +49,19 @@ def main():
     body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
     
 
-    bm, body_params, smpl_vertices0 = load_MRI_parameters(config)
+    #bm, body_params, smpl_vertices0 = load_MRI_parameters(config)
 
-    
+    # body_params = torch.load(config.parameter_file)
+    # body_output = bm(**body_params)
+    # optimized_mesh = trimesh.Trimesh(
+    #     vertices=c2c(body_output.v[0]), 
+    #     faces=faces, 
+    #     vertex_colors=np.tile(colors['red'], (6890, 1))
+    # )
+    # smpl_vertices = optimized_mesh.vertices
+
+    # visualize_two_point_clouds_plain(smpl_vertices0,smpl_vertices)
+
     #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
     ### downsampling the original mesh if requested 
     if(downsampling is not None):
@@ -173,7 +188,7 @@ def main():
         correspondences=correspondences, 
         num_iterations= num_iterations  ,#config.iterations['first_stage'], 
         learning_rate=0.05, 
-        param_weights=config.param_weights
+       # param_weights=config.param_weights
     )
     
     
@@ -189,7 +204,7 @@ def main():
     smpl_vertices = optimized_mesh.vertices
     
  
-    #torch.save(optimized_params, config.optimized_params_file)
+    torch.save(optimized_params, config.parameter_file) 
     # shapes after full optimization 
     print('shapes after full optimization')
     visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
@@ -237,70 +252,14 @@ def main():
     
     # save the optimized parameters 
     
-    print('path of the parameter file', config.parameter_file)
-
-    torch.save(optimized_params, config.parameter_file)
-
-    #smpl_vertices = optimized_mesh.vertices
+    #print('path of the parameter file', config.parameter_file)
   
-    if(verbose):
-        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,shift_distance=0.3, verbose=verbose)
-
-
-
-
-
-    ### 9. Evaluate the quality of the correspondence
-    print("################################")
-    print('Step  9.  Evaluate the quality of the correspondence')
-    print("################################") 
-     # Find correspondence
-    correspondence = spatial_filter_correspondence(
-        smpl_vertices, 
-        dense_aligned_input_vertices,
-        scale_factor=50.0
-    )
-    print("################################")
-    print('Step  10.  Saving resigetered mesh and joints')
-    print("################################") 
-     # Find correspondence
-
-
-    ## new target vertices
-    original_target_vertices = original_vertices[correspondence]
-    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI=transformation_UI,verbose=verbose)
-  
- 
-
-    print("Correspondence saved as correspondence.npy")
-    # Evaluate quality
-    # distances = evaluate_correspondence_quality(
-    #     smpl_vertices, 
-    #     aligned_input_vertices, 
-    #     correspondence
-    # )
+    #torch.save(optimized_params, config.parameter_file)
     
-    # Visualize quality
-    visualize_correspondence_quality(
-        smpl_vertices, 
-        dense_aligned_input_vertices, 
-        correspondence,
-        output_path=config.error_file, verbose = verbose
-    )
+    smpl_vertices = optimized_mesh.vertices
 
-    ## visualize registration 
-
-
-    # Visualize the correspondence
-    # visualize_sparse_to_dense_correspondence(
-    #     smpl_vertices0,
-    #     dense_aligned_input_vertices,
-    #     correspondence,
-    #     m=15,  # Number of points to highlight
-    #     shift_distance=1.0, verbose = verbose  # Distance to separate the point clouds
-    # )
-  
- 
+    visualize_two_point_clouds_plain(aligned_input_vertices,smpl_vertices)
+    
 
    
 if __name__ == "__main__":
