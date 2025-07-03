@@ -1679,6 +1679,7 @@ def create_aligned_filename(original_path):
 
 
 
+from vtk_to_obj_converter import *
 
 
 
@@ -1688,14 +1689,26 @@ def create_aligned_filename(original_path):
 template_path = "./3DScan_smpl_vertices.vtk"
 target_path = "./MRI_smpl_vertices.vtk"
 # Your paths
-#template_path = "./template_pelvis.vtk"
-#target_path = "./target_pelvis_downsampled_OGorigin.vtk"
+template_path = "./template_pelvis.vtk"
+target_path = "./target_pelvis_downsampled_OGorigin.vtk"
 
 # Generate aligned filenames
 template_aligned_path = create_aligned_filename(template_path)
 target_aligned_path = create_aligned_filename(target_path)
- 
+
+
+success = convert_vtk_to_obj_simple(template_path, "./template_original.obj")
+success = convert_vtk_to_obj_simple(target_path, "./target_original.obj")
+
+
+visualize_two_vtk_meshes(template_path, target_path, verbose=False)
 output_dir = "."
+
+
+
+
+
+
 
  # Load meshes
 template = load_with_fallbacks(template_path, verbose=False)
@@ -1736,13 +1749,37 @@ print("Creating aligned VTK files...")
 success1 = update_vtk_vertices(template_path, template_aligned_final, template_aligned_path, verbose=False)
 success2 = update_vtk_vertices(target_path, target_at_origin, target_aligned_path, verbose=False)
 
-# if success1 and success2:
-#     print("VTK files created successfully. Visualizing final result...")
-#     visualize_two_vtk_meshes(template_aligned_path, target_aligned_path, verbose=False)
-# else:
-#     print("VTK file creation failed")
+if success1 and success2:
+    print("VTK files created successfully. Visualizing final result...")
+    visualize_two_vtk_meshes(template_aligned_path, target_aligned_path, verbose=False)
+else:
+    print("VTK file creation failed")
 
 # Move target back to original position
 target_original = translate_target_to_centroid(target_at_origin, target_centroid, verbose=False)
 
 print("Alignment process completed.")
+
+
+#save_vtk_to_obj(template_aligned_final,"./template_aligned.obj", include_colors=True)
+#save_vtk_to_obj(target_at_origin, "./target_aligned.obj", include_colors=True)
+
+
+#success = convert_vtk_to_obj_simple(template_aligned_final, "./template_aligned.obj")
+#success = convert_vtk_to_obj_simple(target_at_origin, "./target_aligned.obj")
+
+# Replace the end of your code with this simple call:
+print("Alignment process completed.")
+print("Converting aligned meshes to OBJ format...")
+
+success = save_aligned_meshes_as_obj(
+    template_path,           # Your original template VTK path
+    target_path,            # Your original target VTK path  
+    template_aligned_final, # Your aligned template vertices
+    target_at_origin       # Your aligned target vertices
+)
+
+if success:
+    print("You can now import these OBJ files into Blender with full mesh structure!")
+else:
+    print("OBJ conversion failed.")

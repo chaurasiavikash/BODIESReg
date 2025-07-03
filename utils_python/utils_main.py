@@ -767,17 +767,22 @@ def chamfer_distance(smpl_vertices, input_vertices, register = "full",correspond
 
 
 def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize, segmentation_indices=None, register="full", correspondences=None,
-                            num_iterations=3000, learning_rate=0.01):
+                           num_iterations=3000, learning_rate=0.01, param_weights=None):
     """
-    Optimizes the SMPL parameters to fit the input point cloud.
+    Optimizes the SMPL parameters to fit the input point cloud with parameter-specific penalties.
     
     Args:
         input_vertices: Target input vertices for matching (numpy array)
         body_params: Initial body parameters dictionary
         bm: The BodyModel instance
         params_to_optimize: List of parameters to optimize (e.g., ['pose_body', 'betas'])
+        segmentation_indices: Indices of vertices to use for optimization (None for all)
+        register: Registration mode ('full' or 'partial')
+        correspondences: Optional correspondences between input and model
         num_iterations: Number of optimization iterations
         learning_rate: Learning rate for the optimizer
+        param_weights: Dictionary mapping parameter names to their regularization weights
+                       e.g., {'pose_body': 10.0, 'pose_hand': 5.0} (higher = more penalized)
     
     Returns:
         optimized_params: Dictionary of optimized parameters
@@ -789,14 +794,26 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     # Start timing
     start_time = time.time()
     
-    ## when segmentation is not provides 
-
+    # Set default parameter weights if not provided
+    if param_weights is None:
+        param_weights = {param: 1.0 for param in params_to_optimize}
+    else:
+        # Fill in missing weights with default value 1.0
+        for param in params_to_optimize:
+            if param not in param_weights:
+                param_weights[param] = 1.0
+    
+    print("Parameter weights:")
+    for param, weight in param_weights.items():
+        if param in params_to_optimize:
+            print(f"  {param}: {weight}")
+    
+    # When segmentation is not provided
     if segmentation_indices is None:
         body_output = bm(**body_params)
         # Extract vertices
         model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
         segmentation_indices = np.array(range(len(model_vertices)))
-
     
     # Convert input vertices to a PyTorch tensor if not already
     if not isinstance(input_vertices, torch.Tensor):
@@ -805,14 +822,20 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     # Create a working copy of the parameters
     params_copy = {k: v.clone() for k, v in body_params.items()}
     
+    # Store initial parameter values for regularization reference
+    initial_params = {param_name: params_copy[param_name].clone().detach() 
+                     for param_name in params_to_optimize if param_name in params_copy}
+    
     # Prepare parameters for optimization
     parameters = []
+    param_names = []  # Keep track of parameter names in the same order
     for param_name in params_to_optimize:
         if param_name in params_copy:
             # Make parameter requires gradient
             param = params_copy[param_name].clone().detach().requires_grad_(True)
             params_copy[param_name] = param
             parameters.append(param)
+            param_names.append(param_name)
         else:
             print(f"Warning: Parameter '{param_name}' not found in body parameters.")
     
@@ -825,7 +848,7 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         optimizer.zero_grad()
         
         # Update the parameters dictionary with current values
-        for param_name, param in zip(params_to_optimize, parameters):
+        for param_name, param in zip(param_names, parameters):
             params_copy[param_name] = param
         
         # Forward pass through the body model
@@ -834,13 +857,26 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         # Extract vertices
         model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
         
-        # Compute the loss (chamfer distance between model and target vertices)
-        loss = chamfer_distance(model_vertices[segmentation_indices], input_vertices, register,correspondences)
+        # Compute the base loss (chamfer distance between model and target vertices)
+        base_loss = chamfer_distance(model_vertices[segmentation_indices], input_vertices, register, correspondences)
+        
+        # Add parameter-specific regularization terms
+        reg_loss = 0.0
+        for i, (param_name, param) in enumerate(zip(param_names, parameters)):
+            # Calculate deviation from initial parameter value
+            if param_name in initial_params:
+                # Apply parameter-specific weight
+                weight = param_weights.get(param_name, 1.0)
+                param_deviation = torch.norm(param - initial_params[param_name]) * weight
+                reg_loss += param_deviation
+        
+        # Combine losses
+        loss = base_loss + reg_loss * 0.001  # Scale regularization to be comparable to base loss
         losses.append(loss.item())
         
         # Print the loss at regular intervals
         if iteration % 100 == 0:
-            print(f"Iteration {iteration}: Loss = {loss.item():.6f}")
+            print(f"Iteration {iteration}: Base Loss = {base_loss.item():.6f}, Reg Loss = {reg_loss.item():.6f}, Total = {loss.item():.6f}")
         
         # Backpropagation and optimization step
         loss.backward()
@@ -852,7 +888,7 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     
     # Create the final optimized parameters dictionary
     optimized_params = {k: v.clone() for k, v in body_params.items()}
-    for param_name, param in zip(params_to_optimize, parameters):
+    for param_name, param in zip(param_names, parameters):
         optimized_params[param_name] = param.detach()
     
     return optimized_params

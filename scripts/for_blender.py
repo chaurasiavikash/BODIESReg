@@ -5,6 +5,7 @@ import json
 import os
 import random
 import math
+import open3d as o3d
 
  # Clear existing objects
 # Clear existing objects except cameras and lights
@@ -82,6 +83,8 @@ class Config:
 
         self.file_name = obj_file_name
         self.obj_file = os.path.join(self.input_dir, obj_file_name)
+        self.input_vertices = read_ply_vertices(self.obj_file)  
+      
         self.downsampled_file = f"{self.support_dir}{obj_file_name}_downsample.obj"
 
         # Set up result paths
@@ -116,6 +119,7 @@ class Config:
         self.joints_smpl_path = os.path.join(object_dir, "joints_smpl.json")
         self.registered_vertices = os.path.join(object_dir, "vertices.npy")
         self.smpl_vertices = os.path.join(object_dir, "smpl_vertices.npy")
+       
         self.smpl_object = os.path.join(object_dir, "smpl_object.obj")
         self.segmentation = os.path.join(object_dir, "segmentation.json")
         self.segmentation_reduced = os.path.join(object_dir, "segmentation_reduced.json")
@@ -402,7 +406,7 @@ def visualize_smpl_exclude_parts(config, exclude_parts=None, show_skeleton=True)
     start_time = time.time()
     
     # Set up file paths
-    vertices_file =config.smpl_vertices #"for_figure3.npy" #
+    vertices_file =  config.input_vertices#  config.smpl_vertices #"for_figure3.npy" #
     segmentation_file = config.template_segmentation  # Using the correct segmentation path
     joints_file = config.joints_smpl_path
     colors_file = config.colors_file  # Using the correct colors path
@@ -721,7 +725,8 @@ def visualize_plain(config, exclude_parts=None, as_point_cloud=False, point_radi
     start_time = time.time()
     
     # Set up file paths
-    vertices_file = config.smpl_vertices #"for_figure3.npy" #
+    vertices_file = config.input_vertices#config.smpl_vertices #"for_figure3.npy" #
+
     segmentation_file = config.template_segmentation
     faces_file = config.smpl_faces
     
@@ -729,7 +734,7 @@ def visualize_plain(config, exclude_parts=None, as_point_cloud=False, point_radi
     clear_scene_except_cameras_lights()
     
     # Load SMPL vertices
-    vertices = np.load(vertices_file)
+    vertices = config.input_vertices#np.load(vertices_file)
     print(f"Loaded {len(vertices)} vertices")
     
     # Load segmentation data
@@ -840,6 +845,11 @@ def setup_geometry_nodes_for_pcd(pcd_obj, material_name="PCDMaterial", point_rad
     print(f"Geometry node tree created and linked for {pcd_obj.name}")
     return geo_tree
 
+def read_ply_vertices(filename):
+    pcd = o3d.io.read_point_cloud(filename)
+    vertices = np.asarray(pcd.points)
+     
+    return vertices
 # Example usage:
 ## object file name etc
 # model to use 
@@ -862,8 +872,9 @@ obj_file_name = "pilot_3DScan.obj"
 input_dir = "input/pilot_3DScan"
 
 ## for standup position 
-#obj_file_name = "mri_freev.ply"
-#input_dir = "input/" # Directory containing the input OBJ file
+obj_file_name = "mri_freev.ply"
+#obj_file_name = "body_male_crouch.ply"
+input_dir = "input/" # Directory containing the input OBJ file
 # ## partial scan 
 # obj_file_name = '3DScan_118_03_mesh_open_legs.obj'
 # input_dir = "input/partial_scan/" 
@@ -880,14 +891,14 @@ faces = np.load(config.smpl_faces)
 
 if __name__ == "__main__":
     # Define parts to exclude
-    exclude_parts = ['rightHand', 'leftHand','leftHandIndex1','rightHandIndex1']
+    exclude_parts =None# ['rightHand', 'leftHand','leftHandIndex1','rightHandIndex1']
     
     # Example usage
     #obj = visualize_smpl_exclude_parts(config,  exclude_parts=exclude_parts,show_skeleton=False)
     
     # plain point cloud 
 
-    obj = visualize_plain(config, exclude_parts=exclude_parts,as_point_cloud=False)
+    obj = visualize_plain(config, exclude_parts=exclude_parts,as_point_cloud=True)
     
     #obj = visualize_smpl(config, show_skeleton=True
     # Alternative: include only specific parts

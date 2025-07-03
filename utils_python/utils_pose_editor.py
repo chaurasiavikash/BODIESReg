@@ -11,6 +11,222 @@ import os
 import threading
 
 class InteractiveJointEditor:
+
+
+    def apply_modern_styling(self):
+        """Apply modern styling to the interface with theme support"""
+
+        # Theme-based color schemes
+        if self.current_theme == 'dark':
+            # Dark theme (current colors)
+            self.colors = {
+                'bg_primary': '#393939',      # Dark gray background
+                'bg_secondary': '#2D2D2D',    # Darker gray for panels
+                'accent': '#4285F4',          # Blue accent (Google blue)
+                'accent_hover': '#5294FF',    # Lighter blue for hover
+                'text_primary': '#FFFFFF',    # White text
+                'text_secondary': '#CCCCCC',  # Light gray text
+                'border': '#555555',          # Border color
+                'success': '#4CAF50',         # Green for positive actions
+                'warning': '#FF9800',         # Orange for warnings
+                'danger': '#F44336'           # Red for destructive actions
+            }
+        else:  # light theme
+            # Light theme (original matplotlib colors)
+            self.colors = {
+                'bg_primary': '#FFFFFF',      # White background
+                'bg_secondary': '#F5F5F5',    # Light gray for panels
+                'accent': '#1976D2',          # Darker blue accent
+                'accent_hover': '#1565C0',    # Even darker blue for hover
+                'text_primary': '#000000',    # Black text
+                'text_secondary': '#666666',  # Dark gray text
+                'border': '#CCCCCC',          # Light border color
+                'success': '#388E3C',         # Darker green
+                'warning': '#F57C00',         # Darker orange
+                'danger': '#D32F2F'           # Darker red
+            }
+
+        # Set figure background
+        self.fig.patch.set_facecolor(self.colors['bg_primary'])
+
+        # Style the main plots
+        for ax in [self.ax_xz, self.ax_yz, self.ax_3d]:
+            ax.set_facecolor(self.colors['bg_secondary'])
+            ax.tick_params(colors=self.colors['text_secondary'], labelsize=8)
+            ax.xaxis.label.set_color(self.colors['text_primary'])
+            ax.yaxis.label.set_color(self.colors['text_primary'])
+            if hasattr(ax, 'zaxis'):
+                ax.zaxis.label.set_color(self.colors['text_primary'])
+
+            # Modern grid styling
+            if self.current_theme == 'dark':
+                ax.grid(True, linestyle='-', alpha=0.1, color=self.colors['text_secondary'])
+            else:
+                ax.grid(True, linestyle='--', alpha=0.7, color=self.colors['text_secondary'])
+            ax.set_axisbelow(True)
+
+            # Remove spines for cleaner look
+            for spine in ax.spines.values():
+                spine.set_color(self.colors['border'])
+                spine.set_linewidth(0.5)
+
+        # Style 3D plot specifically
+        if hasattr(self.ax_3d, 'xaxis'):
+            if self.current_theme == 'dark':
+                self.ax_3d.xaxis.pane.fill = False
+                self.ax_3d.yaxis.pane.fill = False 
+                self.ax_3d.zaxis.pane.fill = False
+                self.ax_3d.xaxis.pane.set_edgecolor(self.colors['border'])
+                self.ax_3d.yaxis.pane.set_edgecolor(self.colors['border'])
+                self.ax_3d.zaxis.pane.set_edgecolor(self.colors['border'])
+                self.ax_3d.xaxis.pane.set_alpha(0.1)
+                self.ax_3d.yaxis.pane.set_alpha(0.1)
+                self.ax_3d.zaxis.pane.set_alpha(0.1)
+            else:
+                # Light theme - keep default 3D styling
+                pass
+    
+    def setup_modern_joint_colors(self):
+        """Set up modern color scheme for joints based on theme"""
+        if self.current_theme == 'dark':
+            self.body_colors_modern = {
+                'torso': '#4285F4',       # Blue
+                'left_leg': '#0F9D58',    # Green  
+                'right_leg': '#00BCD4',   # Cyan
+                'left_arm': '#EA4335',    # Red
+                'right_arm': '#9C27B0',   # Purple
+                'head': '#FF9800'         # Orange
+            }
+        else:  # light theme - use original colors
+            self.body_colors_modern = {
+                'torso': 'blue',       # Pelvis, spine, neck
+                'left_leg': 'green',   # Left hip, knee, ankle, foot
+                'right_leg': 'cyan',   # Right hip, knee, ankle, foot
+                'left_arm': 'red',     # Left shoulder, elbow, wrist
+                'right_arm': 'magenta',# Right shoulder, elbow, wrist
+                'head': 'yellow'       # Head
+            }
+    def toggle_theme(self, event):
+        """Toggle between dark and light themes"""
+        # Get current theme index and switch to next one
+        current_index = self.theme_cycle.index(self.current_theme)
+        next_index = (current_index + 1) % len(self.theme_cycle)
+        self.current_theme = self.theme_cycle[next_index]
+
+        # Update the button label
+        next_theme_index = (next_index + 1) % len(self.theme_cycle)
+        next_theme = self.theme_cycle[next_theme_index]
+        self.theme_btn.label.set_text(f'{next_theme.title()} Theme')
+
+        # Reapply styling with new theme
+        self.apply_modern_styling()
+        self.setup_modern_titles()
+        self.setup_modern_joint_colors()
+
+        # Update status bar if it exists
+        if hasattr(self, 'status_ax'):
+            self.status_ax.set_facecolor(self.colors['bg_secondary'])
+            if hasattr(self, 'status_text'):
+                self.status_text.set_color(self.colors['text_secondary'])
+
+        # Redraw everything with new theme
+        self.plot_data()
+
+        print(f"Switched to {self.current_theme} theme")
+
+    def create_styled_button(self, ax_pos, label, callback, button_type='default'):
+        """Create a professionally styled button"""
+
+        # Color mapping for different button types
+        button_colors = {
+            'default': {'color': self.colors['bg_secondary'], 'hovercolor': self.colors['border']},
+            'primary': {'color': self.colors['accent'], 'hovercolor': self.colors['accent_hover']},
+            'success': {'color': self.colors['success'], 'hovercolor': '#45A049'},
+            'warning': {'color': self.colors['warning'], 'hovercolor': '#E68900'},
+            'danger': {'color': self.colors['danger'], 'hovercolor': '#D32F2F'}
+        }
+
+        ax = plt.axes(ax_pos)
+        ax.set_facecolor(self.colors['bg_primary'])
+
+        btn = Button(ax, label, 
+                    color=button_colors[button_type]['color'],
+                    hovercolor=button_colors[button_type]['hovercolor'])
+
+        # Style button text
+        btn.label.set_color(self.colors['text_primary'])
+        btn.label.set_fontsize(8)
+        btn.label.set_weight('normal')
+
+        # Connect callback
+        btn.on_clicked(callback)
+
+        return btn, ax
+
+
+
+    def setup_modern_titles(self):
+        """Set up modern, clean titles and labels"""
+
+        # Main title with modern styling
+        self.fig.suptitle('Interactive Joint Editor', 
+                         fontsize=14, fontweight='300', 
+                         color=self.colors['text_primary'],
+                         y=0.95)
+
+        # Clean subplot titles
+        title_style = {'fontsize': 10, 'fontweight': '300', 
+                       'color': self.colors['text_primary'], 'pad': 10}
+
+        self.ax_xz.set_title('Side View (XZ)', **title_style)
+        self.ax_yz.set_title('Front View (YZ)', **title_style)
+        self.ax_3d.set_title('3D View', **title_style)
+
+        # Clean axis labels
+        label_style = {'fontsize': 9, 'color': self.colors['text_secondary']}
+
+        self.ax_xz.set_xlabel('X', **label_style)
+        self.ax_xz.set_ylabel('Z', **label_style)
+        self.ax_yz.set_xlabel('Y', **label_style)
+        self.ax_yz.set_ylabel('Z', **label_style)
+        self.ax_3d.set_xlabel('X', **label_style)
+        self.ax_3d.set_ylabel('Y', **label_style)
+        self.ax_3d.set_zlabel('Z', **label_style)
+
+    def plot_professional_joints(self):
+        """Plot joints with modern, professional styling"""
+        
+        # Enhanced color scheme for body parts
+        self.body_colors_modern = {
+            'torso': '#4285F4',       # Blue
+            'left_leg': '#0F9D58',    # Green  
+            'right_leg': '#00BCD4',   # Cyan
+            'left_arm': '#EA4335',    # Red
+            'right_arm': '#9C27B0',   # Purple
+            'head': '#FF9800'         # Orange
+        }
+        
+        # Plot with enhanced styling in your plot_data method
+        for i, idx in enumerate(self.detected_indices):
+            x, y, z = self.smpl_landmarks['points'][idx]
+            confidence = self.smpl_landmarks['confidences'].get(idx, 0.0)
+            
+            # Modern point styling
+            point_color = self.body_colors_modern.get(self.body_part_map.get(idx, 'torso'))
+            point_size = 60 + 30 * confidence  # Slightly larger
+            
+            # Add subtle glow effect with double plotting
+            glow_size = point_size + 20
+            
+            # 3D view with glow
+            self.ax_3d.scatter(x, y, z, c=point_color, s=glow_size, alpha=0.3, edgecolors='none')
+            scatter_3d = self.ax_3d.scatter(x, y, z, c=point_color, s=point_size, 
+                                           alpha=0.9, edgecolors='white', linewidths=0.5,
+                                           picker=True, pickradius=5)
+        
+        # Similar for other views...
+
+    ### init and other main functions start below.       
     def __init__(self, point_cloud_vertices=None, smpl_landmarks=None, 
                  xz_image_path=None, yz_image_path=None,
                  confidence_threshold=0.1, figsize=(16, 10)):
@@ -135,6 +351,11 @@ class InteractiveJointEditor:
             21: 'right_arm' # right_wrist
         }
         
+
+        # Theme settings
+        self.current_theme = 'dark'  # Default to dark theme
+        self.theme_cycle = ['dark', 'light']  # Available themes
+
         # Setup initial state
         self.active_joint = None
         self.active_view = None  # 'xz', 'yz', or '3d'
@@ -190,13 +411,34 @@ class InteractiveJointEditor:
             except Exception as e:
                 print(f"Error loading YZ image: {e}")
                 self.yz_image = None
-    
+    def create_status_bar(self):
+        """Create a professional status bar"""
+
+        # Create status bar at the bottom
+        self.status_ax = plt.axes([0.02, 0.005, 0.96, 0.03])
+        self.status_ax.set_facecolor(self.colors['bg_secondary'])
+        self.status_ax.set_xlim(0, 1)
+        self.status_ax.set_ylim(0, 1)
+        self.status_ax.axis('off')
+
+        # Status text
+        self.status_text = self.status_ax.text(0.02, 0.5, 'Ready', 
+                                              fontsize=9, color=self.colors['text_secondary'],
+                                          verticalalignment='center')
+
+    def update_status(self, message):
+        """Update status bar message"""
+        if hasattr(self, 'status_text'):
+            self.status_text.set_text(message)
+            self.fig.canvas.draw_idle()
     def setup_figure(self):
         """Create the figure and its components"""
+        
         self.fig = plt.figure(figsize=self.figsize)
 
         # Create a grid with 3 plots side by side (XZ, YZ, and 3D view) and space for buttons
-        gs = gridspec.GridSpec(2, 3, height_ratios=[7, 1], width_ratios=[1,1,1])
+         
+        gs = gridspec.GridSpec(2, 3, height_ratios=[6, 1.5], width_ratios=[1,1,1])  # Changed from [7, 1] to [6, 1.5]
 
         # XZ projection (first column)
         self.ax_xz = self.fig.add_subplot(gs[0, 0])
@@ -219,78 +461,130 @@ class InteractiveJointEditor:
         self.ax_3d.set_ylabel('Y')
         self.ax_3d.set_zlabel('Z')
         self.ax_3d.set_box_aspect([1, 1, 1])  # 1:1:1 aspect ratio
-
-        # Create a toolbar area for buttons
+        
+        # ADD THIS BLOCK HERE - Apply modern styling
+        self.apply_modern_styling()
+        self.setup_modern_titles()
+        # Create a toolbar area for buttons (make it taller for two rows)
         self.toolbar_ax = self.fig.add_subplot(gs[1, :])
         self.toolbar_ax.axis('off')
 
         # Create buttons with smaller size
         button_width = 0.055
-        button_height = 0.05
-        button_y = 0.05  # Position buttons higher
+        button_height = 0.04  # Slightly smaller height to fit two rows
         button_gap = 0.008
         button_start = 0.05
+        row_gap = 0.05  # Gap between rows
 
+        # First row Y positions
+        row1_y = 0.08
+        row2_y = 0.02
+
+        # CREATE STYLED BUTTONS - Replace all the individual button creation
         # Reset button
-        self.reset_btn_ax = plt.axes([button_start, button_y, button_width, button_height])
-        self.reset_btn = Button(self.reset_btn_ax, 'Reset')
-        self.reset_btn.on_clicked(self.reset_joints)
-
-        # Save button
-        # self.save_btn_ax = plt.axes([button_start + (button_width + button_gap), button_y, button_width, button_height])
-        # self.save_btn = Button(self.save_btn_ax, 'Save JSON')
-        # self.save_btn.on_clicked(self.save_to_json)
+        self.reset_btn, self.reset_btn_ax = self.create_styled_button(
+            [button_start, row1_y, button_width, button_height], 
+            'Reset', self.reset_joints, 'warning'
+        )
+        # Theme toggle button (ADD THIS - positioned below Reset button)
+        # Theme toggle button (NEW - add this right after reset button)
+        self.theme_btn, self.theme_btn_ax = self.create_styled_button(
+            [button_start, row2_y, button_width, button_height], 
+            'Light Theme', self.toggle_theme, 'default'
+        )
 
         # Load XZ Image button
-        self.load_xz_img_btn_ax = plt.axes([button_start + 2*(button_width + button_gap), button_y, button_width, button_height])
-        self.load_xz_img_btn = Button(self.load_xz_img_btn_ax, 'Load XZ')
-        self.load_xz_img_btn.on_clicked(self.load_xz_background_image_dialog)
+        self.load_xz_img_btn, self.load_xz_img_btn_ax = self.create_styled_button(
+            [button_start + (button_width + button_gap), row1_y, button_width, button_height],
+            'Load XZ', self.load_xz_background_image_dialog, 'default'
+        )
 
         # Load YZ Image button
-        self.load_yz_img_btn_ax = plt.axes([button_start + 3*(button_width + button_gap), button_y, button_width, button_height])
-        self.load_yz_img_btn = Button(self.load_yz_img_btn_ax, 'Load YZ')
-        self.load_yz_img_btn.on_clicked(self.load_yz_background_image_dialog)
+        self.load_yz_img_btn, self.load_yz_img_btn_ax = self.create_styled_button(
+            [button_start + 2*(button_width + button_gap), row1_y, button_width, button_height],
+            'Load YZ', self.load_yz_background_image_dialog, 'default'
+        )
 
-        # Image controls button (shows/hides image controls)
-        self.img_ctrl_btn_ax = plt.axes([button_start + 4*(button_width + button_gap), button_y, button_width, button_height])
-        self.img_ctrl_btn = Button(self.img_ctrl_btn_ax, 'Img Ctrl')
-        self.img_ctrl_btn.on_clicked(self.toggle_image_controls)
+        # Image controls button
+        self.img_ctrl_btn, self.img_ctrl_btn_ax = self.create_styled_button(
+            [button_start + 3*(button_width + button_gap), row1_y, button_width, button_height],
+            'Img Ctrl', self.toggle_image_controls, 'default'
+        )
 
-        # Rotation buttons
-        self.rot_x_plus_btn_ax = plt.axes([button_start + 5*(button_width + button_gap), button_y, button_width, button_height])
-        self.rot_x_plus_btn = Button(self.rot_x_plus_btn_ax, 'Rot x+')
-        self.rot_x_plus_btn.on_clicked(lambda event: self.rotate_joints(axis='x', angle=10))
+        # FIRST ROW - ROTATION BUTTONS
+        self.rot_x_plus_btn, self.rot_x_plus_btn_ax = self.create_styled_button(
+            [button_start + 4*(button_width + button_gap), row1_y, button_width, button_height],
+            'Rot x+', lambda event: self.rotate_joints(axis='x', angle=10), 'primary'
+        )
 
-        self.rot_x_minus_btn_ax = plt.axes([button_start + 6*(button_width + button_gap), button_y, button_width, button_height])
-        self.rot_x_minus_btn = Button(self.rot_x_minus_btn_ax, 'Rot x-')
-        self.rot_x_minus_btn.on_clicked(lambda event: self.rotate_joints(axis='x', angle=-10))
+        self.rot_x_minus_btn, self.rot_x_minus_btn_ax = self.create_styled_button(
+            [button_start + 5*(button_width + button_gap), row1_y, button_width, button_height],
+            'Rot x-', lambda event: self.rotate_joints(axis='x', angle=-10), 'primary'
+        )
 
-        self.rot_y_plus_btn_ax = plt.axes([button_start + 7*(button_width + button_gap), button_y, button_width, button_height])
-        self.rot_y_plus_btn = Button(self.rot_y_plus_btn_ax, 'Rot y+')
-        self.rot_y_plus_btn.on_clicked(lambda event: self.rotate_joints(axis='y', angle=10))
+        self.rot_y_plus_btn, self.rot_y_plus_btn_ax = self.create_styled_button(
+            [button_start + 6*(button_width + button_gap), row1_y, button_width, button_height],
+            'Rot y+', lambda event: self.rotate_joints(axis='y', angle=10), 'primary'
+        )
 
-        self.rot_y_minus_btn_ax = plt.axes([button_start + 8*(button_width + button_gap), button_y, button_width, button_height])
-        self.rot_y_minus_btn = Button(self.rot_y_minus_btn_ax, 'Rot y-')
-        self.rot_y_minus_btn.on_clicked(lambda event: self.rotate_joints(axis='y', angle=-10))
+        self.rot_y_minus_btn, self.rot_y_minus_btn_ax = self.create_styled_button(
+            [button_start + 7*(button_width + button_gap), row1_y, button_width, button_height],
+            'Rot y-', lambda event: self.rotate_joints(axis='y', angle=-10), 'primary'
+        )
 
-        self.rot_z_plus_btn_ax = plt.axes([button_start + 9*(button_width + button_gap), button_y, button_width, button_height])
-        self.rot_z_plus_btn = Button(self.rot_z_plus_btn_ax, 'Rot z+')
-        self.rot_z_plus_btn.on_clicked(lambda event: self.rotate_joints(axis='z', angle=10))
+        self.rot_z_plus_btn, self.rot_z_plus_btn_ax = self.create_styled_button(
+            [button_start + 8*(button_width + button_gap), row1_y, button_width, button_height],
+            'Rot z+', lambda event: self.rotate_joints(axis='z', angle=10), 'primary'
+        )
 
-        self.rot_z_minus_btn_ax = plt.axes([button_start + 10*(button_width + button_gap), button_y, button_width, button_height])
-        self.rot_z_minus_btn = Button(self.rot_z_minus_btn_ax, 'Rot z-')
-        self.rot_z_minus_btn.on_clicked(lambda event: self.rotate_joints(axis='z', angle=-10))
+        self.rot_z_minus_btn, self.rot_z_minus_btn_ax = self.create_styled_button(
+            [button_start + 9*(button_width + button_gap), row1_y, button_width, button_height],
+            'Rot z-', lambda event: self.rotate_joints(axis='z', angle=-10), 'primary'
+        )
 
-        # Done button
-        self.done_btn_ax = plt.axes([button_start + 11*(button_width + button_gap), button_y, button_width, button_height])
-        self.done_btn = Button(self.done_btn_ax, 'Done')
-        self.done_btn.on_clicked(self.done)
+        # Done button (top row, right side)
+        self.done_btn, self.done_btn_ax = self.create_styled_button(
+            [button_start + 10*(button_width + button_gap), row1_y, button_width, button_height],
+            'Done', self.done, 'success'
+        )
 
-        # Help button
-        self.help_btn_ax = plt.axes([button_start + 12*(button_width + button_gap), button_y, button_width, button_height])
-        self.help_btn = Button(self.help_btn_ax, 'Help')
-        self.help_btn.on_clicked(self.show_help)
+        # Help button (top row, far right)
+        self.help_btn, self.help_btn_ax = self.create_styled_button(
+            [button_start + 11*(button_width + button_gap), row1_y, button_width, button_height],
+            'Help', self.show_help, 'default'
+        )
 
+        # SECOND ROW - TRANSLATION BUTTONS
+        self.trans_x_plus_btn, self.trans_x_plus_btn_ax = self.create_styled_button(
+            [button_start + 4*(button_width + button_gap), row2_y, button_width, button_height],
+            'Tran x+', lambda event: self.translate_joints(axis='x', distance=0.02), 'primary'
+        )
+
+        self.trans_x_minus_btn, self.trans_x_minus_btn_ax = self.create_styled_button(
+            [button_start + 5*(button_width + button_gap), row2_y, button_width, button_height],
+            'Tran x-', lambda event: self.translate_joints(axis='x', distance=-0.02), 'primary'
+        )
+
+        self.trans_y_plus_btn, self.trans_y_plus_btn_ax = self.create_styled_button(
+            [button_start + 6*(button_width + button_gap), row2_y, button_width, button_height],
+            'Tran y+', lambda event: self.translate_joints(axis='y', distance=0.02), 'primary'
+        )
+
+        self.trans_y_minus_btn, self.trans_y_minus_btn_ax = self.create_styled_button(
+            [button_start + 7*(button_width + button_gap), row2_y, button_width, button_height],
+            'Tran y-', lambda event: self.translate_joints(axis='y', distance=-0.02), 'primary'
+        )
+
+        self.trans_z_plus_btn, self.trans_z_plus_btn_ax = self.create_styled_button(
+            [button_start + 8*(button_width + button_gap), row2_y, button_width, button_height],
+            'Tran z+', lambda event: self.translate_joints(axis='z', distance=0.02), 'primary'
+        )
+
+        self.trans_z_minus_btn, self.trans_z_minus_btn_ax = self.create_styled_button(
+            [button_start + 9*(button_width + button_gap), row2_y, button_width, button_height],
+            'Tran z-', lambda event: self.translate_joints(axis='z', distance=-0.02), 'primary'
+        )
+        
         # Create image control sliders (initially hidden)
         self.image_controls_visible = False
         self.image_control_axes = []
@@ -304,6 +598,11 @@ class InteractiveJointEditor:
         # Set up the interactive elements
         self.plot_data()
         self.setup_interactions()
+        self.plot_data()
+        self.setup_interactions()
+
+        #  Create status bar
+        self.create_status_bar()
     
     def setup_image_controls(self):
         """Create or update image control sliders"""
@@ -639,8 +938,31 @@ class InteractiveJointEditor:
         # Update the visualization
         self.extract_points()
         self.plot_data()
-    
-    ## for plotting boundaries 
+
+    def translate_joints(self, axis='x', distance=0.1):
+        """Translate all joints along the specified axis by the given distance"""
+
+        # Create translation vector
+        translation = np.zeros(3)
+        if axis == 'x':
+            translation[0] = distance
+        elif axis == 'y':
+            translation[1] = distance
+        elif axis == 'z':
+            translation[2] = distance
+
+        # Apply translation to each joint
+        for idx, point in self.smpl_landmarks['points'].items():
+            # Apply translation
+            new_point = np.array(point) + translation
+
+            # Update joint position
+            self.smpl_landmarks['points'][idx] = new_point.tolist()
+
+        # Update the visualization
+        self.extract_points()
+        self.plot_data()
+        ## for plotting boundaries 
      
     def plot_data(self ):
         """Plot all data on the figure"""
@@ -715,7 +1037,10 @@ class InteractiveJointEditor:
                     child_point = self.smpl_landmarks['points'][child_idx]
                     
                     # Choose line color based on body part
-                    line_color = self.body_colors.get(self.body_part_map.get(child_idx, 'torso'))
+                    if hasattr(self, 'body_colors_modern'):
+                        line_color = self.body_colors_modern.get(self.body_part_map.get(child_idx, 'torso'))
+                    else:
+                        line_color = self.body_colors.get(self.body_part_map.get(child_idx, 'torso'))
                     
                     # Draw 3D line
                     line_3d, = self.ax_3d.plot(
@@ -747,56 +1072,77 @@ class InteractiveJointEditor:
                         'yz': yz_line
                     }
         
-        # Plot each keypoint
         for i, idx in enumerate(self.detected_indices):
             x, y, z = self.smpl_landmarks['points'][idx]
             confidence = self.smpl_landmarks['confidences'].get(idx, 0.0)
             
-            # Point color based on body part
-            point_color = self.body_colors.get(self.body_part_map.get(idx, 'torso'))
+            # Use modern colors if available, fallback to original
+            if hasattr(self, 'body_colors_modern'):
+                point_color = self.body_colors_modern.get(self.body_part_map.get(idx, 'torso'))
+            else:
+                point_color = self.body_colors.get(self.body_part_map.get(idx, 'torso'))
             
-            # Plot point with size based on confidence
-            point_size = 50 + 20 * confidence  # Larger points for higher confidence
+            # Enhanced point sizing
+            point_size = 60 + 30 * confidence  # Slightly larger than before
+            glow_size = point_size + 20
             
-            # 3D view
+            # 3D view with subtle glow effect
+            # Glow layer (larger, more transparent)
+            self.ax_3d.scatter(x, y, z, c=point_color, s=glow_size, alpha=0.3, edgecolors='none')
+            # Main point
             scatter_3d = self.ax_3d.scatter(
                 x, y, z, c=point_color, s=point_size,
-                label=self.smpl_keypoint_names[idx] if i == 0 else "",
+                alpha=0.9, edgecolors='white', linewidths=0.5,
                 picker=True, pickradius=5
             )
             self.joint_scatter_plots['3d'][idx] = scatter_3d
             
             # Add label in 3D view
-            self.ax_3d.text(x, y, z, f'{idx}', fontsize=9, color='white', weight='bold')
+            self.ax_3d.text(x, y, z, f'{idx}', fontsize=9, color="white", weight='bold')
+
             
-            # XZ projection
+            # XZ projection with glow
+            self.ax_xz.scatter(x, z, c=point_color, s=glow_size, alpha=0.3, edgecolors='none')
             xz_scatter = self.ax_xz.scatter(
                 x, z, c=point_color, s=point_size,
-                label=self.smpl_keypoint_names[idx] if i == 0 else "",
+                alpha=0.9, edgecolors='white', linewidths=0.5,
                 picker=True, pickradius=5
             )
             self.joint_scatter_plots['xz'][idx] = xz_scatter
             
-            # YZ projection
+            # YZ projection with glow
+            self.ax_yz.scatter(y, z, c=point_color, s=glow_size, alpha=0.3, edgecolors='none')
             yz_scatter = self.ax_yz.scatter(
                 y, z, c=point_color, s=point_size,
+                alpha=0.9, edgecolors='white', linewidths=0.5,
                 picker=True, pickradius=5
             )
             self.joint_scatter_plots['yz'][idx] = yz_scatter
             
             # Add labels to projections
+            # And also update the annotation colors:
+            # xz_text = self.ax_xz.annotate(
+            #     f'{idx}', (x, z), fontsize=9,
+            #     xytext=(0, 0), textcoords='offset points',
+            #     ha='center', va='center', color=self.get_text_color_for_theme(), weight='bold'
+            # )
+            
+            # yz_text = self.ax_yz.annotate(
+            #     f'{idx}', (y, z), fontsize=9,
+            #     xytext=(0, 0), textcoords='offset points',
+            #     ha='center', va='center', color=self.get_text_color_for_theme(), weight='bold'
+            # )
             xz_text = self.ax_xz.annotate(
                 f'{idx}', (x, z), fontsize=9,
                 xytext=(0, 0), textcoords='offset points',
-                ha='center', va='center', color='white', weight='bold'
+                ha='center', va='center', color="white", weight='bold'
             )
             
             yz_text = self.ax_yz.annotate(
                 f'{idx}', (y, z), fontsize=9,
                 xytext=(0, 0), textcoords='offset points',
-                ha='center', va='center', color='white', weight='bold'
+                ha='center', va='center', color="white", weight='bold'
             )
-            
             # Store points and labels for later updates
             self.joint_points[idx] = {'x': x, 'y': y, 'z': z}
             self.joint_labels[idx] = {'xz': xz_text, 'yz': yz_text}
@@ -971,15 +1317,29 @@ class InteractiveJointEditor:
 
         
     def on_key_press(self, event):
-            if event.key == 'r':  # 'r' for reset
-                self.reset_joints(None)
-            elif event.key == 's':  # 's' for save
-                self.save_to_json(None)
-            elif event.key == 'h':  # 'h' for help
-                self.show_help(None)
-            elif event.key == 'escape':  # escape to deselect
-                self.active_joint = None
-                self.fig.canvas.draw()
+        if event.key == 'r':  # 'r' for reset
+            self.reset_joints(None)
+        elif event.key == 's':  # 's' for save
+            self.save_to_json(None)
+        elif event.key == 'h':  # 'h' for help
+            self.show_help(None)
+        elif event.key == 'escape':  # escape to deselect
+            self.active_joint = None
+            self.fig.canvas.draw()
+        # Translation shortcuts with finer control
+        elif event.key == 'x':
+            self.translate_joints(axis='x', distance=0.02)
+        elif event.key == 'shift+x':
+            self.translate_joints(axis='x', distance=-0.02)
+        elif event.key == 'y':
+            self.translate_joints(axis='y', distance=0.02)
+        elif event.key == 'shift+y':
+            self.translate_joints(axis='y', distance=-0.02)
+        elif event.key == 'z':
+            self.translate_joints(axis='z', distance=0.02)
+        elif event.key == 'shift+z':
+            self.translate_joints(axis='z', distance=-0.02)
+
     def on_double_click(self, event):
         """Handle double-click to load background images"""
         if event.dblclick:  # Check if it's a double-click
@@ -1163,65 +1523,192 @@ class InteractiveJointEditor:
         """Update the visualization for a specific joint"""
         x, y, z = self.smpl_landmarks['points'][idx]
 
-        # Update the scatter plots
-        if idx in self.joint_scatter_plots['3d']:
-            self.joint_scatter_plots['3d'][idx]._offsets3d = ([x], [y], [z])
+        # Get confidence and colors for this joint
+        confidence = self.smpl_landmarks['confidences'].get(idx, 0.0)
+        if hasattr(self, 'body_colors_modern'):
+            point_color = self.body_colors_modern.get(self.body_part_map.get(idx, 'torso'))
+        else:
+            point_color = self.body_colors.get(self.body_part_map.get(idx, 'torso'))
 
-        if idx in self.joint_scatter_plots['xz']:
-            self.joint_scatter_plots['xz'][idx].set_offsets(np.array([[x, z]]))
+        point_size = 60 + 30 * confidence
+        glow_size = point_size + 20
 
-        if idx in self.joint_scatter_plots['yz']:
-            self.joint_scatter_plots['yz'][idx].set_offsets(np.array([[y, z]]))
+        # IMPORTANT: We need to clear the axis and redraw everything because
+        # matplotlib scatter plots with glow effects are difficult to update individually
+        # This is the most reliable way to handle the glow effects
 
-        # Update the text labels - more efficient approach
-        if idx in self.joint_labels:
-            # Remove and recreate text annotations only when needed
-            # Remove existing annotations
-            self.joint_labels[idx]['xz'].remove()
-            self.joint_labels[idx]['yz'].remove()
+        # Store the current joint being dragged
+        dragged_joint = idx
 
-            # Create fresh annotations at the correct positions
-            new_xz_text = self.ax_xz.annotate(
-                f'{idx}', (x, z), fontsize=9,
-                xytext=(0, 0), textcoords='offset points',
-                ha='center', va='center', color='white', weight='bold'
+        # Clear all axes and redraw everything
+        self.clear_axes()
+
+        # Plot point cloud first (if it exists)
+        if self.point_cloud_vertices is not None and len(self.point_cloud_vertices) > 0:
+            # 3D view
+            self.ax_3d.scatter(
+                self.point_cloud_vertices[:, 0],
+                self.point_cloud_vertices[:, 1],
+                self.point_cloud_vertices[:, 2],
+                c='lightgray', alpha=0.7, s=1, label='Point Cloud'
             )
 
-            new_yz_text = self.ax_yz.annotate(
-                f'{idx}', (y, z), fontsize=9,
-                xytext=(0, 0), textcoords='offset points',
-                ha='center', va='center', color='white', weight='bold'
+            # XZ projection
+            self.ax_xz.scatter(
+                self.point_cloud_vertices[:, 0],
+                self.point_cloud_vertices[:, 2],
+                c='lightgray', alpha=0.7, s=1, label='Point Cloud'
             )
 
-            # Update the stored references
-            self.joint_labels[idx] = {'xz': new_xz_text, 'yz': new_yz_text}
+            # YZ projection
+            self.ax_yz.scatter(
+                self.point_cloud_vertices[:, 1],
+                self.point_cloud_vertices[:, 2],
+                c='lightgray', alpha=0.7, s=1, label='Point Cloud'
+            )
 
-        # Update the connections
-        for (parent_idx, child_idx), connection in self.joint_connections.items():
-            if parent_idx == idx or child_idx == idx:
-                parent_point = self.smpl_landmarks['points'][parent_idx]
-                child_point = self.smpl_landmarks['points'][child_idx]
+        # Redraw all connections
+        for child_idx in range(len(self.kinematic_tree)):
+            parent_idx = self.kinematic_tree[child_idx]
 
-                if '3d' in connection:
-                    line_3d = connection['3d']
-                    line_3d.set_data_3d(
+            if parent_idx == -1:
+                continue
+            
+            if parent_idx in self.smpl_landmarks['points'] and child_idx in self.smpl_landmarks['points']:
+                parent_conf = self.smpl_landmarks['confidences'].get(parent_idx, 0.0)
+                child_conf = self.smpl_landmarks['confidences'].get(child_idx, 0.0)
+
+                if parent_conf >= self.confidence_threshold and child_conf >= self.confidence_threshold:
+                    parent_point = self.smpl_landmarks['points'][parent_idx]
+                    child_point = self.smpl_landmarks['points'][child_idx]
+
+                    if hasattr(self, 'body_colors_modern'):
+                        line_color = self.body_colors_modern.get(self.body_part_map.get(child_idx, 'torso'))
+                    else:
+                        line_color = self.body_colors.get(self.body_part_map.get(child_idx, 'torso'))
+
+                    # Draw lines
+                    line_3d, = self.ax_3d.plot(
                         [parent_point[0], child_point[0]],
                         [parent_point[1], child_point[1]],
-                        [parent_point[2], child_point[2]]
+                        [parent_point[2], child_point[2]],
+                        c=line_color, linewidth=2, alpha=0.8
                     )
 
-                if 'xz' in connection:
-                    xz_line = connection['xz']
-                    xz_line.set_xdata([parent_point[0], child_point[0]])
-                    xz_line.set_ydata([parent_point[2], child_point[2]])
+                    xz_line, = self.ax_xz.plot(
+                        [parent_point[0], child_point[0]],
+                        [parent_point[2], child_point[2]],
+                        c=line_color, linewidth=2, alpha=0.8
+                    )
 
-                if 'yz' in connection:
-                    yz_line = connection['yz']
-                    yz_line.set_xdata([parent_point[1], child_point[1]])
-                    yz_line.set_ydata([parent_point[2], child_point[2]])
+                    yz_line, = self.ax_yz.plot(
+                        [parent_point[1], child_point[1]],
+                        [parent_point[2], child_point[2]],
+                        c=line_color, linewidth=2, alpha=0.8
+                    )
 
-        # Use blit for more efficient updates - only redraw what changed
-        # This is a key optimization for smoother real-time interaction
+                    connection_key = (parent_idx, child_idx)
+                    self.joint_connections[connection_key] = {
+                        '3d': line_3d,
+                        'xz': xz_line,
+                        'yz': yz_line
+                    }
+
+        # Redraw all joints
+        for i, joint_idx in enumerate(self.detected_indices):
+            joint_x, joint_y, joint_z = self.smpl_landmarks['points'][joint_idx]
+            joint_confidence = self.smpl_landmarks['confidences'].get(joint_idx, 0.0)
+
+            if hasattr(self, 'body_colors_modern'):
+                joint_color = self.body_colors_modern.get(self.body_part_map.get(joint_idx, 'torso'))
+            else:
+                joint_color = self.body_colors.get(self.body_part_map.get(joint_idx, 'torso'))
+
+            joint_size = 60 + 30 * joint_confidence
+            joint_glow_size = joint_size + 20
+
+            # 3D view with glow
+            self.ax_3d.scatter(joint_x, joint_y, joint_z, c=joint_color, s=joint_glow_size, alpha=0.3, edgecolors='none')
+            scatter_3d = self.ax_3d.scatter(
+                joint_x, joint_y, joint_z, c=joint_color, s=joint_size,
+                alpha=0.9, edgecolors='white', linewidths=0.5,
+                picker=True, pickradius=5
+            )
+            self.joint_scatter_plots['3d'][joint_idx] = scatter_3d
+
+            # Add label in 3D view
+            self.ax_3d.text(joint_x, joint_y, joint_z, f'{joint_idx}', fontsize=9, color='white', weight='bold')
+
+            # XZ projection with glow
+            self.ax_xz.scatter(joint_x, joint_z, c=joint_color, s=joint_glow_size, alpha=0.3, edgecolors='none')
+            xz_scatter = self.ax_xz.scatter(
+                joint_x, joint_z, c=joint_color, s=joint_size,
+                alpha=0.9, edgecolors='white', linewidths=0.5,
+                picker=True, pickradius=5
+            )
+            self.joint_scatter_plots['xz'][joint_idx] = xz_scatter
+
+            # YZ projection with glow
+            self.ax_yz.scatter(joint_y, joint_z, c=joint_color, s=joint_glow_size, alpha=0.3, edgecolors='none')
+            yz_scatter = self.ax_yz.scatter(
+                joint_y, joint_z, c=joint_color, s=joint_size,
+                alpha=0.9, edgecolors='white', linewidths=0.5,
+                picker=True, pickradius=5
+            )
+            self.joint_scatter_plots['yz'][joint_idx] = yz_scatter
+
+            # Add labels to projections
+            xz_text = self.ax_xz.annotate(
+                f'{joint_idx}', (joint_x, joint_z), fontsize=9,
+                xytext=(0, 0), textcoords='offset points',
+                ha='center', va='center', color='white', weight='bold'
+            )
+
+            yz_text = self.ax_yz.annotate(
+                f'{joint_idx}', (joint_y, joint_z), fontsize=9,
+                xytext=(0, 0), textcoords='offset points',
+                ha='center', va='center', color='white', weight='bold'
+            )
+
+            # Store points and labels
+            self.joint_points[joint_idx] = {'x': joint_x, 'y': joint_y, 'z': joint_z}
+            self.joint_labels[joint_idx] = {'xz': xz_text, 'yz': yz_text}
+
+        # Highlight the currently dragged joint
+        if dragged_joint in self.joint_scatter_plots['3d']:
+            for v in ['xz', 'yz', '3d']:
+                if dragged_joint in self.joint_scatter_plots[v]:
+                    scatter = self.joint_scatter_plots[v][dragged_joint]
+                    scatter.set_edgecolor('yellow')
+                    scatter.set_linewidth(2)
+
+        # Restore view settings
+        self.ax_3d.view_init(elev=20, azim=30)
+        self.ax_xz.set_aspect('equal', adjustable='box')
+        self.ax_yz.set_aspect('equal', adjustable='box')
+
+        # Set the limits
+        if len(self.points_array) > 0:
+            xmin_lim = -1.5
+            xmax_lim = 0
+            ymin_lim = -1.4
+            ymax_lim = 0
+            zmin_lim = -.05
+            zmax_lim = 2
+
+            self.ax_3d.set_xlim(xmin_lim, xmax_lim)
+            self.ax_3d.set_ylim(ymin_lim, ymax_lim)
+            self.ax_3d.set_zlim(zmin_lim, zmax_lim)
+
+            self.ax_xz.set_xlim(xmin_lim, xmax_lim)
+            self.ax_xz.set_ylim(zmin_lim, zmax_lim)
+            self.ax_yz.set_xlim(ymin_lim, ymax_lim)
+            self.ax_yz.set_ylim(zmin_lim, zmax_lim)
+
+        # Add background images if available
+        self.update_background_images()
+
+        # Efficient redraw
         self.fig.canvas.draw_idle()
 
     def reset_joints(self, event):
@@ -1295,37 +1782,45 @@ class InteractiveJointEditor:
             self.control_hide_timer.cancel()
         
         plt.close(self.fig)
-    
+    def get_text_color_for_theme(self):
+        """Get appropriate text color for current theme"""
+        if self.current_theme == 'dark':
+            return 'white'
+        else:
+            return 'black'
     def show_help(self, event):
         """Show help information"""
         help_text = """
         Interactive Joint Editor Help:
-        
+
         Joint Controls:
         - Left-click on a joint to select it (in any view)
         - Drag to move the joint in the current view
         - Release to set the new position
-        
+
         Rotation Controls:
         - Use 'Rot X+/X-', 'Rot Y+/Y-', 'Rot Z+/Z-' buttons to rotate all joints
-        
+
+        Translation Controls:
+        - Use 'Trans X+/X-', 'Trans Y+/Y-', 'Trans Z+/Z-' buttons to translate all joints
+
         Background Image Controls:
         - Double-click on XZ or YZ view to load a background image
         - Middle-click and drag to move a background image
         - Use 'Image Controls' button to show/hide scaling and offset sliders
         - Sliders automatically hide after 5 seconds of inactivity
-        
+
         Buttons:
         - Reset: Restore original joint positions
-        - Save JSON: Save joint positions to a JSON file
+        - Light/Dark Theme: Toggle between light and dark interface themes
         - Load XZ/YZ Image: Load background images for reference
         - Image Controls: Show/hide image adjustment controls
         - Done: Finish editing and return the modified joints
         - Help: Show this help information
-        
+
         Note: Changes in one view automatically update in all views
         """
-        
+
         from tkinter import messagebox, Tk
         root = Tk()
         root.withdraw()  # Hide the root window

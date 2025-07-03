@@ -22,17 +22,25 @@ gender_list = ["male", "male","female","female"]
 obj_file_name ='mri_freev.ply'  # Example: '3DScan_009_03_mesh_open_high_clean'
 
 
-input_dir = 'input/'  # Directory containing the input OBJ file# Specify the gender for the body model
+input_dir = 'input/sit_pose'  # Directory containing the input OBJ file# Specify the gender for the body model
 gender = 'male'  # Options: 'male', 'female', 'neutral'
+
+obj_list = ['3DScan_118_03_mesh_open.obj',"3DScan_107_03_x2_mesh_open.obj",
+            "3DScan_010_03_mesh_open.obj","3DScan_009_03_mesh_open.obj"]
+
+gender_list = ["male", "male","female","female"] 
+
+obj_file_name = obj_list[3]  # Select the first object from the list
+gender = gender_list[3]  # Select the corresponding
 
 #obj_file_name = "pilot_3DScan.obj"
 #input_dir = "input/pilot_3DScan"
-gender = 'female'
+# gender = 'female'
 
-obj_file_name = '3DScan_118_01_mesh_open.obj'
-input_dir = 'input/A_pose/'  # Directory containing the input OBJ file
+# obj_file_name = '3DScan_118_01_mesh_open.obj'
+# input_dir = 'input/A_pose/'  # Directory containing the input OBJ file
 
-gender = 'female'
+# gender = 'female'
 
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'

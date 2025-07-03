@@ -22,11 +22,25 @@ obj_file_name ="3DScan_009_03_mesh_open.obj"#'3DScan_118_03_mesh_open.obj'  # Ex
 
 
 input_dir = 'input/sit_pose/'  # Directory containing the input OBJ file
+
+input_dir = 'input/colored_meshes'
+obj_file_name = "s02_Grab_3_person0_frame0.ply"
 # Specify the gender for the body model
 gender = 'female'  # Options: 'male', 'female', 'neutral'
 
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
+
+
+input_dir = 'input/sit_pose/'  # Directory containing the input OBJ file
+
+obj_list = ['3DScan_118_03_mesh_open.obj',"3DScan_107_03_x2_mesh_open.obj",
+            "3DScan_010_03_mesh_open.obj","3DScan_009_03_mesh_open.obj"]
+
+gender_list = ["male", "male","female","female"] 
+
+obj_file_name = obj_list[3]  # Select the first object from the list
+gender = gender_list[0]  # Select the corresponding
 
 # Debug mode and iteration settings
 verbose = 1  # Set to True for verbose output, False for silent
@@ -261,7 +275,7 @@ def main():
     #smpl_vertices = optimized_mesh.vertices
   
     if(verbose):
-        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,shift_distance=0.3, verbose=verbose)
+        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,shift_distance=0, verbose=verbose)
 
 
 
