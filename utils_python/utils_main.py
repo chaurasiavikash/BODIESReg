@@ -3194,7 +3194,7 @@ def visualize_and_analyze_mesh_pointcloud(mesh, vertices, point_size=2.0, mesh_c
 # Example usage:
 # stats = visualize_and_analyze_mesh_pointcloud(your_mesh, your_vertices)
 #### code for projections and keypoint detections 
-def create_mesh_projections(mesh, obj_file_name,output_dir='.', resolution=800, add_calibration=True):
+def create_mesh_projections(mesh, output_dir='.', resolution=800, add_calibration=True):
     """
     Create front and side view projections from a mesh and return coordinate mapping info.
     

@@ -40,10 +40,15 @@ gender = gender_list[3]  # Select the corresponding
 # obj_file_name = '3DScan_118_01_mesh_open.obj'
 # input_dir = 'input/A_pose/'  # Directory containing the input OBJ file
 
+input_dir = 'input/colored_meshes'
+obj_file_name = "s02_Grab_3_person0_frame0.ply"
+obj_file_name  = "s04_Grab_5_person0_frame0.ply"
 # gender = 'female'
 
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
+
+
 
 # Debug mode and iteration settings
 verbose = 1  # Set to True for verbose output, False for silent

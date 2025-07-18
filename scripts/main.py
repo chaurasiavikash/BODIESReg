@@ -25,6 +25,7 @@ input_dir = 'input/sit_pose/'  # Directory containing the input OBJ file
 
 input_dir = 'input/colored_meshes'
 obj_file_name = "s02_Grab_3_person0_frame0.ply"
+obj_file_name  = "s04_Grab_5_person0_frame0.ply"
 # Specify the gender for the body model
 gender = 'female'  # Options: 'male', 'female', 'neutral'
 
@@ -32,15 +33,15 @@ gender = 'female'  # Options: 'male', 'female', 'neutral'
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
 
-input_dir = 'input/sit_pose/'  # Directory containing the input OBJ file
+# input_dir = 'input/sit_pose/'  # Directory containing the input OBJ file
 
-obj_list = ['3DScan_118_03_mesh_open.obj',"3DScan_107_03_x2_mesh_open.obj",
-            "3DScan_010_03_mesh_open.obj","3DScan_009_03_mesh_open.obj"]
+# obj_list = ['3DScan_118_03_mesh_open.obj',"3DScan_107_03_x2_mesh_open.obj",
+#             "3DScan_010_03_mesh_open.obj","3DScan_009_03_mesh_open.obj"]
 
-gender_list = ["male", "male","female","female"] 
+# gender_list = ["male", "male","female","female"] 
 
-obj_file_name = obj_list[3]  # Select the first object from the list
-gender = gender_list[0]  # Select the corresponding
+# obj_file_name = obj_list[3]  # Select the first object from the list
+# gender = gender_list[0]  # Select the corresponding
 
 # Debug mode and iteration settings
 verbose = 1  # Set to True for verbose output, False for silent
@@ -130,8 +131,7 @@ def main():
     print("################################") 
     projection_info = create_mesh_projections(
         transformed_mesh, 
-        obj_file_name,
-        output_dir= config.object_dir,
+               output_dir= config.object_dir,
         resolution=1200, 
        add_calibration=True
     )

@@ -875,6 +875,15 @@ input_dir = "input/pilot_3DScan"
 obj_file_name = "mri_freev.ply"
 #obj_file_name = "body_male_crouch.ply"
 input_dir = "input/" # Directory containing the input OBJ file
+
+input_dir = 'input/colored_meshes'
+obj_file_name = "s02_Grab_3_person0_frame0.ply"
+obj_file_name  = "s04_Grab_5_person0_frame0.ply"
+# Specify the gender for the body model
+gender = 'female'  # Options: 'male', 'female', 'neutral'
+
+
+
 # ## partial scan 
 # obj_file_name = '3DScan_118_03_mesh_open_legs.obj'
 # input_dir = "input/partial_scan/" 
