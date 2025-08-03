@@ -46,7 +46,7 @@ model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
 # Debug mode and iteration settings
 verbose = 0  # Set to True for verbose output, False for silent
-num_iterations = 6000  # Number of registration iterations
+num_iterations = 4000  # Number of registration iterations
 
 # Downsampling settings for point cloud optimization
 downsampling = None#100000  # Target number of points after downsampling (None for no downsampling)
@@ -349,14 +349,31 @@ def main():
     #     shift_distance=1.0, verbose = verbose  # Distance to separate the point clouds
     # )
   
- 
-
 import os
 import glob
 import time
+import gc
+
+def aggressive_gpu_cleanup():
+    """Aggressive cleanup of GPU memory"""
+    # Delete all CUDA tensors
+    for obj in gc.get_objects():
+        try:
+            if torch.is_tensor(obj) and obj.is_cuda:
+                del obj
+            elif hasattr(obj, 'data') and torch.is_tensor(obj.data) and obj.data.is_cuda:
+                del obj
+        except:
+            pass
+    
+    # Multiple rounds of cleanup
+    for _ in range(3):
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            torch.cuda.synchronize()
 
 input_dir = 'input/colored_meshes'
-
 ply_folder = 'input/colored_meshes'
 # Get all PLY files
 ply_files = glob.glob(os.path.join(ply_folder, "*.ply"))
@@ -377,6 +394,13 @@ for i, ply_file_path in enumerate(ply_files, 1):
     # Status header
     print(f"\n[{i}/{total_files}] Processing: {obj_file_name}")
     print(f"Progress: {i/total_files*100:.1f}% | Remaining: {total_files - i} files")
+    
+    # Clean GPU memory BEFORE processing each file
+    aggressive_gpu_cleanup()
+    
+    # Print GPU memory status before processing
+    if torch.cuda.is_available():
+        print(f"GPU memory before: {torch.cuda.memory_allocated() / 1e9:.3f} GB")
     
     try:
         # Your processing code
@@ -408,6 +432,32 @@ for i, ply_file_path in enumerate(ply_files, 1):
         print(f"✗ FAILED: {obj_file_name}")
         print(f"   Error: {str(e)}")
         print(f"📊 Status: {processed_count} done, {failed_count} failed, {total_files - i} remaining")
+    
+    finally:
+        # CRITICAL: Clean up after each file, whether success or failure
+        # Delete the config object explicitly
+        try:
+            del config
+        except:
+            pass
+        
+        # Aggressive GPU cleanup after processing
+        aggressive_gpu_cleanup()
+        
+        # Force Python to release memory to OS (Linux only)
+        try:
+            import ctypes
+            libc = ctypes.CDLL("libc.so.6")
+            libc.malloc_trim(0)
+        except:
+            pass
+        
+        # Print GPU memory status after cleanup
+        if torch.cuda.is_available():
+            print(f"GPU memory after cleanup: {torch.cuda.memory_allocated() / 1e9:.3f} GB")
+        
+        # Optional: Small delay to ensure cleanup completes
+        time.sleep(0.5)
 
 print("\n" + "="*60)
 print("🎉 PROCESSING COMPLETE!")
@@ -429,7 +479,5 @@ if failed_files:
         print(f"   - {failed_file}")
 else:
     print(f"\n🎯 All files processed successfully!")
-
-
 
 

@@ -82,3 +82,7 @@ input/
 
 # Ignore VTK files
 *.vtk
+
+*.txt
+*.csv
+*.out

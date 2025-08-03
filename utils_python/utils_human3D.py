@@ -131,6 +131,9 @@ class Config:
         self.template_segmentation =os.path.join(self.support_dir,  'json_files',  'smpl_vert_segmentation.json')
         self.body_parts_joints_path  = os.path.join(self.support_dir,  'json_files', 'body_parts_to_joints.json')
         # Model and optimization settings
+        self.colors_file = os.path.join(self.support_dir,  'json_files',  'smpl_part_colors.json')
+        self.smpl_faces = os.path.join(self.support_dir, 'pretrained_models',  'smpl_faces.npy')
+
         self.num_betas = 300
         self.num_dmpls = 16
         self.subject_gender = gender
@@ -185,6 +188,7 @@ class Config:
         # Set up all file paths within this directory
         self.parameter_file = os.path.join(object_dir, "parameters.pt")
         self.correspondence_file = os.path.join(object_dir, "correspondence.npy")
+        self.correspondence_file_smpl = os.path.join(object_dir, "correspondence_smpl.npy")
         self.error_file = os.path.join(object_dir, "error.png")
         self.joints_original_path = os.path.join(object_dir, "joints_original.json")
         self.joints_smpl_path = os.path.join(object_dir, "joints_smpl.json")
@@ -1388,7 +1392,7 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
         
 
         input_count = len(input_vertices)
-        target_count = len(input_vertices)
+        target_count = len(smpl_vertices)
     
         # Check if the mesh has vertex colors
         # Note: Not all formats support vertex colors (e.g., STL doesn't)
@@ -3024,11 +3028,11 @@ def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, verbose
     centroid_1_shifted[0] -= shift_distance
     centroid_2_shifted[0] += shift_distance
     
-    # Plot centroids
-    ax.scatter(centroid_1_shifted[0], centroid_1_shifted[1], centroid_1_shifted[2], 
-               c='black', s=30, label='Centroid 1')
-    ax.scatter(centroid_2_shifted[0], centroid_2_shifted[1], centroid_2_shifted[2], 
-               c='black', s=30, label='Centroid 2')
+    # # Plot centroids
+    # ax.scatter(centroid_1_shifted[0], centroid_1_shifted[1], centroid_1_shifted[2], 
+    #            c='black', s=30, label='Centroid 1')
+    # ax.scatter(centroid_2_shifted[0], centroid_2_shifted[1], centroid_2_shifted[2], 
+    #            c='black', s=30, label='Centroid 2')
     
     # Set labels and title
     ax.set_xlabel('X')
@@ -6851,7 +6855,7 @@ def spatial_filter_correspondence(smpl_vertices, aligned_input_vertices, scale_f
     n_smpl_vertices = smpl_vertices.shape[0]
     n_input_vertices = aligned_input_vertices.shape[0]
     
-    print(f"Finding correspondence between {n_smpl_vertices} SMPL vertices and {n_input_vertices} input vertices")
+    #print(f"Finding correspondence between {n_smpl_vertices} SMPL vertices and {n_input_vertices} input vertices")
     start_time = time.time()
     
     # Calculate model height and search scale
@@ -6860,8 +6864,8 @@ def spatial_filter_correspondence(smpl_vertices, aligned_input_vertices, scale_f
     model_height = max_z - min_z
     search_scale = model_height / scale_factor
     
-    print(f"Model height: {model_height:.4f}")
-    print(f"Search scale: {search_scale:.4f}")
+    #print(f"Model height: {model_height:.4f}")
+    #print(f"Search scale: {search_scale:.4f}")
     
     # Initialize correspondence array
     correspondence = np.full(n_smpl_vertices, -1, dtype=np.int32)
@@ -6876,7 +6880,7 @@ def spatial_filter_correspondence(smpl_vertices, aligned_input_vertices, scale_f
     for i in range(n_smpl_vertices):
         if i % 100 == 0:  # Progress reporting
             elapsed = time.time() - start_time
-            print(f"Processing vertex {i}/{n_smpl_vertices} ({i/n_smpl_vertices*100:.1f}%) - Elapsed time: {elapsed:.2f}s")
+            #print(f"Processing vertex {i}/{n_smpl_vertices} ({i/n_smpl_vertices*100:.1f}%) - Elapsed time: {elapsed:.2f}s")
         
         # Get current SMPL vertex coordinates
         x, y, z = smpl_vertices[i]
@@ -7428,7 +7432,7 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices
 
         ## Step 2. Saving segmented correspondences 
          
-        map_smpl_indices_with_correspondence('smpl_vert_segmentation.json', config.segmentation, correspondence)  
+        map_smpl_indices_with_correspondence(config.template_segmentation, config.segmentation, correspondence)  
         
         ## Step3. Saving registered vertices and smpl joints 
         #  

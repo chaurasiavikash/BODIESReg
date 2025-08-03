@@ -360,6 +360,7 @@ def filter_mesh_by_parts(vertices, faces, segmentation, included_parts=None, exc
     else:
         parts_to_use = list(segmentation.keys())
     
+    print(f"Parts to use: {len(parts_to_use)}")
     # Create a set of all vertices to include
     included_vertices = set()
     for part in parts_to_use:
@@ -707,7 +708,7 @@ def visualize_smpl_with_skeleton(config, show_skeleton=True):
     return visualize_smpl_exclude_parts(config, None, show_skeleton)
 
 
-def visualize_plain(config, exclude_parts=None, as_point_cloud=False, point_radius=0.005):
+def visualize_plain(config, excluded_parts=None, as_point_cloud=False, point_radius=0.005):
     """
     Visualize SMPL model with option to exclude specific body parts.
     
@@ -725,7 +726,7 @@ def visualize_plain(config, exclude_parts=None, as_point_cloud=False, point_radi
     start_time = time.time()
     
     # Set up file paths
-    vertices_file = config.input_vertices#config.smpl_vertices #"for_figure3.npy" #
+    vertices_file =  config.smpl_vertices #"for_figure3.npy" #
 
     segmentation_file = config.template_segmentation
     faces_file = config.smpl_faces
@@ -750,7 +751,7 @@ def visualize_plain(config, exclude_parts=None, as_point_cloud=False, point_radi
     filtered_vertices, filtered_faces, vertex_map = filter_mesh_by_parts(
         vertices, faces, segmentation, 
         included_parts=None, 
-        excluded_parts=exclude_parts
+        excluded_parts=excluded_parts
     )
     
     # Create a new mesh
@@ -850,31 +851,8 @@ def read_ply_vertices(filename):
     vertices = np.asarray(pcd.points)
      
     return vertices
-# Example usage:
-## object file name etc
-# model to use 
-obj_list = ['3DScan_118_03_mesh_open',"3DScan_107_01_x2_mesh_open",
-            "3DScan_010_01_mesh_open","3DScan_009_01_mesh_open"]
+ 
 
-gender_list = ["male", "male","female","female"] 
-
-obj_file_name = obj_list[3]
-gender = gender_list[3]
-
-input_dir = 'input/A_pose/'  # Directory containing the input OBJ file
-
-## for mri
-obj_file_name ='test.ply'  # Example: '3DScan_009_03_mesh_open_high_clean'
-
-input_dir = "input/MRI_data/" # Directory containing the input OBJ file
-
-obj_file_name = "pilot_3DScan.obj"
-input_dir = "input/pilot_3DScan"
-
-## for standup position 
-obj_file_name = "mri_freev.ply"
-#obj_file_name = "body_male_crouch.ply"
-input_dir = "input/" # Directory containing the input OBJ file
 
 input_dir = 'input/colored_meshes'
 obj_file_name = "s02_Grab_3_person0_frame0.ply"
@@ -883,10 +861,7 @@ obj_file_name  = "s04_Grab_5_person0_frame0.ply"
 gender = 'female'  # Options: 'male', 'female', 'neutral'
 
 
-
-# ## partial scan 
-# obj_file_name = '3DScan_118_03_mesh_open_legs.obj'
-# input_dir = "input/partial_scan/" 
+ 
 
 config = Config(obj_file_name=obj_file_name, input_dir=input_dir, gender=gender, model_name=model_name)
 
@@ -900,18 +875,18 @@ faces = np.load(config.smpl_faces)
 
 if __name__ == "__main__":
     # Define parts to exclude
-    exclude_parts =None# ['rightHand', 'leftHand','leftHandIndex1','rightHandIndex1']
+    excluded_parts =None# ['rightHand', 'leftHand','leftHandIndex1','rightHandIndex1']
     
     # Example usage
     #obj = visualize_smpl_exclude_parts(config,  exclude_parts=exclude_parts,show_skeleton=False)
     
     # plain point cloud 
 
-    obj = visualize_plain(config, exclude_parts=exclude_parts,as_point_cloud=True)
+    obj = visualize_plain(config, excluded_parts=excluded_parts,as_point_cloud=True)
     
     #obj = visualize_smpl(config, show_skeleton=True
     # Alternative: include only specific parts
-    include_parts =  ['leftUpLeg', 'leftArm']
+    included_parts =  ['leftUpLeg', 'leftArm']
     
     #obj = visualize_smpl_include_parts(config, include_parts, show_skeleton=False)
     

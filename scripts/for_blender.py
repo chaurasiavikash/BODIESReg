@@ -903,7 +903,7 @@ if __name__ == "__main__":
     exclude_parts =None# ['rightHand', 'leftHand','leftHandIndex1','rightHandIndex1']
     
     # Example usage
-    #obj = visualize_smpl_exclude_parts(config,  exclude_parts=exclude_parts,show_skeleton=False)
+    obj = visualize_smpl_exclude_parts(config,  exclude_parts=exclude_parts,show_skeleton=False)
     
     # plain point cloud 
 
