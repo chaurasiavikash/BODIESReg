@@ -1364,85 +1364,85 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
     
     return optimized_params
 ### mesh preprocessing code 
-def downsample_original_vertices(transformed_mesh, config, input_count, target_count):
-    # Step 1: Downsample if needed
-    if input_count > target_count:
-        try:
-            # Use PyMeshLab for decimation
-            ms = pymeshlab.MeshSet()
+# def downsample_original_vertices(transformed_mesh, config, input_count, target_count):
+#     # Step 1: Downsample if needed
+#     if input_count > target_count:
+#         try:
+#             # Use PyMeshLab for decimation
+#             ms = pymeshlab.MeshSet()
             
-            # CHANGE: Create a PyMeshLab mesh from Open3D mesh
-            if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
-                vertices = np.asarray(transformed_mesh.vertices)
-                faces = np.asarray(transformed_mesh.triangles)
-            else:  # It's a numpy array of vertices
-                vertices = transformed_mesh
-                # Load original mesh to get faces
-                original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
-                faces = np.asarray(original_mesh.triangles)
+#             # CHANGE: Create a PyMeshLab mesh from Open3D mesh
+#             if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
+#                 vertices = np.asarray(transformed_mesh.vertices)
+#                 faces = np.asarray(transformed_mesh.triangles)
+#             else:  # It's a numpy array of vertices
+#                 vertices = transformed_mesh
+#                 # Load original mesh to get faces
+#                 original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+#                 faces = np.asarray(original_mesh.triangles)
             
-            # Create mesh in PyMeshLab
-            m = pymeshlab.Mesh(vertex_matrix=vertices, face_matrix=faces)
-            ms.add_mesh(m)
+#             # Create mesh in PyMeshLab
+#             m = pymeshlab.Mesh(vertex_matrix=vertices, face_matrix=faces)
+#             ms.add_mesh(m)
             
-            # Apply decimation
-            ms.apply_filter(
-                'meshing_decimation_quadric_edge_collapse',
-                targetfacenum=target_count,
-                qualitythr=0.2,
-                preserveboundary=False,
-                preservetopology=False,
-                optimalplacement=True
-            )
+#             # Apply decimation
+#             ms.apply_filter(
+#                 'meshing_decimation_quadric_edge_collapse',
+#                 targetfacenum=target_count,
+#                 qualitythr=0.2,
+#                 preserveboundary=False,
+#                 preservetopology=False,
+#                 optimalplacement=True
+#             )
             
-            # Extract vertices directly
-            mesh = ms.current_mesh()
-            decimated_vertices = mesh.vertex_matrix()
-            print(f"After PyMeshLab decimation: {len(decimated_vertices)} vertices")
+#             # Extract vertices directly
+#             mesh = ms.current_mesh()
+#             decimated_vertices = mesh.vertex_matrix()
+#             print(f"After PyMeshLab decimation: {len(decimated_vertices)} vertices")
             
-        except Exception as e:
-            print(f"PyMeshLab decimation failed: {e}")
-            print("Using Open3D voxel downsampling instead")
+#         except Exception as e:
+#             print(f"PyMeshLab decimation failed: {e}")
+#             print("Using Open3D voxel downsampling instead")
             
-            # Create a point cloud for voxel downsampling
-            temp_pcd = o3d.geometry.PointCloud()
+#             # Create a point cloud for voxel downsampling
+#             temp_pcd = o3d.geometry.PointCloud()
             
-            # CHANGE: Handle both mesh and vertices input
-            if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
-                temp_pcd.points = transformed_mesh.vertices
-            else:  # It's a numpy array
-                temp_pcd.points = o3d.utility.Vector3dVector(transformed_mesh)
+#             # CHANGE: Handle both mesh and vertices input
+#             if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
+#                 temp_pcd.points = transformed_mesh.vertices
+#             else:  # It's a numpy array
+#                 temp_pcd.points = o3d.utility.Vector3dVector(transformed_mesh)
             
-            # Fallback to voxel downsampling
-            voxel_size = 0.01 * (input_count / target_count)**(1/3)
-            downsampled_pcd = temp_pcd.voxel_down_sample(voxel_size=voxel_size)
-            decimated_vertices = np.asarray(downsampled_pcd.points)
-            print(f"After voxel downsampling: {len(decimated_vertices)} vertices")
-    else:
-        # CHANGE: Handle both mesh and vertices input
-        if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
-            decimated_vertices = np.asarray(transformed_mesh.vertices)
-        else:  # It's a numpy array
-            decimated_vertices = transformed_mesh
+#             # Fallback to voxel downsampling
+#             voxel_size = 0.01 * (input_count / target_count)**(1/3)
+#             downsampled_pcd = temp_pcd.voxel_down_sample(voxel_size=voxel_size)
+#             decimated_vertices = np.asarray(downsampled_pcd.points)
+#             print(f"After voxel downsampling: {len(decimated_vertices)} vertices")
+#     else:
+#         # CHANGE: Handle both mesh and vertices input
+#         if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
+#             decimated_vertices = np.asarray(transformed_mesh.vertices)
+#         else:  # It's a numpy array
+#             decimated_vertices = transformed_mesh
     
-    # Step 2: Exact point count matching
-    current_count = len(decimated_vertices)
+#     # Step 2: Exact point count matching
+#     current_count = len(decimated_vertices)
     
-    if current_count > target_count:
-        # Downsample to exact count
-        indices = np.linspace(0, current_count-1, target_count, dtype=int)
-        matched_vertices = decimated_vertices[indices]
-    elif current_count < target_count:
-        # Upsample to exact count
-        to_add = target_count - current_count
-        indices = np.random.choice(current_count, to_add, replace=True)
-        noise = np.random.normal(0, 0.001, (to_add, 3))
-        extra_points = decimated_vertices[indices] + noise
-        matched_vertices = np.vstack([decimated_vertices, extra_points])
-    else:
-        matched_vertices = decimated_vertices
+#     if current_count > target_count:
+#         # Downsample to exact count
+#         indices = np.linspace(0, current_count-1, target_count, dtype=int)
+#         matched_vertices = decimated_vertices[indices]
+#     elif current_count < target_count:
+#         # Upsample to exact count
+#         to_add = target_count - current_count
+#         indices = np.random.choice(current_count, to_add, replace=True)
+#         noise = np.random.normal(0, 0.001, (to_add, 3))
+#         extra_points = decimated_vertices[indices] + noise
+#         matched_vertices = np.vstack([decimated_vertices, extra_points])
+#     else:
+#         matched_vertices = decimated_vertices
     
-    return matched_vertices
+#     return matched_vertices
 
 def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
     """
@@ -1932,7 +1932,7 @@ def translate_to_match_centroid(input1, input2, original):
         translated_input2 = translated_input2_np
     
     return translated_input1, translated_input2
-def apply_transformation_to_mesh_UI(mesh, transformation):
+def apply_transformation_to_mesh_UI(config,mesh, transformation,target_count=10000):
     """
     Apply a transformation to a mesh using parameters from VertexAlignerGUI.
     
@@ -2006,7 +2006,15 @@ def apply_transformation_to_mesh_UI(mesh, transformation):
     # Recalculate normals
     transformed_mesh.compute_vertex_normals()
     
-    return transformed_mesh
+    num_original_vertices = len(transformed_vertices)   ## number of vertices in the original mesh
+         
+    aligned_vertices = downsample_original_vertices(
+        transformed_mesh, config, num_original_vertices, target_count
+    )
+    ## derive aligned vertices from transformed_mesh 
+
+
+    return transformed_mesh, aligned_vertices
 
 def scale_vertices_using_bounding_box(input_vertices, target_vertices):
     """

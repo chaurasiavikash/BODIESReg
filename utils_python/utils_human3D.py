@@ -9446,4 +9446,60 @@ class FastRegPipeline:
         
         return results
 
- 
+
+
+
+
+import os
+import glob
+from pathlib import Path
+
+# Comprehensive mesh file support
+SUPPORTED_MESH_EXTENSIONS = ['.obj', '.ply', '.stl', '.off', '.gltf', '.glb']
+
+def discover_mesh_files(input_dir, verbose=True):
+    """
+    Discover all supported mesh files in a directory.
+    
+    Args:
+        input_dir: Directory to scan
+        verbose: Print file discovery details
+        
+    Returns:
+        dict: Dictionary with file types and their counts
+    """
+    mesh_files = []
+    file_types = {}
+    
+    # Scan for all supported extensions (case-insensitive)
+    for ext in SUPPORTED_MESH_EXTENSIONS:
+        # Lowercase
+        files_lower = glob.glob(os.path.join(input_dir, f"*{ext}"))
+        # Uppercase  
+        files_upper = glob.glob(os.path.join(input_dir, f"*{ext.upper()}"))
+        
+        all_files = files_lower + files_upper
+        mesh_files.extend(all_files)
+        
+        if all_files:
+            file_types[ext] = len(all_files)
+    
+    if verbose:
+        print(f"📁 Scanning directory: {input_dir}")
+        print(f"🔍 Found {len(mesh_files)} mesh files:")
+        for ext, count in file_types.items():
+            print(f"   {ext}: {count} files")
+        
+        # Show first few files as examples
+        if mesh_files:
+            print(f"\n📄 Example files:")
+            for i, file_path in enumerate(mesh_files[:5]):
+                print(f"   {i+1}. {os.path.basename(file_path)}")
+            if len(mesh_files) > 5:
+                print(f"   ... and {len(mesh_files) - 5} more files")
+    
+    return {
+        'files': mesh_files,
+        'types': file_types,
+        'total_count': len(mesh_files)
+    }
