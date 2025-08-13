@@ -8,18 +8,20 @@ from utils_python.utils_vertex_selection import *
 # ----------------------
  
 # Specify the input OBJ file (without extension) located in the support_data directory
-obj_file_name ='test.ply'  # Example: '3DScan_009_03_mesh_open_high_clean'
+### mri scan 
+obj_file_name ='test.ply'
+input_dir = "/home/vikash/Documents/FastReg/input/MRI_data/"
+output_dir = '/home/vikash/Desktop'
 
-input_dir = "input/MRI_data/" # Directory containing the input OBJ file
-# Specify the gender for the body model
-gender = 'male'  # Options: 'male', 'female', 'neutral'
+gender = 'male'
+
 
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
 # Debug mode and iteration settings
 verbose = 1  # Set to True for verbose output, False for silent
-num_iterations = 3000  # Number of registration iterations
+num_iterations = 1000  # Number of registration iterations
 
 # Downsampling settings for point cloud optimization
 downsampling =None#100000  # Target number of points after downsampling (None for no downsampling)
@@ -28,7 +30,7 @@ downsampling =None#100000  # Target number of points after downsampling (None fo
 # Configuration Setup
 # ----------------------
 # Initialize configuration with user inputs
-config = Config(obj_file_name=obj_file_name, input_dir=input_dir, gender=gender, model_name=model_name)
+config = Config(obj_file_name=obj_file_name, input_dir=input_dir, output_dir=output_dir,gender=gender, model_name=model_name)
 
 # specifiy the path of the input mesh 
  
@@ -77,10 +79,7 @@ def main():
     else:
         print("No saved transformations found - performing new alignment")
         # Perform alignment and transformation from scratch
-        aligned_input_vertices, original_vertices, _, transformed_mesh, transformation_params = load_align_and_transform_mesh_with_mass_preservation(
-            config, 
-            smpl_vertices0 
-        )
+        aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
         
         # -----------------------------------------------------------------------------
         # Step 3: Interactive alignment refinement
@@ -91,8 +90,8 @@ def main():
         
         # Create and run the alignment GUI
         aligner = VertexAlignerGUI(aligned_input_vertices, smpl_vertices0)
-        aligned_input_vertices, transformation_UI = aligner.run()
-        transformed_mesh = apply_transformation_to_mesh_UI(transformed_mesh, transformation_UI)
+        _, transformation_UI = aligner.run()
+        transformed_mesh, aligned_input_vertices = apply_transformation_to_mesh_UI(config,transformed_mesh,transformation_UI,target_count = 10000)
 
     # -----------------------------------------------------------------------------
     # Step 4: Initial translation optimization

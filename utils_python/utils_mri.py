@@ -111,27 +111,37 @@ colors = {
 # Configuration parameters
 import os
 
+ 
 class Config:
     """Configuration class to hold all parameters."""
     
-    def __init__(self, obj_file_name, input_dir, gender, model_name):
+    def __init__(self, obj_file_name, input_dir, output_dir, gender, model_name):
         # Base path setup
         project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
         
         # Key directories
         self.support_dir = os.path.join(project_root, 'support_data')
-        self.input_dir = os.path.join(project_root, input_dir)
+
+        self.input_dir = input_dir#os.path.join(project_root, input_dir)
         self.results_dir = os.path.join(project_root, 'results')
+
+        if output_dir is not None:
+            self.results_dir = output_dir
+         
+
         self.html_folder = os.path.join(project_root, 'utils_html')
         
         # Data and model files
-        self.amass_npz_fname        = os.path.join(self.support_dir,  'pretrained_models', 'dmpl_sample.npz')
-        self.vposer_expr_dir        = os.path.join(self.support_dir,    'vposer_v2_05')
-        self.vposer_body_model_dir  = os.path.join(self.support_dir, 'body_models', model_name, gender, 'model.npz')
-        self.pose_detection_model   = os.path.join(self.support_dir,  'pretrained_models', 'pose_landmarker_heavy.task')
-        self.segmentation_json      = os.path.join(self.support_dir,  'json_files', 'smpl_vert_segmentation.json')
-        self.MRI_parameters         = os.path.join(self.support_dir,  'pretrained_models', 'transformations_MRI.json')
+        self.amass_npz_fname = os.path.join(self.support_dir,  'pretrained_models', 'dmpl_sample.npz')
+        self.vposer_expr_dir = os.path.join(self.support_dir,    'vposer_v2_05')
+        self.vposer_body_model_dir = os.path.join(self.support_dir, 'body_models', model_name, gender, 'model.npz')
+        self.pose_detection_model = os.path.join(self.support_dir,  'pretrained_models', 'pose_landmarker_heavy.task')
+        self.template_segmentation =os.path.join(self.support_dir,  'json_files',  'smpl_vert_segmentation.json')
+        self.body_parts_joints_path  = os.path.join(self.support_dir,  'json_files', 'body_parts_to_joints.json')
         # Model and optimization settings
+        self.colors_file = os.path.join(self.support_dir,  'json_files',  'smpl_part_colors.json')
+        self.smpl_faces = os.path.join(self.support_dir, 'pretrained_models',  'smpl_faces.npy')
+
         self.num_betas = 300
         self.num_dmpls = 16
         self.subject_gender = gender
@@ -153,11 +163,12 @@ class Config:
         'root_orient': 0.5,   # Low-moderate penalty for root orientation
         'dmpls': 0.1,        # Low penalty for dmpls
         }
+        
  
 
         self.file_name = obj_file_name
         self.obj_file = os.path.join(self.input_dir, obj_file_name)
-        self.downsampled_file = os.path.join(self.input_dir, obj_file_name,"_downsample.obj") 
+        self.downsampled_file = f"{self.support_dir}{obj_file_name}_downsample.obj"
 
         # Set up result paths
         os.makedirs(self.results_dir, exist_ok=True)
@@ -185,18 +196,28 @@ class Config:
         self.object_dir = object_dir
         # Set up all file paths within this directory
         self.parameter_file = os.path.join(object_dir, "parameters.pt")
-        self.correspondence_file = os.path.join(object_dir, "correspondence.npy")
+        ## correspondence between smpl and original vertices
+        self.correspondence_original_smpl = os.path.join(object_dir, "correspondence_original_smpl.npy")
+        ## correspondence between smpl and aligned vertices
+        self.correspondence_aligned_smpl = os.path.join(object_dir, "correspondence_aligned_smpl.npy")
         self.error_file = os.path.join(object_dir, "error.png")
         self.joints_original_path = os.path.join(object_dir, "joints_original.json")
         self.joints_smpl_path = os.path.join(object_dir, "joints_smpl.json")
         self.registered_vertices = os.path.join(object_dir, "vertices.npy")
         self.smpl_vertices = os.path.join(object_dir, "smpl_vertices.npy")
+        self.aligned_vertices = os.path.join(object_dir, "aligned_vertices.npy")
         self.smpl_object = os.path.join(object_dir, "smpl_object.obj")
         self.segmentation = os.path.join(object_dir, "segmentation.json")
         self.segmentation_reduced = os.path.join(object_dir, "segmentation_reduced.json")
         self.processed_data = os.path.join(object_dir, "processed_data.json")
         self.final_registration = os.path.join(object_dir, "original_registration_cloud.png")
-        
+        # error files
+        self.chamfer_distance_file = os.path.join(object_dir, "chamfer_distance.txt")
+        self.hausdroff_distance_file = os.path.join(object_dir, "hausdroff_distance.txt")
+        self.rms_error_file = os.path.join(object_dir, "rms_error.txt")
+        self.v2v_error_path = os.path.join(object_dir, "v2v_error.txt")
+        self.volume_error_file = os.path.join(object_dir, "volume_error.txt")
+          
     def _setup_model_paths(self):
         """Set up paths for model files and weights."""
         # Model checkpoint and weights
@@ -293,6 +314,7 @@ class Config:
     def __repr__(self):
         """Representation of the configuration."""
         return self.__str__()
+ 
 
 print_gpu_memory()
 
@@ -1409,276 +1431,445 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
     return optimized_params
 ### mesh preprocessing code 
  
+def apply_transformation_to_mesh_UI(config,mesh, transformation,target_count=10000):
+    """
+    Apply a transformation to a mesh using parameters from VertexAlignerGUI.
+    
+    Args:
+        mesh: Open3D mesh object to transform
+        transformation: Dictionary containing transformation parameters
+            'translation': [tx, ty, tz] - optional
+            'rotation': [rx, ry, rz] in radians - optional
+            'scale': scale factor - optional
+        
+    Returns:
+        transformed_mesh: Transformed Open3D mesh
+    """
+    import numpy as np
+    import copy
+    import open3d as o3d
+    
+    # Create a deep copy of the mesh to avoid modifying the original
+    transformed_mesh = copy.deepcopy(mesh)
+    
+    # Get mesh vertices as numpy array
+    vertices = np.asarray(transformed_mesh.vertices)
+    
+    # Calculate centroid once for use in rotation and scaling
+    centroid = np.mean(vertices, axis=0)
+    
+    # Initialize transformed vertices with original
+    transformed_vertices = vertices.copy()
+    
+    # Apply scale if present
+    if 'scale' in transformation and transformation['scale'] != 1.0:
+        scale_factor = transformation['scale']
+        transformed_vertices = (transformed_vertices - centroid) * scale_factor + centroid
+    
+    # Apply rotation if present
+    if 'rotation' in transformation and any(r != 0 for r in transformation['rotation']):
+        rotation = transformation['rotation']
+        
+        # Create rotation matrices for X, Y, and Z axes
+        rx = np.array([
+            [1, 0, 0],
+            [0, np.cos(rotation[0]), -np.sin(rotation[0])],
+            [0, np.sin(rotation[0]), np.cos(rotation[0])]
+        ])
+        
+        ry = np.array([
+            [np.cos(rotation[1]), 0, np.sin(rotation[1])],
+            [0, 1, 0],
+            [-np.sin(rotation[1]), 0, np.cos(rotation[1])]
+        ])
+        
+        rz = np.array([
+            [np.cos(rotation[2]), -np.sin(rotation[2]), 0],
+            [np.sin(rotation[2]), np.cos(rotation[2]), 0],
+            [0, 0, 1]
+        ])
+        
+        # Combine the rotations (order: XYZ)
+        R = rz @ ry @ rx
+        
+        # Apply rotation around centroid
+        transformed_vertices = (transformed_vertices - centroid) @ R.T + centroid
+    
+    # Apply translation if present
+    if 'translation' in transformation and any(t != 0 for t in transformation['translation']):
+        transformed_vertices += np.array(transformation['translation'])
+    
+    # Update the mesh with transformed vertices
+    transformed_mesh.vertices = o3d.utility.Vector3dVector(transformed_vertices)
+    
+    # Recalculate normals
+    transformed_mesh.compute_vertex_normals()
+    
+    num_original_vertices = len(transformed_vertices)   ## number of vertices in the original mesh
+         
+    aligned_vertices = downsample_original_vertices(
+        transformed_mesh, config, num_original_vertices, target_count
+    )
+    ## derive aligned vertices from transformed_mesh 
 
+
+    return transformed_mesh, aligned_vertices
+
+def scale_vertices_using_bounding_box(input_vertices, target_vertices):
+    """
+    Scale input vertices to match the bounding box dimensions of target vertices.
+    Both sets of vertices should already be roughly aligned in terms of position.
+    
+    Args:
+        input_vertices: Numpy array of shape (N, 3) containing the input vertices to scale
+        target_vertices: Numpy array of shape (M, 3) containing the target vertices
+        
+    Returns:
+        scaled_vertices: Numpy array of shape (N, 3) containing the scaled input vertices
+    """
+    import numpy as np
+    import copy
+    
+    # Make a copy of the input vertices to avoid modifying the original
+    scaled_vertices = copy.deepcopy(input_vertices)
+    
+    # Compute bounding boxes
+    input_min = np.min(input_vertices, axis=0)
+    input_max = np.max(input_vertices, axis=0)
+    input_bbox_size = input_max - input_min
+    input_centroid = (input_max + input_min) / 2
+    
+    target_min = np.min(target_vertices, axis=0)
+    target_max = np.max(target_vertices, axis=0)
+    target_bbox_size = target_max - target_min
+    target_centroid = (target_max + target_min) / 2
+    
+    # Compute scale factors for each dimension
+    scale_factors = target_bbox_size / input_bbox_size
+    
+    # Option 1: Use different scale factors for each dimension
+    # This might distort the shape but ensures tight fit on all axes
+    
+    # Option 2: Use the average scale factor for all dimensions
+    # This preserves the shape but might not fit as tightly
+    avg_scale = np.mean(scale_factors)
+    
+    # Option 3: Use the minimum scale factor to ensure the input fits within target
+    min_scale = np.min(scale_factors)
+    
+    # Option 4: Use the scale factor for the primary dimension (usually height/Y)
+    height_scale = scale_factors[1]  # Y-axis scale factor
+    
+    # Print information about different scaling options
+    print(f"Bounding box scaling options:")
+    print(f"  Per-axis scale factors: {scale_factors}")
+    print(f"  Average scale factor: {avg_scale:.4f}")
+    print(f"  Minimum scale factor: {min_scale:.4f}")
+    print(f"  Height scale factor: {height_scale:.4f}")
+    
+    # Choose the scaling method (can be changed based on your requirements)
+    # For human bodies, using the height (Y-axis) scale often works well
+    chosen_scale = height_scale
+    print(f"Using scale factor: {chosen_scale:.4f}")
+    
+    # Center the input vertices on their centroid
+    centered_vertices = input_vertices - input_centroid
+    
+    # Scale the centered vertices
+    scaled_centered_vertices = centered_vertices * chosen_scale
+    
+    # Recenter on the target centroid
+    scaled_vertices = scaled_centered_vertices + target_centroid
+    
+    # Compute and print the scaling results
+    result_min = np.min(scaled_vertices, axis=0)
+    result_max = np.max(scaled_vertices, axis=0)
+    result_size = result_max - result_min
+    
+    print(f"\nScaling results:")
+    print(f"  Input size: {input_bbox_size}")
+    print(f"  Target size: {target_bbox_size}")
+    print(f"  Result size: {result_size}")
+    print(f"  Size ratio (result/target): {result_size/target_bbox_size}")
+    
+    return scaled_vertices
+
+import pymeshlab
+ 
 def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
     """
-    Load a mesh file, align it with SMPL mesh, and create a transformed mesh
-    with mass preservation scaling.
+    Optimized version that eliminates redundant downsampling operations.
+    
+    Pipeline:
+    1. Load original mesh (high resolution)
+    2. Downsample once for alignment calculation 
+    3. Calculate alignment parameters using downsampled data
+    4. Apply transformation to original high-res mesh
+    5. Downsample the transformed mesh to get final aligned vertices
     
     Args:
         config: Configuration object
         smpl_vertices: Vertices of the SMPL mesh for alignment
         
     Returns:
-        aligned_input_vertices: Aligned input vertices (point-to-point with SMPL)
+        aligned_input_vertices: Final downsampled aligned vertices
         original_vertices: Original untransformed vertices
         transformed_mesh: Open3D mesh object with all transformations applied
         transformation_params: Combined transformation parameters
     """
     import open3d as o3d
     import numpy as np
-    import pymeshlab
-    import copy
     from scipy.spatial import ConvexHull
     
     print(f"Loading mesh file: {config.obj_file}")
     
-
-
-    # Get file extension to determine file type
-    extension = config.obj_file.split('.')[-1].lower()  # Convert to lowercase for consistency
+    # Step 1: Load original mesh (high resolution)
+    extension = config.obj_file.split('.')[-1].lower()
     
-    
-    # Load the mesh based on file extension
     if extension in ['obj', 'ply', 'stl', 'off', 'gltf', 'glb']:
-        # Open3D supports these formats natively
-
-         
         original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
-        input_vertices = np.asarray(original_mesh.vertices)
-        original_vertices = input_vertices.copy()  # Save original vertices
+        original_vertices = np.asarray(original_mesh.vertices)
+        original_faces = np.asarray(original_mesh.triangles)
         
-
-        input_count = len(input_vertices)
-        target_count = len(smpl_vertices)
-    
-        # Check if the mesh has vertex colors
-        # Note: Not all formats support vertex colors (e.g., STL doesn't)
+        # Handle colors
         has_colors = original_mesh.has_vertex_colors()
         if has_colors:
             print(f"Original {extension} mesh has vertex colors - these will be preserved")
             original_colors = np.asarray(original_mesh.vertex_colors)
         else:
             print(f"Original {extension} mesh does not have vertex colors")
-            # If you need colors for your pipeline, you could set default ones here
-            # original_mesh.paint_uniform_color([0.5, 0.5, 0.5])  # Gray default
-            # original_colors = np.asarray(original_mesh.vertex_colors)
+            original_colors = None
     else:
-        print(f"Unsupported file format: {extension}")
+        raise ValueError(f"Unsupported file format: {extension}")
 
-    
+    input_count = len(original_vertices)
+    target_count = 10000
     print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
     
-    # Step 1: Downsample if needed
+    # Step 2: Downsample ONCE for alignment calculation (if needed)
     if input_count > target_count:
-        try:
-            # Use PyMeshLab for decimation
-            ms = pymeshlab.MeshSet()
-            ms.load_new_mesh(config.obj_file)
-            
-            # Apply decimation
-            ms.apply_filter(
-                'meshing_decimation_quadric_edge_collapse',
-                targetfacenum=target_count,
-                qualitythr=0.2,
-                preserveboundary=False,
-                preservetopology=False,
-                optimalplacement=True
-            )
-            
-            # Extract vertices directly
-            mesh = ms.current_mesh()
-            decimated_vertices = mesh.vertex_matrix()
-            print(f"After PyMeshLab decimation: {len(decimated_vertices)} vertices")
-            
-        except Exception as e:
-            print(f"PyMeshLab decimation failed: {e}")
-            print("Using Open3D voxel downsampling instead")
-            
-            # Create a point cloud for voxel downsampling
-            temp_pcd = o3d.geometry.PointCloud()
-            temp_pcd.points = o3d.utility.Vector3dVector(input_vertices)
-            
-            # Fallback to voxel downsampling
-            voxel_size = 0.01 * (input_count / target_count)**(1/3)
-            downsampled_pcd = temp_pcd.voxel_down_sample(voxel_size=voxel_size)
-            decimated_vertices = np.asarray(downsampled_pcd.points)
-            print(f"After voxel downsampling: {len(decimated_vertices)} vertices")
+        print("Downsampling for alignment calculation...")
+        downsampled_for_alignment = downsample_original_vertices(
+            original_vertices, config, input_count, target_count
+        )
     else:
-        decimated_vertices = input_vertices
+        downsampled_for_alignment = original_vertices.copy()
     
-    # Step 2: Exact point count matching
-    current_count = len(decimated_vertices)
+    # Step 3: Calculate alignment parameters using downsampled data
+    print("Calculating alignment parameters...")
+    aligned_vertices_temp, transform_params = align_and_get_transform(
+        downsampled_for_alignment, smpl_vertices
+    )
     
-    if current_count > target_count:
-        # Downsample to exact count
-        indices = np.linspace(0, current_count-1, target_count, dtype=int)
-        matched_vertices = decimated_vertices[indices]
-    elif current_count < target_count:
-        # Upsample to exact count
-        to_add = target_count - current_count
-        indices = np.random.choice(current_count, to_add, replace=True)
-        noise = np.random.normal(0, 0.001, (to_add, 3))
-        extra_points = decimated_vertices[indices] + noise
-        matched_vertices = np.vstack([decimated_vertices, extra_points])
-    else:
-        matched_vertices = decimated_vertices
-    
-    print(f"Matched point cloud has {len(matched_vertices)} vertices")
-    
-    # Step 3: Alignment and get transformation parameters
-    aligned_vertices, transform_params = align_and_get_transform(matched_vertices, smpl_vertices)
-    
-    print(f"Aligned input to match SMPL orientation")
-    
-    # Step 4: Apply mass-preserving scaling to aligned vertices
-    print("Applying mass-preserving scaling...")
-    
-    # Calculate height-matching scale (using z-axis height)
-    try:
-        # Get z-axis heights
-        input_zmin = np.min(aligned_vertices[:, 2])
-        input_zmax = np.max(aligned_vertices[:, 2])
-        input_height = input_zmax - input_zmin
-
-        target_zmin = np.min(smpl_vertices[:, 2])
-        target_zmax = np.max(smpl_vertices[:, 2])
-        target_height = target_zmax - target_zmin
-
-        # Calculate height ratio for scaling
-        height_scale_factor = target_height / input_height
-        print(f"Height-matching scale factor: {height_scale_factor:.4f}")
-
-        # Get original centroids
-        input_centroid = np.mean(aligned_vertices, axis=0)
-        target_centroid = np.mean(smpl_vertices, axis=0)
-
-        # Apply the scaling (but not translation yet)
-        centered = aligned_vertices - input_centroid
-        scaled_aligned = centered * height_scale_factor
-
-        # Calculate final translation to match centroids
-        final_aligned = scaled_aligned + target_centroid
-
-        # Verify alignment of centroids
-        final_centroid = np.mean(final_aligned, axis=0)
-        centroid_error = np.linalg.norm(final_centroid - target_centroid)
-        print(f"Centroid alignment error: {centroid_error:.9f}")
-
-        # Store parameters in the transformation dict
-        transform_params['mass_scale_factor'] = height_scale_factor  # Reusing same param name for compatibility
-        transform_params['scale_method'] = 'height_matching'
-        transform_params['input_height'] = input_height
-        transform_params['target_height'] = target_height
-        transform_params['centroid_error'] = centroid_error
-
-    except Exception as e:
-        print(f"Height calculation failed: {e}")
-        print("Falling back to original method")
-    
-    # Your original fallback method here
-    
-    # Update aligned vertices with the mass-preserved version
-    aligned_vertices = final_aligned
-    
-    mass_scale_factor = height_scale_factor
-    # Step 5: Update scale factor to include both alignment and mass-preservation
-    total_scale_factor = transform_params['scale_factor'] * height_scale_factor
-    transform_params['total_scale_factor'] = total_scale_factor
-    
-    # Step 6: Apply all transformations to original mesh to create transformed mesh
-    print("Applying complete transformation to create transformed mesh...")
-    
-    # Extract transformation parameters
-    source_centroid = transform_params['source_centroid']
-    rotation_matrix1 = transform_params['rotation_matrix1']
-    rotation_matrix2 = transform_params['rotation_matrix2']
-    rotation_matrix3 = transform_params['rotation_matrix3']
-    scale_factor = transform_params['scale_factor']
-    
-    # Apply transformation steps to original vertices
-    # 1. Center vertices
-    centered_vertices = original_vertices - source_centroid
-    
-    # 2. Apply rotations
-    rotated_vertices = centered_vertices @ rotation_matrix1.T
-    twice_rotated_vertices = rotated_vertices @ rotation_matrix2.T
-    thrice_rotated_vertices = twice_rotated_vertices @ rotation_matrix3.T
-    
-    # 3. Apply original scaling
-    scaled_vertices = thrice_rotated_vertices * scale_factor
-    
-    # 4. Apply final translation based on alignment method
-    if 'minmax_translation' in transform_params:
-        # Using min-max centroid alignment
-        minmax_translation = transform_params['minmax_translation']
-        intermediate_vertices = scaled_vertices + minmax_translation
-        print(f"Using min-max centroid alignment with translation: {minmax_translation}")
-    elif 'min_values_offset' in transform_params and transform_params['min_values_offset'] is not None:
-        # Using min values alignment
-        min_values_offset = transform_params['min_values_offset']
-        intermediate_vertices = scaled_vertices + min_values_offset
-        print("Using min values alignment")
-    else:
-        # Using central axis alignment
-        if 'central_axis' in transform_params and 'alignment_offset' in transform_params:
-            central_axis = transform_params['central_axis']
-            alignment_offset = transform_params['alignment_offset']
-            offset_vector = alignment_offset * central_axis
-            intermediate_aligned = scaled_vertices + offset_vector
-        else:
-            # If using simplified alignment (just matching centroids)
-            intermediate_aligned = scaled_vertices
-            print("Using simplified centroid alignment")
+    # Step 4: Apply mass-preserving scaling calculation
+    print("Calculating mass-preserving scaling...")
+    # try:
+    #     input_hull = ConvexHull(aligned_vertices_temp)
+    #     target_hull = ConvexHull(smpl_vertices)
         
-        # Apply target centroid translation
-        target_centroid = transform_params['target_centroid']
-        intermediate_vertices = intermediate_aligned + target_centroid
-    
-    # 5. Apply any additional translations
-    if 'translations' in transform_params and transform_params['translations']:
-        print(f"Applying {len(transform_params['translations'])} additional translations")
+    #     volume_ratio = target_hull.volume / input_hull.volume
+    #     mass_scale_factor = volume_ratio ** (1/3)
+    #     print(f"Volume-preserving scale factor: {mass_scale_factor:.4f}")
         
-        # Apply all translations in order
-        for i, translation in enumerate(transform_params['translations']):
-            translation_vector = translation['vector']
-            print(f"  Translation {i+1}: {translation_vector} (direction: {translation['direction']}, amount: {translation['amount']})")
-            intermediate_vertices = intermediate_vertices + translation_vector
+    #     # Store mass-preserving parameters
+    #     transform_params['mass_scale_factor'] = mass_scale_factor
+    #     transform_params['mass_volume_ratio'] = volume_ratio
+        
+    # except Exception as e:
+    #     print(f"Convex hull calculation failed: {e}, using bounding box method")
+        
+    #     # Fallback to bounding box method
+    #     input_volume = np.prod(np.max(aligned_vertices_temp, axis=0) - np.min(aligned_vertices_temp, axis=0))
+    #     target_volume = np.prod(np.max(smpl_vertices, axis=0) - np.min(smpl_vertices, axis=0))
+        
+    #     volume_ratio = target_volume / input_volume
+    #     mass_scale_factor = volume_ratio ** (1/3)
+        
+    #     transform_params['mass_scale_factor'] = mass_scale_factor
+    #     transform_params['mass_volume_ratio'] = volume_ratio
+    #     transform_params['mass_method'] = 'bounding_box'
+    ## for mri scanning, we use bounding box logic
+    input_volume = np.prod(np.max(aligned_vertices_temp, axis=0) - np.min(aligned_vertices_temp, axis=0))
+    target_volume = np.prod(np.max(smpl_vertices, axis=0) - np.min(smpl_vertices, axis=0))
     
-    # 6. Apply mass-preserving scale transformation
-    intermediate_centroid = np.mean(intermediate_vertices, axis=0)
-    mass_centered = intermediate_vertices - intermediate_centroid
-    mass_scaled = mass_centered * mass_scale_factor
-    transformed_vertices = mass_scaled + target_centroid
+    volume_ratio = target_volume / input_volume
+    mass_scale_factor = volume_ratio ** (1/3)
     
-    # Create transformed mesh
+    transform_params['mass_scale_factor'] = mass_scale_factor
+    transform_params['mass_volume_ratio'] = volume_ratio
+    transform_params['mass_method'] = 'bounding_box'
+
+    # for mri scanning, we use bounding box logic
+    # Step 5: Apply ALL transformations to original high-resolution mesh
+    print("Applying complete transformation to high-resolution mesh...")
+    transformed_vertices = apply_full_transformation(original_vertices, transform_params, smpl_vertices)
+    
+    # Step 6: Create transformed mesh with high resolution
     transformed_mesh = o3d.geometry.TriangleMesh()
     transformed_mesh.vertices = o3d.utility.Vector3dVector(transformed_vertices)
     transformed_mesh.triangles = original_mesh.triangles
     
-    # Copy texture information if available
-    if hasattr(original_mesh, 'triangle_uvs') and len(original_mesh.triangle_uvs) > 0:
-        transformed_mesh.triangle_uvs = original_mesh.triangle_uvs
-    if hasattr(original_mesh, 'triangle_material_ids') and len(original_mesh.triangle_material_ids) > 0:
-        transformed_mesh.triangle_material_ids = original_mesh.triangle_material_ids
-    if hasattr(original_mesh, 'textures') and len(original_mesh.textures) > 0:
-        transformed_mesh.textures = original_mesh.textures
+    # Copy all mesh properties
+    copy_mesh_properties(original_mesh, transformed_mesh, original_colors)
     
-    # Apply colors
-    if has_colors:
-        # Use original colors
-        transformed_mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
+    # Step 7: Final downsample of transformed mesh to get aligned vertices
+    print("Final downsampling of transformed mesh...")
+
+    num_original_vertices = len(transformed_vertices)   ## number of vertices in the original mesh
+    
+     
+    aligned_vertices = downsample_original_vertices(
+        transformed_mesh, config, num_original_vertices, target_count
+    )
+    
+    ## if the original mesh is too dense, we dont need faces for creating solid images. so we will pass none in that case 
+    if  num_original_vertices > 30000:
+        original_faces = None
+     
+
+    print("Pipeline completed successfully!")
+    return aligned_vertices, original_vertices, original_colors, transformed_mesh, original_faces, transform_params
+
+
+def apply_full_transformation(vertices, transform_params, smpl_vertices):
+    """
+    Apply all transformations in sequence to vertices.
+    """
+    # Extract parameters
+    source_centroid = transform_params['source_centroid']
+    rotation_matrix1 = transform_params['rotation_matrix1']
+    rotation_matrix2 = transform_params['rotation_matrix2'] 
+    rotation_matrix3 = transform_params['rotation_matrix3']
+    scale_factor = transform_params['scale_factor']
+    mass_scale_factor = transform_params['mass_scale_factor']
+    target_centroid = np.mean(smpl_vertices, axis=0)
+    
+    # Sequential transformations
+    # 1. Center
+    centered = vertices - source_centroid
+    
+    # 2. Apply rotations
+    rotated = centered @ rotation_matrix1.T @ rotation_matrix2.T @ rotation_matrix3.T
+    
+    # 3. Apply original scaling
+    scaled = rotated * scale_factor
+    
+    # 4. Apply translation based on alignment method
+    if 'minmax_translation' in transform_params:
+        intermediate = scaled + transform_params['minmax_translation']
+    elif 'min_values_offset' in transform_params and transform_params['min_values_offset'] is not None:
+        intermediate = scaled + transform_params['min_values_offset']
+    else:
+        if 'central_axis' in transform_params and 'alignment_offset' in transform_params:
+            offset_vector = transform_params['alignment_offset'] * transform_params['central_axis']
+            intermediate = scaled + offset_vector + transform_params['target_centroid']
+        else:
+            intermediate = scaled + transform_params['target_centroid']
+    
+    # 5. Apply additional translations if any
+    if 'translations' in transform_params and transform_params['translations']:
+        for translation in transform_params['translations']:
+            intermediate += translation['vector']
+    
+    # 6. Apply mass-preserving scaling
+    intermediate_centroid = np.mean(intermediate, axis=0)
+    mass_centered = intermediate - intermediate_centroid
+    final_vertices = mass_centered * mass_scale_factor + target_centroid
+    
+    return final_vertices
+
+
+def copy_mesh_properties(source_mesh, target_mesh, original_colors):
+    """
+    Copy texture and color information from source to target mesh.
+    """
+    # Copy texture information if available
+    if hasattr(source_mesh, 'triangle_uvs') and len(source_mesh.triangle_uvs) > 0:
+        target_mesh.triangle_uvs = source_mesh.triangle_uvs
+    if hasattr(source_mesh, 'triangle_material_ids') and len(source_mesh.triangle_material_ids) > 0:
+        target_mesh.triangle_material_ids = source_mesh.triangle_material_ids
+    if hasattr(source_mesh, 'textures') and len(source_mesh.textures) > 0:
+        target_mesh.textures = source_mesh.textures
+    
+    # Handle colors
+    if original_colors is not None:
+        target_mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
+    else:
+        target_mesh.paint_uniform_color([0.5, 0.5, 0.5])
     
     # Compute normals
-    transformed_mesh.compute_vertex_normals()
+    target_mesh.compute_vertex_normals()
+
+
+def downsample_original_vertices(input_data, config, input_count, target_count):
+    """
+    Updated downsample function that handles both vertices and meshes efficiently.
+    """
+    if input_count <= target_count:
+        if hasattr(input_data, 'vertices'):
+            return np.asarray(input_data.vertices)
+        else:
+            return input_data.copy()
     
-    if has_colors == False:
-        # If no colors, set to gray
-        original_colors = transformed_mesh.paint_uniform_color([0.5, 0.5, 0.5])
+    try:
+        # Use PyMeshLab for quality decimation
+        ms = pymeshlab.MeshSet()
         
-    return aligned_vertices, original_vertices, original_colors,transformed_mesh, transform_params
-
-
+        if hasattr(input_data, 'vertices'):  # Open3D mesh
+            vertices = np.asarray(input_data.vertices)
+            faces = np.asarray(input_data.triangles)
+        else:  # numpy array of vertices
+            vertices = input_data
+            # Load original mesh to get faces
+            original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+            faces = np.asarray(original_mesh.triangles)
+        
+        # Create PyMeshLab mesh
+        m = pymeshlab.Mesh(vertex_matrix=vertices, face_matrix=faces)
+        ms.add_mesh(m)
+        
+        # Apply decimation
+        ms.apply_filter(
+            'meshing_decimation_quadric_edge_collapse',
+            targetfacenum=target_count,
+            qualitythr=0.2,
+            preserveboundary=False,
+            preservetopology=False,
+            optimalplacement=True
+        )
+        
+        # Extract vertices
+        mesh = ms.current_mesh()
+        decimated_vertices = mesh.vertex_matrix()
+        print(f"PyMeshLab decimation: {len(decimated_vertices)} vertices")
+        
+        # Exact count matching if needed
+        if len(decimated_vertices) != target_count:
+            current_count = len(decimated_vertices)
+            if current_count > target_count:
+                indices = np.linspace(0, current_count-1, target_count, dtype=int)
+                decimated_vertices = decimated_vertices[indices]
+            elif current_count < target_count:
+                to_add = target_count - current_count
+                indices = np.random.choice(current_count, to_add, replace=True)
+                noise = np.random.normal(0, 0.001, (to_add, 3))
+                extra_points = decimated_vertices[indices] + noise
+                decimated_vertices = np.vstack([decimated_vertices, extra_points])
+        
+        return decimated_vertices
+        
+    except Exception as e:
+        print(f"PyMeshLab failed: {e}, using fallback method")
+        
+        # Fallback to point cloud downsampling
+        if hasattr(input_data, 'vertices'):
+            vertices = np.asarray(input_data.vertices)
+        else:
+            vertices = input_data
+            
+        # Simple uniform sampling as fallback
+        indices = np.linspace(0, len(vertices)-1, target_count, dtype=int)
+        return vertices[indices]
 def load_vertices_and_mesh(config, smpl_vertices, desired_resolution=None):
     """
     Load a mesh file, align it with SMPL mesh, and create a transformed mesh
@@ -2113,81 +2304,7 @@ def translate_to_match_centroid(input1, input2, original):
         translated_input2 = translated_input2_np
     
     return translated_input1, translated_input2
-def apply_transformation_to_mesh_UI(mesh, transformation):
-    """
-    Apply a transformation to a mesh using parameters from VertexAlignerGUI.
-    
-    Args:
-        mesh: Open3D mesh object to transform
-        transformation: Dictionary containing transformation parameters
-            'translation': [tx, ty, tz] - optional
-            'rotation': [rx, ry, rz] in radians - optional
-            'scale': scale factor - optional
-        
-    Returns:
-        transformed_mesh: Transformed Open3D mesh
-    """
-    import numpy as np
-    import copy
-    import open3d as o3d
-    
-    # Create a deep copy of the mesh to avoid modifying the original
-    transformed_mesh = copy.deepcopy(mesh)
-    
-    # Get mesh vertices as numpy array
-    vertices = np.asarray(transformed_mesh.vertices)
-    
-    # Calculate centroid once for use in rotation and scaling
-    centroid = np.mean(vertices, axis=0)
-    
-    # Initialize transformed vertices with original
-    transformed_vertices = vertices.copy()
-    
-    # Apply scale if present
-    if 'scale' in transformation and transformation['scale'] != 1.0:
-        scale_factor = transformation['scale']
-        transformed_vertices = (transformed_vertices - centroid) * scale_factor + centroid
-    
-    # Apply rotation if present
-    if 'rotation' in transformation and any(r != 0 for r in transformation['rotation']):
-        rotation = transformation['rotation']
-        
-        # Create rotation matrices for X, Y, and Z axes
-        rx = np.array([
-            [1, 0, 0],
-            [0, np.cos(rotation[0]), -np.sin(rotation[0])],
-            [0, np.sin(rotation[0]), np.cos(rotation[0])]
-        ])
-        
-        ry = np.array([
-            [np.cos(rotation[1]), 0, np.sin(rotation[1])],
-            [0, 1, 0],
-            [-np.sin(rotation[1]), 0, np.cos(rotation[1])]
-        ])
-        
-        rz = np.array([
-            [np.cos(rotation[2]), -np.sin(rotation[2]), 0],
-            [np.sin(rotation[2]), np.cos(rotation[2]), 0],
-            [0, 0, 1]
-        ])
-        
-        # Combine the rotations (order: XYZ)
-        R = rz @ ry @ rx
-        
-        # Apply rotation around centroid
-        transformed_vertices = (transformed_vertices - centroid) @ R.T + centroid
-    
-    # Apply translation if present
-    if 'translation' in transformation and any(t != 0 for t in transformation['translation']):
-        transformed_vertices += np.array(transformation['translation'])
-    
-    # Update the mesh with transformed vertices
-    transformed_mesh.vertices = o3d.utility.Vector3dVector(transformed_vertices)
-    
-    # Recalculate normals
-    transformed_mesh.compute_vertex_normals()
-    
-    return transformed_mesh
+ 
 
 def scale_vertices_using_bounding_box(input_vertices, target_vertices):
     """
@@ -6868,7 +6985,24 @@ if os.path.exists("exit_visualization.signal"):
 import numpy as np
 import time
 
-def spatial_filter_correspondence(smpl_vertices, aligned_input_vertices, scale_factor=50.0):
+
+def spatial_filter_correspondence(smpl_vertices, input_vertices, scale_factor=50.0, density_threshold=30000 ):
+    num_vertices = len(input_vertices)
+    
+    # for speed and accuracy, we deploy two different spatial filtering methods
+    # 1. spatial filtering with a fixed search radius (spatial_filter_correspondence_sparse)
+    # 2. spatial filtering with a variable search radius (spatial_filter_correspondence_dense)
+    # We use the first method for now since it is faster and more accurate
+    if num_vertices > density_threshold:
+        correspondence = spatial_filter_correspondence_dense(smpl_vertices, input_vertices, scale_factor)
+    else:
+        correspondence = spatial_filter_correspondence_sparse(smpl_vertices, input_vertices, scale_factor)
+    
+    return correspondence
+
+
+
+def spatial_filter_correspondence_dense(smpl_vertices, aligned_input_vertices, scale_factor=50.0):
     """
     Establish correspondence between SMPL vertices and a much larger aligned input mesh
     using spatial filtering to reduce computational cost.
@@ -6998,6 +7132,77 @@ def spatial_filter_correspondence(smpl_vertices, aligned_input_vertices, scale_f
     
     return correspondence
 
+def spatial_filter_correspondence_sparse(smpl_vertices, aligned_input_vertices, scale_factor=10.0):
+    """
+    Establish correspondence between SMPL vertices and a much larger aligned input mesh
+    using spatial filtering. Assumes meshes are well-aligned.
+    
+    Args:
+        smpl_vertices: numpy array of shape (N, 3) for the SMPL vertices
+        aligned_input_vertices: numpy array of shape (M, 3) for the aligned input vertices (M >> N)
+        scale_factor: Factor to divide the model height by to determine search radius
+        
+    Returns:
+        correspondence: numpy array of shape (N,) where correspondence[i] gives the index in 
+                       aligned_input_vertices that corresponds to smpl_vertices[i]
+    """
+    n_smpl_vertices = smpl_vertices.shape[0]
+    n_input_vertices = aligned_input_vertices.shape[0]
+    
+    print(f"Finding correspondence between {n_smpl_vertices} SMPL vertices and {n_input_vertices} input vertices")
+    start_time = time.time()
+    
+    # Calculate model height and search scale
+    model_height = np.max(smpl_vertices, axis=0) - np.min(smpl_vertices, axis=0)
+    search_radius = np.max(model_height) / scale_factor
+    
+    print(f"Model dimensions: {model_height}")
+    print(f"Search radius: {search_radius:.4f}")
+    
+    # Initialize correspondence array
+    correspondence = np.full(n_smpl_vertices, -1, dtype=np.int32)
+    
+    # Process each SMPL vertex - simple local search
+    for i in range(n_smpl_vertices):
+        if i % 500 == 0:  # Progress reporting
+            elapsed = time.time() - start_time
+            print(f"Processing vertex {i}/{n_smpl_vertices} ({i/n_smpl_vertices*100:.1f}%) - Elapsed: {elapsed:.2f}s")
+        
+        # Current SMPL vertex
+        smpl_vertex = smpl_vertices[i]
+        
+        # Find vertices within search radius
+        distances = np.linalg.norm(aligned_input_vertices - smpl_vertex, axis=1)
+        within_radius = distances <= search_radius
+        
+        if np.any(within_radius):
+            # Find closest vertex within radius
+            candidate_indices = np.where(within_radius)[0]
+            candidate_distances = distances[candidate_indices]
+            closest_idx = candidate_indices[np.argmin(candidate_distances)]
+            correspondence[i] = closest_idx
+        else:
+            # If nothing within radius, just take the globally closest
+            # This should rarely happen if meshes are well-aligned
+            correspondence[i] = np.argmin(distances)
+    
+    # Report results
+    elapsed_time = time.time() - start_time
+    print(f"Correspondence completed in {elapsed_time:.2f} seconds")
+    
+    # Verify the correspondence
+    unassigned_count = np.sum(correspondence == -1)
+    if unassigned_count > 0:
+        print(f"WARNING: {unassigned_count}/{n_smpl_vertices} SMPL vertices were not assigned!")
+    else:
+        print(f"✅ All {n_smpl_vertices} SMPL vertices successfully assigned")
+    
+    # Check for duplicate assignments (expected since M >> N)
+    unique_assignments = len(np.unique(correspondence))
+    print(f"Unique input vertices used: {unique_assignments}/{n_smpl_vertices} (duplicates are normal)")
+    
+    return correspondence
+
 def evaluate_correspondence_quality(smpl_vertices, aligned_input_vertices, correspondence):
     """
     Evaluate the quality of the correspondence by measuring distances between corresponding vertices.
@@ -7114,24 +7319,25 @@ def visualize_correspondence_quality(smpl_vertices, aligned_input_vertices, corr
     plt.savefig(output_path, dpi=300, bbox_inches='tight')
     print(f"Visualization saved to {output_path}")
     
-    # Create a histogram of distances
-    plt.figure(figsize=(10, 6))
-    plt.hist(distances, bins=50, alpha=0.7, color='skyblue')
-    plt.axvline(np.mean(distances), color='red', linestyle='dashed', linewidth=2, label=f'Mean: {np.mean(distances):.4f}')
-    plt.axvline(np.median(distances), color='green', linestyle='dashed', linewidth=2, label=f'Median: {np.median(distances):.4f}')
-    plt.xlabel('Distance Between Corresponding Vertices')
-    plt.ylabel('Frequency')
-    plt.title('Distribution of Vertex Distances')
-    plt.legend()
-    plt.grid(alpha=0.3)
+    # # Create a histogram of distances
+    # plt.figure(figsize=(10, 6))
+    # plt.hist(distances, bins=50, alpha=0.7, color='skyblue')
+    # plt.axvline(np.mean(distances), color='red', linestyle='dashed', linewidth=2, label=f'Mean: {np.mean(distances):.4f}')
+    # plt.axvline(np.median(distances), color='green', linestyle='dashed', linewidth=2, label=f'Median: {np.median(distances):.4f}')
+    # plt.xlabel('Distance Between Corresponding Vertices')
+    # plt.ylabel('Frequency')
+    # plt.title('Distribution of Vertex Distances')
+    # plt.legend()
+    # plt.grid(alpha=0.3)
     
-    # Save histogram
-    histogram_path = output_path.replace('.png', '_histogram.png')
-    plt.savefig(histogram_path, dpi=300, bbox_inches='tight')
-    print(f"Histogram saved to {histogram_path}")
+    # # Save histogram
+    # histogram_path = output_path.replace('.png', '_histogram.png')
+    # plt.savefig(histogram_path, dpi=300, bbox_inches='tight')
+    # print(f"Histogram saved to {histogram_path}")
     
     if(verbose):
         plt.show()
+     
      
 
 
@@ -7312,7 +7518,6 @@ def save_vertices_numpy(vertices, filename):
     print(f"Vertices saved to {filename}")
 
 
-
 def save_joints_to_json(joints, output_path):
     """
     Save joint coordinates from a PyTorch tensor to a JSON file.
@@ -7447,7 +7652,7 @@ def map_smpl_indices_with_correspondence(smpl_json_path, output_json_path, corre
 
 
 
-def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=True):
+def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=True):
         
         body_output = bm(**optimized_params)
         ## extracting and saving joints 
@@ -7461,22 +7666,40 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices
         torch.save(optimized_params, config.parameter_file)
 
         ## Step 2. Saving segmented correspondences 
-         
-        map_smpl_indices_with_correspondence('smpl_vert_segmentation.json', config.segmentation, correspondence)  
+        
+
+        map_smpl_indices_with_correspondence(config.template_segmentation, config.segmentation, correspondence)  
         
         ## Step3. Saving registered vertices and smpl joints 
         #  
         save_vertices_numpy(smpl_vertices, config.smpl_vertices)
         save_joints_to_json(joints, config.joints_smpl_path)
         save_vertices_numpy(original_target_vertices, config.registered_vertices)
-
-        # Step 4. Creating and saving original joints 
         
-        
-        
-       
 
 
+        #===== saving vertices correspondences 
+        save_vertices_numpy(correspondence,config.correspondence_original_smpl) 
+        ## 
+        print("saving correspondence between aligned input and smpl")
+        correspondence_aligned = spatial_filter_correspondence(
+        smpl_vertices, 
+        aligned_input_vertices,
+        scale_factor=10.0
+                )
+        save_vertices_numpy(correspondence_aligned,config.correspondence_aligned_smpl)
+
+        ## saving vertex error between aligned input vertices and smpl vertices 
+        v2v_error = 1000*np.linalg.norm(smpl_vertices - aligned_input_vertices[correspondence_aligned], axis=1) # error in mm
+        ## smpl mesh height is 2 meters 
+        with open(config.v2v_error_path, "w") as f:
+            for error in v2v_error: 
+                    f.write(f"{error}\n")
+
+         
+
+        # Step 5. Creating and saving original joints 
+         
         ## mapping smpl to original joints 
         transformed_joints = apply_inverse_transformation(joints, transformation, transformation_UI)
         transformed_smpl_vertices = apply_inverse_transformation(smpl_vertices, transformation,transformation_UI)
@@ -7486,6 +7709,197 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices
         
         visualize_two_point_clouds_plain(original_target_vertices, transformed_smpl_vertices,shift_distance=0,verbose=verbose, output_path=config.final_registration)
 
+            
+
+
+from scipy.spatial.distance import directed_hausdorff
+from scipy.spatial import cKDTree
+
+#### error calculations 
+
+def compute_point_wise_chamfer_normalized(array1,array2,correspondence):
+    """
+    Compute normalized point-wise Chamfer distance for SMPL vertices
+    
+    Args:
+        config: Configuration object with paths to aligned_vertices and smpl_vertices
+        
+    Returns:
+        np.ndarray: Normalized Chamfer distances (0-1) for each SMPL vertex
+    """
+    import numpy as np
+    from scipy.spatial import cKDTree
+    
+    # Load vertices
+    aligned_vertices = array1
+    smpl_vertices = array2
+    
+    # Load correspondence and rearrange aligned vertices
+     
+    aligned_vertices = aligned_vertices[correspondence]
+    
+    # Build KDTree for aligned vertices
+    tree_aligned = cKDTree(aligned_vertices)
+    
+    # For each SMPL vertex, find distance to nearest aligned vertex
+    distances, _ = tree_aligned.query(smpl_vertices)
+    
+    # Normalize distances to 0-1 range
+    min_dist = distances.min()
+    max_dist = distances.max()
+    
+    if max_dist > min_dist:
+        normalized_distances = (distances - min_dist) / (max_dist - min_dist)
+    else:
+        normalized_distances = np.zeros_like(distances)
+    
+    return normalized_distances      
+
+def compute_point_wise_chamfer_distance(array1, array2, correspondence):
+    """
+    Compute point-wise Chamfer distance for SMPL vertices
+    
+    Args:
+        array1: First vertex array (aligned vertices)
+        array2: Second vertex array (SMPL vertices)
+        correspondence: Correspondence indices to rearrange array1
+        
+    Returns:
+        np.ndarray: Actual Chamfer distances for each SMPL vertex (in same units as input)
+    """
+    import numpy as np
+    from scipy.spatial import cKDTree
+    
+    # Load vertices
+    aligned_vertices = array1
+    smpl_vertices = array2
+    
+    # Rearrange aligned vertices using correspondence
+    aligned_vertices = aligned_vertices[correspondence]
+    
+    # Build KDTree for aligned vertices
+    tree_aligned = cKDTree(aligned_vertices)
+    
+    # For each SMPL vertex, find distance to nearest aligned vertex
+    distances, _ = tree_aligned.query(smpl_vertices)  # Fixed syntax error
+    
+    # Return actual distances (no normalization)
+    return distances
+
+def compute_hausdorff_distance(points_a: np.ndarray, points_b: np.ndarray) -> float:
+    """
+    Compute Hausdorff distance between two point clouds
+    """
+    try:
+        # Directed Hausdorff distances
+        hd_a_to_b = directed_hausdorff(points_a, points_b)[0]
+        hd_b_to_a = directed_hausdorff(points_b, points_a)[0]
+        
+        # Symmetric Hausdorff distance
+        hausdorff_dist = max(hd_a_to_b, hd_b_to_a)
+        
+        return hausdorff_dist
+    except:
+        # Fallback to max Chamfer distance
+        tree_a = cKDTree(points_a)
+        tree_b = cKDTree(points_b)
+        
+        distances_a_to_b, _ = tree_b.query(points_a)
+        distances_b_to_a, _ = tree_a.query(points_b)
+        
+        return max(np.max(distances_a_to_b), np.max(distances_b_to_a))
+
+def compute_rms_error(points_a: np.ndarray, points_b: np.ndarray) -> float:
+    """
+    Compute Root Mean Square error between corresponding points
+    Assumes point correspondence (same number of points in same order)
+    """
+    if len(points_a) != len(points_b):
+        raise ValueError("Points must have correspondence for RMS computation")
+    
+    squared_distances = np.sum((points_a - points_b) ** 2, axis=1)
+    rms_error = np.sqrt(np.mean(squared_distances))
+    
+    return rms_error
+def compute_vertex_error(points_a: np.ndarray, points_b: np.ndarray) -> np.ndarray:
+    """
+    Compute per-vertex Euclidean distance between corresponding points
+    Assumes point correspondence (same number of points in same order)
+    
+    Args:
+        points_a: First set of points, shape (N, 3)
+        points_b: Second set of points, shape (N, 3)
+    
+    Returns:
+        per_vertex_distances: Euclidean distance for each vertex, shape (N,)
+    """
+    if len(points_a) != len(points_b):
+        raise ValueError("Points must have correspondence for vertex-to-vertex computation")
+    
+    # Calculate squared differences for each dimension
+    squared_differences = (points_a - points_b) ** 2
+    
+    # Sum across dimensions (x, y, z) and take square root for Euclidean distance
+    per_vertex_distances = np.sqrt(np.sum(squared_differences, axis=1))
+    
+    return per_vertex_distances
+
+def compute_mae_error(points_a: np.ndarray, points_b: np.ndarray) -> float:
+    """
+    Compute Mean Absolute Error between corresponding points
+    """
+    if len(points_a) != len(points_b):
+        raise ValueError("Points must have correspondence for MAE computation")
+    
+    distances = np.linalg.norm(points_a - points_b, axis=1)
+    mae_error = np.mean(distances)
+    
+    return mae_error
+
+def compute_volume_error(input_vertices: np.ndarray, 
+                        registered_vertices: np.ndarray, 
+                        faces: np.ndarray) -> float:
+    """
+    Compute relative volume error between two meshes
+    """
+    try:
+        if faces is None or len(faces) == 0:
+            print("Warning: No faces provided for volume computation")
+            return float('nan')
+        
+        # Validate vertex-face compatibility
+        max_face_idx = faces.max()
+        if max_face_idx >= len(input_vertices) or max_face_idx >= len(registered_vertices):
+            print(f"Warning: Face indices ({max_face_idx}) exceed vertex count ({len(input_vertices)})")
+            return float('nan')
+        
+        # Create meshes with validation
+        input_mesh = trimesh.Trimesh(vertices=input_vertices, faces=faces, validate=True)
+        registered_mesh = trimesh.Trimesh(vertices=registered_vertices, faces=faces, validate=True)
+        
+        # Check if meshes are watertight (required for volume computation)
+        if not input_mesh.is_watertight or not registered_mesh.is_watertight:
+            print("Warning: Meshes are not watertight, volume computation may be inaccurate")
+            return float('nan')
+        
+        # Compute volumes
+        vol_input = abs(input_mesh.volume)
+        vol_registered = abs(registered_mesh.volume)
+        
+        # Check for valid volumes
+        if vol_input <= 0 or vol_registered <= 0 or not np.isfinite(vol_input) or not np.isfinite(vol_registered):
+            print(f"Warning: Invalid volumes - input: {vol_input}, registered: {vol_registered}")
+            return float('nan')
+        
+        # Relative volume error
+        volume_error = abs(vol_input - vol_registered) / vol_input
+        
+        return volume_error
+        
+    except Exception as e:
+        print(f"Warning: Volume computation failed: {e}")
+        return float('nan')
+    
             
 
 
@@ -7530,10 +7944,10 @@ def save_transformations(transformation_params, transformation_UI, filename="tra
     
     print(f"Saved transformations to {filename}")
     
-def apply_saved_transformations_to_data(
+def apply_saved_transformations_to_data(config,
     transformation_file, 
     aligned_input_vertices, 
-    transformed_mesh
+    transformed_mesh,target_count = 10000
 ):
     """
     Apply saved transformations from a JSON file to both aligned input vertices and transformed mesh.
@@ -7728,5 +8142,13 @@ def apply_saved_transformations_to_data(
     updated_transformed_mesh.vertices = o3d.utility.Vector3dVector(updated_mesh_vertices)
     updated_transformed_mesh.compute_vertex_normals()
     
+
+    ## regenerating alinged vertices from updated transformed mesh
+    num_original_vertices = len(updated_mesh_vertices)   ## number of vertices in the original mesh
+    
+     
+    updated_aligned_vertices = downsample_original_vertices(
+        updated_transformed_mesh, config, num_original_vertices, target_count
+    )
     print("Transformation complete!")
     return updated_aligned_vertices, updated_transformed_mesh, transformation_params,transformation_UI

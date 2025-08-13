@@ -1,4 +1,4 @@
-from utils_python.utils_main import *
+from utils_python.utils_mri import *
 from utils_python.utils_pose_correction import *
 
 # ----------------------
@@ -10,28 +10,29 @@ obj_list = ['3DScan_118_01_mesh_open',"3DScan_107_01_x2_mesh_open",
 
 gender_list = ["male", "male","female","female"] 
 
-# Specify the input OBJ file (without extension) located in the support_data directory
-obj_file_name ='test.ply'  # Example: '3DScan_009_03_mesh_open_high_clean'
+### mri scan 
+obj_file_name ='test.ply'
+input_dir = "/home/vikash/Documents/FastReg/input/MRI_data/"
+output_dir = '/home/vikash/Desktop'
 
-input_dir = "input/MRI_data/" # Directory containing the input OBJ file
-# Specify the gender for the body model
-gender = 'male'  # Options: 'male', 'female', 'neutral'
+gender = 'male'
+
 
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
 # Debug mode and iteration settings
 verbose = 1  # Set to True for verbose output, False for silent
-num_iterations = 3000  # Number of registration iterations
+num_iterations = 10  # Number of registration iterations
 
 # Downsampling settings for point cloud optimization
-downsampling = None  # Target number of points after downsampling (None for no downsampling)
+downsampling =None#100000  # Target number of points after downsampling (None for no downsampling)
 
 # ----------------------
 # Configuration Setup
 # ----------------------
 # Initialize configuration with user inputs
-config = Config(obj_file_name=obj_file_name, input_dir=input_dir, gender=gender, model_name=model_name)
+config = Config(obj_file_name=obj_file_name, input_dir=input_dir, output_dir=output_dir,gender=gender, model_name=model_name)
 
 # specifiy the path of the input mesh 
  
@@ -45,9 +46,9 @@ def main():
     print('Step 1.  loading parameters')
     print("################################")
      
-    #bm, body_params, smpl_vertices0 = load_MRI_parameters(config)
+    bm, body_params, smpl_vertices0 = load_MRI_parameters(config)
      
-    body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
+    #body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
     #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
     ### downsampling the original mesh if requested 
     if(downsampling is not None):
@@ -59,22 +60,19 @@ def main():
     print("################################")
     print('Step 2.  Aligning the input mesh to the template mesh')
     print("################################") 
-    aligned_input_vertices, original_vertices, _, transformed_mesh, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
+    aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
+    
+    #visualize_two_point_clouds_plain(aligned_input_vertices, np.asarray(transformed_mesh.vertices)) 
 
- 
+  
+  
+    save_vertices_numpy(aligned_input_vertices ,config.aligned_vertices)
 
    
-    ## correctign translation 
-    optimized_params = optimize_body_parameters(aligned_input_vertices,  
-        body_params, 
-        bm, 
-         ['trans' ], 
-        num_iterations= 300  ,#config.iterations['first_stage'], 
-        learning_rate=0.1
-    )
-
+     
     ## establishing correspondence for rotation after pose estimation 
     # # Generate mesh with optimized parameters
+    optimized_params = body_params
     body_output = bm(**body_params)
     optimized_mesh = trimesh.Trimesh(
         vertices=c2c(body_output.v[0]), 
@@ -83,7 +81,7 @@ def main():
     )
     smpl_vertices = optimized_mesh.vertices
 
-     
+    visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices) 
 
 
     ### 3. Apply the transformation to the mesh using the UI
@@ -197,7 +195,7 @@ def main():
 
     ## new target vertices
     original_target_vertices = original_vertices[correspondence]
-    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config,  verbose=verbose)
+    smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config,  transformation_UI=None, verbose=verbose)
   
  
 

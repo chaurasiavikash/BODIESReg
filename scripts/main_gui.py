@@ -118,7 +118,7 @@ def main():
      
     transformed_mesh, aligned_input_vertices = apply_transformation_to_mesh_UI(config,transformed_mesh,transformation_UI,target_count = 10000)
 
- 
+    save_vertices_numpy(aligned_input_vertices ,config.aligned_vertices)
     ### 4. Create mesh projections for pose detection using media pipe 
     print("################################")
     print('Step   4.  Pose editing ')
