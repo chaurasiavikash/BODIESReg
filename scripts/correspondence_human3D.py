@@ -411,7 +411,6 @@ def filter_mesh_by_parts(vertices, faces, segmentation, included_parts=None, exc
  
     ## indices to exclude 
     # Set up file paths
-      
 
 
 import os
@@ -443,6 +442,26 @@ faces_file        = "support_data/pretrained_models/smpl_faces.npy"
 test_obj = "s04_Push_8_person1_frame0.ply"
 config = Config(obj_file_name=test_obj, input_dir=input_dir, gender=gender, model_name=model_name)
 
+# Method 2: Save as text file with one distance per line
+def save_error_txt(errors, filename):
+    """
+    Robust save function that handles both scalar values and arrays
+    Works for: float, int, numpy scalars, arrays, lists
+    """
+    with open(filename, 'w') as f:
+        # Check if it's a scalar value (single number)
+        if np.isscalar(errors) or (hasattr(errors, 'shape') and errors.shape == ()):
+            # Single value - write it directly
+            f.write(f"{errors}\n")
+        else:
+            # Array/list of values - iterate through them
+            try:
+                for i, dist in enumerate(errors):
+                    f.write(f"{dist}\n")
+            except TypeError:
+                # Fallback: if enumerate fails, treat as single value
+                f.write(f"{errors}\n")
+    
 
 import json
 def load_attributes(config):
@@ -467,7 +486,7 @@ print(f"Loaded segmentation with {len(segmentation.keys())} body parts")
 print("body parts names")
 print(segmentation.keys())
 
-breakpoint()
+ 
 # Load segmentation data
 with open(config.template_segmentation, 'r') as f:
     segmentation = json.load(f)
@@ -476,7 +495,7 @@ print(f"Loaded segmentation with {len(segmentation)} body parts")
 # Load faces using numpy load
 faces = np.load(config.smpl_faces)
 # load colors
-colors = np.load(config.smpl_colors)
+#colors = np.load(config.smpl_colors)
 # load faces
  
 ## files loaded for excluding parts
@@ -515,43 +534,77 @@ for i, obj_file_name in enumerate(ply_files, 1):
     original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
     input_vertices = np.asarray(original_mesh.vertices)
     smpl_vertices = np.load(config.smpl_vertices)
-    
-    
+
+
     aligned_vertices = np.load(config.aligned_vertices)
     registered_vertices = np.load(config.registered_vertices)
-    
 
     num_input = len(input_vertices)
     num_registered = len(registered_vertices)
-
     print(f"input vertices: {num_input}")
     print(f"registered vertices: {num_registered}")
-
     #visualize_two_point_clouds_plain(input_vertices, registered_vertices, shift_distance=0.0, verbose=1)
-    
 
     ## establishing correspondence between the original input and the corresponding registered vertices 
-    # correspondence = spatial_filter_correspondence(
-    #     registered_vertices, 
-    #     input_vertices,
-    #     scale_factor=50.0
-    # )
+    
+
+    ## establishing correspondence between aligned vertices and smpl vertices 
     correspondence = spatial_filter_correspondence(
         smpl_vertices, 
         aligned_vertices,
-        scale_factor=1.0
+        scale_factor=10.0
     )
     save_vertices_numpy(correspondence, config.correspondence_file_smpl)
-    
-    # rearranged_input = aligned_vertices[correspondence]
-    # original_vertices, original_faces, original_map  = filter_mesh_by_parts(rearranged_input, faces, segmentation, exclude_parts)
-    # smpl_vertices, _, _  = filter_mesh_by_parts(smpl_vertices, faces, segmentation, exclude_parts)
-    
-    # visualize_two_point_clouds_plain(original_vertices, smpl_vertices, shift_distance=0.0, verbose=1)
 
-    # break
-    #visualize_two_point_clouds_plain(input_vertices, rearranged_input, shift_distance=0.0, verbose=1
+    #rearranged_input = aligned_vertices[correspondence]
+
+    #visualize_two_point_clouds_plain(rearranged_input,smpl_vertices , shift_distance=0.0, verbose=1,special_indices=6874)
     
+    
+    # visualize_correspondence_quality(
+    #     smpl_vertices, 
+    #     aligned_vertices, 
+    #     correspondence,
+    #     output_path=' ', verbose = 1
+    # )
+    # correspondence = np.load(config.correspondence_file_smpl)
+    ## error calculation between original and registered vertices 
+    #chamfer_distance = compute_point_wise_chamfer_distance(aligned_vertices, smpl_vertices,correspondence) 
+    #save_error_txt(chamfer_distance, config.chamfer_distance_file)
+
+    # hausdroff_distance = compute_hausdorff_distance(rearranged_input, smpl_vertices)
+    
+    # save_error_txt(hausdroff_distance, config.hausdroff_distance_file)
+    
+    correspondence = np.load(config.correspondence_file_smpl)
+    rearranged_input = aligned_vertices[correspondence]
+    
+    rms_error = compute_vertex_error(rearranged_input,smpl_vertices)
+    save_error_txt(rms_error, config.rms_error_file)
+    
+
+    # ## checking errror 
+    # plt.figure(figsize=(10, 6))
+    # plt.plot(1000*rms_error, 'b-', linewidth=2)
+    # plt.axhline(y=10, color='r', linestyle='--', label='10mm threshold')
+    # plt.xlabel('Index')
+    # plt.ylabel('Chamfer Distance (mm)')
+    # plt.title('Chamfer Distance vs Index')
+    # plt.grid(True, alpha=0.3)
+    # plt.legend()
+    # plt.show()
+    #visualize_two_point_clouds_plain(rearranged_input,smpl_vertices , shift_distance=0.0, verbose=1)
+    
+    # # checking volume error 
+    # volume_error = compute_volume_error(rearranged_input,smpl_vertices,faces)
+    
+    # save_error_txt(volume_error,config.volume_error_file)
+
+    
+    # # visualizing the correspondence 
+    # #visualize_correspondence(input_vertices, registered_vertices, correspondence, output_path="correspondence.png",verbose=1
+    # # checking correspondence quality 
+    # #visualize_two_point_clouds_plain(input_vertices, registered_vertices, shift_distance=0.0, verbose=1
     #visualize_correspondence_quality(registered_vertices, input_vertices, correspondence, output_path="correspondence_quality.png",verbose=1) 
 
     # # checking segmentation 

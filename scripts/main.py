@@ -1,338 +1,139 @@
-
 import os
 import sys 
-#sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'utils_python')))
+
+from utils_python.utils_human3D import FastRegPipeline
 
 
-from utils_python.utils_main import *
-from utils_python.utils_pose_correction import *
+import os
+import glob
+from pathlib import Path
 
+# Comprehensive mesh file support
+SUPPORTED_MESH_EXTENSIONS = ['.obj', '.ply', '.stl', '.off', '.gltf', '.glb']
 
-# ----------------------
-# User Inputs
-# ----------------------
-# model to use 
-obj_list = ['3DScan_118_01_mesh_open',"3DScan_107_01_x2_mesh_open",
-            "3DScan_010_01_mesh_open","3DScan_009_01_mesh_open"]
-
-gender_list = ["male", "male","female","female"] 
-
-# Specify the input OBJ file (without extension) located in the support_data directory
-obj_file_name ="3DScan_009_03_mesh_open.obj"#'3DScan_118_03_mesh_open.obj'  # Example: '3DScan_009_03_mesh_open_high_clean'
-
-
-input_dir = 'input/sit_pose/'  # Directory containing the input OBJ file
-
-input_dir = 'input/colored_meshes'
-obj_file_name = "s02_Grab_3_person0_frame0.ply"
-obj_file_name  = "s04_Grab_5_person0_frame0.ply"
-# Specify the gender for the body model
-gender = 'female'  # Options: 'male', 'female', 'neutral'
-
-# Specify the body model to use
-model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
-
-
-# input_dir = 'input/sit_pose/'  # Directory containing the input OBJ file
-
-# obj_list = ['3DScan_118_03_mesh_open.obj',"3DScan_107_03_x2_mesh_open.obj",
-#             "3DScan_010_03_mesh_open.obj","3DScan_009_03_mesh_open.obj"]
-
-# gender_list = ["male", "male","female","female"] 
-
-# obj_file_name = obj_list[3]  # Select the first object from the list
-# gender = gender_list[0]  # Select the corresponding
-
-# Debug mode and iteration settings
-verbose = 1  # Set to True for verbose output, False for silent
-num_iterations = 3000  # Number of registration iterations
-
-# Downsampling settings for point cloud optimization
-downsampling = None#100000  # Target number of points after downsampling (None for no downsampling)
-
-# ----------------------
-# Configuration Setup
-# ----------------------
-# Initialize configuration with user inputs
-config = Config(obj_file_name=obj_file_name, input_dir=input_dir, gender=gender, model_name=model_name)
-
-# specifiy the path of the input mesh 
- 
-def main():
-    # Load model
-    bm, faces = load_body_model(config)
+def discover_mesh_files(input_dir, verbose=True):
+    """
+    Discover all supported mesh files in a directory.
     
-
-    ### 1.  Load parameters
-    print("################################")
-    print('Step 1.  loading parameters')
-    print("################################")
-    body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
+    Args:
+        input_dir: Directory to scan
+        verbose: Print file discovery details
+        
+    Returns:
+        dict: Dictionary with file types and their counts
+    """
+    mesh_files = []
+    file_types = {}
     
-    #vertices = np.load(config.smpl_vertices)
-    #visualize_point_cloud_plain(vertices) ## for presentation
-    save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
-
-    print("template prepared")
-    ### downsampling the original mesh if requested 
-    if(downsampling is not None):
-        downsample_mesh(config.obj_file,downsampling,config.downsampled_file)
-        config.obj_file = config.downsampled_file
-
-
-    ### 2. Align the input mesh to the template mesh  
-    print("################################")
-    print('Step 2.  Aligning the input mesh to the template mesh')
-    print("################################") 
-    aligned_input_vertices, original_vertices, _, transformed_mesh, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
-
- 
-    save_vertices_numpy(aligned_input_vertices ,config.aligned_vertices)
-   
-    ## correctign translation 
-    body_params = optimize_body_parameters(aligned_input_vertices,  
-        body_params, 
-        bm, 
-         ['trans' ], 
-        num_iterations= 300  ,#config.iterations['first_stage'], 
-        learning_rate=0.1
-    )
-
-    ## establishing correspondence for rotation after pose estimation 
-    # # Generate mesh with optimized parameters
-    body_output = bm(**body_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
-    smpl_vertices = optimized_mesh.vertices
-
-     
-
-
-    ### 3. Apply the transformation to the mesh using the UI
-    # # Create the GUI
-    print("################################")
-    print('Step  3.  Apply the transformation to the mesh using the UI')
-    print("################################") 
-    # aligner = VertexAlignerGUI(aligned_input_vertices, smpl_vertices0 )
+    # Scan for all supported extensions (case-insensitive)
+    for ext in SUPPORTED_MESH_EXTENSIONS:
+        # Lowercase
+        files_lower = glob.glob(os.path.join(input_dir, f"*{ext}"))
+        # Uppercase  
+        files_upper = glob.glob(os.path.join(input_dir, f"*{ext.upper()}"))
+        
+        all_files = files_lower + files_upper
+        mesh_files.extend(all_files)
+        
+        if all_files:
+            file_types[ext] = len(all_files)
     
-    # # Run the GUI and get the aligned vertices
-    # aligned_input_vertices, transformation = aligner.run()
-
-     
-    # transformed_mesh = apply_transformation_to_mesh_UI(transformed_mesh,transformation)
-
- 
-    ### 4. Create mesh projections for pose detection using media pipe 
-    print("################################")
-    print('Step   4.  Create mesh projections for pose detection using media pipe ')
-    print("################################") 
-    projection_info = create_mesh_projections(
-        transformed_mesh, 
-               output_dir= config.object_dir,
-        resolution=1200, 
-       add_calibration=True
-    )
- 
- 
-    # # Estimate pose using projection info
+    if verbose:
+        print(f"📁 Scanning directory: {input_dir}")
+        print(f"🔍 Found {len(mesh_files)} mesh files:")
+        for ext, count in file_types.items():
+            print(f"   {ext}: {count} files")
+        
+        # Show first few files as examples
+        if mesh_files:
+            print(f"\n📄 Example files:")
+            for i, file_path in enumerate(mesh_files[:5]):
+                print(f"   {i+1}. {os.path.basename(file_path)}")
+            if len(mesh_files) > 5:
+                print(f"   ... and {len(mesh_files) - 5} more files")
     
-    
-    smpl_landmarks = estimate_pose_from_point_cloud(config,
-        aligned_input_vertices, 
-        projection_info, 
-       verbose=verbose
-    )
-    
+    return {
+        'files': mesh_files,
+        'types': file_types,
+        'total_count': len(mesh_files)
+    }
 
+## codes for batch processing 
 
-
-    
-    ### first optimzing pose  
-    
-    #### 5. Optimize smpl keyjoints  to landmarks detected in step 4
-    print("################################")
-    print('Step   5.  Optimize smpl keyjoints  to landmarks detected in step 4')
-    print("################################") 
-    # optimized_params = optimize_pose_to_landmarks(smpl_landmarks,  
-    #     body_params, 
-    #     bm, 
-    #    [ 'root_orient','trans', 'pose_body'],#config.to_optimize['first_stage'], # 
-    #     num_iterations= num_iterations,#config.iterations['first_stage'], 
-    #     learning_rate=0.01
-    # )
-    
-
-    optimized_params = optimize_pose_to_landmarks(smpl_landmarks,  
-       body_params, 
-        bm, 
-       [  'root_orient'],#
-        num_iterations= 500,#config.iterations['first_stage'], 
-        learning_rate=0.01
-    )
- 
- 
-    ### now using vposer for pose detection 
-    optimized_params = run_with_memory_cleanup(
-        estimate_pose_and_update_body_params_LBFGS,
-        smpl_landmarks,
-        optimized_params,
-       config,
-        device=comp_device
-        )
-    
-    # # Generate mesh with optimized parameters
-    body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
-
-    smpl_vertices = optimized_mesh.vertices
-    
-
-     
-
-    if(verbose):
-
-        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,verbose=verbose)
-
-    
-
-
-    ### 6. Optimize the full body parameters to align the input mesh to the template mesh
-    print("################################")
-    print('Step  6.  Optimize the full body parameters to align the input mesh to the template mesh')
-    print("################################") 
-    optimized_params = optimize_body_parameters(aligned_input_vertices,  
-        optimized_params, 
-        bm, 
-        config.to_optimize['first_stage'], 
-        num_iterations= num_iterations  ,#config.iterations['first_stage'], 
-        learning_rate=0.005
-    )
-    
-    
-    # # Generate mesh with optimized parameters
-    body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
-  
-    smpl_vertices = optimized_mesh.vertices
-  
-
-    ### 7. Establish index correspondence between the input mesh and the template mesh 
-    print("################################")
-    print('Step  7.  Establish index correspondence between the input mesh and the template mesh ')
-    print("################################") 
-    dense_aligned_input_vertices = np.asarray(transformed_mesh.vertices)
-    ### post processing
-    # Find correspondence
-    correspondence = spatial_filter_correspondence(
-        smpl_vertices, 
-        dense_aligned_input_vertices,
-        scale_factor=50.0
-    )
-    
-    
-    ## extracting the corresponding vertices on the original mesh
-    target_vertices = dense_aligned_input_vertices[correspondence]
-
-
-    ## 8. Optimize the full body parameters to align the input mesh to the template mesh using the correspondence
-    print("################################")
-    print('Step  8.  Optimize the full body parameters to align the input mesh to the template mesh using the correspondence')
-    print("################################") 
-    optimized_params = finetune_optimized_body_parameters(target_vertices,  
-        optimized_params, 
-        bm, 
-        config.to_optimize['first_stage'], 
-        num_iterations= 1000  ,#config.iterations['first_stage'], 
-        learning_rate=0.005
-    )
-
-    
-   # # Generate mesh with optimized parameters
-    body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
-    
-    # save the optimized parameters 
-    
-    print('path of the parameter file', config.parameter_file)
-
-    torch.save(optimized_params, config.parameter_file)
-
-    #smpl_vertices = optimized_mesh.vertices
-  
-    if(verbose):
-        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,shift_distance=0, verbose=verbose)
-
-
-
-
-
-    ### 9. Evaluate the quality of the correspondence
-    print("################################")
-    print('Step  9.  Evaluate the quality of the correspondence')
-    print("################################") 
-     # Find correspondence
-    correspondence = spatial_filter_correspondence(
-        smpl_vertices, 
-        dense_aligned_input_vertices,
-        scale_factor=50.0
-    )
-    print("################################")
-    print('Step  10.  Saving resigetered mesh and joints')
-    print("################################") 
-     # Find correspondence
-
-
-    ## new target vertices
-    original_target_vertices = original_vertices[correspondence]
-    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config,  verbose=verbose)
-  
- 
-
-    print("Correspondence saved as correspondence.npy")
-    # Evaluate quality
-    # distances = evaluate_correspondence_quality(
-    #     smpl_vertices, 
-    #     aligned_input_vertices, 
-    #     correspondence
-    # )
-    
-    # Visualize quality
-    visualize_correspondence_quality(
-        smpl_vertices, 
-        dense_aligned_input_vertices, 
-        correspondence,
-        output_path=config.error_file, verbose = verbose
-    )
-
-    ## visualize registration 
-
-
-    # Visualize the correspondence
-    # visualize_sparse_to_dense_correspondence(
-    #     smpl_vertices0,
-    #     dense_aligned_input_vertices,
-    #     correspondence,
-    #     m=15,  # Number of points to highlight
-    #     shift_distance=1.0, verbose = verbose  # Distance to separate the point clouds
-    # )
-  
- 
-
-   
+# Example usage (replace your current main execution)
 if __name__ == "__main__":
-    main()
+    # Single file processing (your current use case)
+    input_dir = "/home/vikash/Documents/FastReg/input/colored_meshes/"
+    obj_file_name = 's02_Grab_7_person0_frame0.ply'
+    
+    # input_dir = '/home/vikash/Documents/FastReg/input/sit_pose/'  # Directory containing the input OBJ file
+    # obj_file_name ="3DScan_010_03_mesh_open.obj"#'3DScan_118_03_mesh_open.obj'  # Example: '3DScan_009_03_mesh_open_high_clean'
+
+    output_dir = "/home/vikash/Desktop/"
+    gender = 'neutral'
+    model_name = 'smplh'
+    verbose = 1
+    num_iterations = 1000
+    downsampling = None
+    
+    
+    # Method 1: Using the pipeline class directly (more control)
+    pipeline = FastRegPipeline(verbose=verbose, num_iterations=num_iterations, downsampling=downsampling)
+    #result = pipeline.process_single(obj_file_name, input_dir, output_dir, gender, model_name)
+
+    # Method 1: Using the convenience function (most similar to your current code)
+    
+    # result = process_single_mesh(
+    #     obj_file_name=obj_file_name,
+    #     input_dir=input_dir,
+    #     output_dir=output_dir,
+    #     gender=gender,
+    #     model_name=model_name,
+    #     verbose=verbose,
+    #     num_iterations=num_iterations,
+    #     downsampling=downsampling
+    # )
+    
+    ## batch processing 
+    ## we need to provvide the obj_file_name and the input_dir and output_dir
+    # then simply run the pipeline in a forloop or use slrum protocol for cluster processing
+    # below is a demo
+     
+    # Discover all supported mesh files 
+
+    discovery = discover_mesh_files(input_dir, verbose=True)  ## discover all the files in a given folder 
+    input_dir = "/home/vikash/Documents/FastReg/input/colored_meshes/"
+    # Output will show:
+    # 📁 Scanning directory: /path/to/your/mesh/files/
+    # 🔍 Found 25 mesh files:
+    #    .obj: 10 files
+    #    .ply: 8 files
+    #    .stl: 3 files
+    #    .gltf: 2 files
+    #    .glb: 2 files
+
+    # Process all discovered files
+    pipeline = FastRegPipeline(verbose=1, num_iterations=1000)  ## initialize the Fastregpipeline instance
+    
+    ## use forloop or slurm protocol 
+    count = 0
+    for mesh_file in discovery['files']:
+
+        count = count+1  
+
+        if count>10:    ## stop the loop after 10 iterations
+            print("loop stopped")
+            break
+
+
+        obj_file_name = os.path.basename(mesh_file)
+
+        result = pipeline.process_single(
+            obj_file_name=obj_file_name,
+            input_dir=input_dir,
+            output_dir=output_dir,
+            gender='neutral',
+            model_name='smplh'
+        )
+
+        print(f"✅ {obj_file_name}: {'Success' if result['success'] else 'Failed'}") 

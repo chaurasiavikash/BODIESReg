@@ -113,14 +113,20 @@ import os
 class Config:
     """Configuration class to hold all parameters."""
     
-    def __init__(self, obj_file_name, input_dir, gender, model_name):
+    def __init__(self, obj_file_name, input_dir, output_dir, gender, model_name):
         # Base path setup
         project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
         
         # Key directories
         self.support_dir = os.path.join(project_root, 'support_data')
-        self.input_dir = os.path.join(project_root, input_dir)
+
+        self.input_dir = input_dir#os.path.join(project_root, input_dir)
         self.results_dir = os.path.join(project_root, 'results')
+
+        if output_dir is not None:
+            self.results_dir = output_dir
+         
+
         self.html_folder = os.path.join(project_root, 'utils_html')
         
         # Data and model files
@@ -187,8 +193,10 @@ class Config:
         self.object_dir = object_dir
         # Set up all file paths within this directory
         self.parameter_file = os.path.join(object_dir, "parameters.pt")
-        self.correspondence_file = os.path.join(object_dir, "correspondence.npy")
-        self.correspondence_file_smpl = os.path.join(object_dir, "correspondence_smpl.npy")
+        ## correspondence between smpl and original vertices
+        self.correspondence_original_smpl = os.path.join(object_dir, "correspondence_original_smpl.npy")
+        ## correspondence between smpl and aligned vertices
+        self.correspondence_aligned_smpl = os.path.join(object_dir, "correspondence_aligned_smpl.npy")
         self.error_file = os.path.join(object_dir, "error.png")
         self.joints_original_path = os.path.join(object_dir, "joints_original.json")
         self.joints_smpl_path = os.path.join(object_dir, "joints_smpl.json")
@@ -200,7 +208,13 @@ class Config:
         self.segmentation_reduced = os.path.join(object_dir, "segmentation_reduced.json")
         self.processed_data = os.path.join(object_dir, "processed_data.json")
         self.final_registration = os.path.join(object_dir, "original_registration_cloud.png")
-        
+        # error files
+        self.chamfer_distance_file = os.path.join(object_dir, "chamfer_distance.txt")
+        self.hausdroff_distance_file = os.path.join(object_dir, "hausdroff_distance.txt")
+        self.rms_error_file = os.path.join(object_dir, "rms_error.txt")
+        self.v2v_error_path = os.path.join(object_dir, "v2v_error.txt")
+        self.volume_error_file = os.path.join(object_dir, "volume_error.txt")
+          
     def _setup_model_paths(self):
         """Set up paths for model files and weights."""
         # Model checkpoint and weights
@@ -1350,7 +1364,85 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
     
     return optimized_params
 ### mesh preprocessing code 
- 
+def downsample_original_vertices(transformed_mesh, config, input_count, target_count):
+    # Step 1: Downsample if needed
+    if input_count > target_count:
+        try:
+            # Use PyMeshLab for decimation
+            ms = pymeshlab.MeshSet()
+            
+            # CHANGE: Create a PyMeshLab mesh from Open3D mesh
+            if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
+                vertices = np.asarray(transformed_mesh.vertices)
+                faces = np.asarray(transformed_mesh.triangles)
+            else:  # It's a numpy array of vertices
+                vertices = transformed_mesh
+                # Load original mesh to get faces
+                original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+                faces = np.asarray(original_mesh.triangles)
+            
+            # Create mesh in PyMeshLab
+            m = pymeshlab.Mesh(vertex_matrix=vertices, face_matrix=faces)
+            ms.add_mesh(m)
+            
+            # Apply decimation
+            ms.apply_filter(
+                'meshing_decimation_quadric_edge_collapse',
+                targetfacenum=target_count,
+                qualitythr=0.2,
+                preserveboundary=False,
+                preservetopology=False,
+                optimalplacement=True
+            )
+            
+            # Extract vertices directly
+            mesh = ms.current_mesh()
+            decimated_vertices = mesh.vertex_matrix()
+            print(f"After PyMeshLab decimation: {len(decimated_vertices)} vertices")
+            
+        except Exception as e:
+            print(f"PyMeshLab decimation failed: {e}")
+            print("Using Open3D voxel downsampling instead")
+            
+            # Create a point cloud for voxel downsampling
+            temp_pcd = o3d.geometry.PointCloud()
+            
+            # CHANGE: Handle both mesh and vertices input
+            if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
+                temp_pcd.points = transformed_mesh.vertices
+            else:  # It's a numpy array
+                temp_pcd.points = o3d.utility.Vector3dVector(transformed_mesh)
+            
+            # Fallback to voxel downsampling
+            voxel_size = 0.01 * (input_count / target_count)**(1/3)
+            downsampled_pcd = temp_pcd.voxel_down_sample(voxel_size=voxel_size)
+            decimated_vertices = np.asarray(downsampled_pcd.points)
+            print(f"After voxel downsampling: {len(decimated_vertices)} vertices")
+    else:
+        # CHANGE: Handle both mesh and vertices input
+        if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
+            decimated_vertices = np.asarray(transformed_mesh.vertices)
+        else:  # It's a numpy array
+            decimated_vertices = transformed_mesh
+    
+    # Step 2: Exact point count matching
+    current_count = len(decimated_vertices)
+    
+    if current_count > target_count:
+        # Downsample to exact count
+        indices = np.linspace(0, current_count-1, target_count, dtype=int)
+        matched_vertices = decimated_vertices[indices]
+    elif current_count < target_count:
+        # Upsample to exact count
+        to_add = target_count - current_count
+        indices = np.random.choice(current_count, to_add, replace=True)
+        noise = np.random.normal(0, 0.001, (to_add, 3))
+        extra_points = decimated_vertices[indices] + noise
+        matched_vertices = np.vstack([decimated_vertices, extra_points])
+    else:
+        matched_vertices = decimated_vertices
+    
+    return matched_vertices
 
 def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
     """
@@ -1392,7 +1484,7 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
         
 
         input_count = len(input_vertices)
-        target_count = len(smpl_vertices)
+        target_count = 10000#len(smpl_vertices)
     
         # Check if the mesh has vertex colors
         # Note: Not all formats support vertex colors (e.g., STL doesn't)
@@ -1411,11 +1503,24 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
     
     print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
     
+    matched_vertices =input_vertices
+
+    matched_vertices = downsample_original_vertices(matched_vertices,config,input_count,target_count)
+    
+    # Step 2: Apply downsample to SMPL vertices
+    print("Applying downsample to SMPL vertices...")
      
-    
     # Step 3: Alignment and get transformation parameters
-    aligned_vertices, transform_params = align_and_get_transform(input_vertices, smpl_vertices)
+    ## centroid correction for downsampled vertices
+     
+    ## align vertices to SMPL orientation
+   
+
+    aligned_vertices, transform_params = align_and_get_transform(matched_vertices, smpl_vertices)
     
+
+    #aligned_vertices = aligned_vertices - np.mean(aligned_vertices,axis=0) + np.mean(input_vertices,axis=0)
+
     print(f"Aligned input to match SMPL orientation")
     
     # Step 4: Apply mass-preserving scaling to aligned vertices
@@ -1582,7 +1687,11 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
         # If no colors, set to gray
         original_colors = transformed_mesh.paint_uniform_color([0.5, 0.5, 0.5])
      
-     
+    ## move aligned_vertices to transformed mesh vertices so that the key point detection from the mesh matches with the aligned vertices
+    aligned_vertices = downsample_original_vertices(transformed_mesh,config,input_count,target_count)
+
+
+    print()
     return aligned_vertices, original_vertices, original_colors,transformed_mesh, faces, transform_params
 
 
@@ -1980,186 +2089,269 @@ def scale_vertices_using_bounding_box(input_vertices, target_vertices):
 
 import pymeshlab
  
-    
-def load_align_and_transform_mesh(config, smpl_vertices):
+def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
     """
-    Load a mesh file, align it with SMPL mesh, and create a transformed mesh.
-    Combines the functionality of load_and_align_mesh and transform_obj_without_visualization.
+    Optimized version that eliminates redundant downsampling operations.
+    
+    Pipeline:
+    1. Load original mesh (high resolution)
+    2. Downsample once for alignment calculation 
+    3. Calculate alignment parameters using downsampled data
+    4. Apply transformation to original high-res mesh
+    5. Downsample the transformed mesh to get final aligned vertices
     
     Args:
         config: Configuration object
         smpl_vertices: Vertices of the SMPL mesh for alignment
         
     Returns:
-        aligned_input_vertices: Aligned input vertices (point-to-point with SMPL)
+        aligned_input_vertices: Final downsampled aligned vertices
         original_vertices: Original untransformed vertices
-        transformed_mesh: Open3D mesh object with transformations applied
+        transformed_mesh: Open3D mesh object with all transformations applied
+        transformation_params: Combined transformation parameters
     """
     import open3d as o3d
     import numpy as np
-    import pymeshlab
+    from scipy.spatial import ConvexHull
     
     print(f"Loading mesh file: {config.obj_file}")
     
-    # Load the original mesh
-    original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
-    input_vertices = np.asarray(original_mesh.vertices)
-    original_vertices = input_vertices.copy()  # Save original vertices
+    # Step 1: Load original mesh (high resolution)
+    extension = config.obj_file.split('.')[-1].lower()
     
-    # Check if the mesh has vertex colors
-    has_colors = original_mesh.has_vertex_colors()
-    if has_colors:
-        print("Original mesh has vertex colors - these will be preserved")
-        original_colors = np.asarray(original_mesh.vertex_colors)
-    
-    input_count = len(input_vertices)
-    target_count = len(smpl_vertices)
-    
+    if extension in ['obj', 'ply', 'stl', 'off', 'gltf', 'glb']:
+        original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+        original_vertices = np.asarray(original_mesh.vertices)
+        original_faces = np.asarray(original_mesh.triangles)
+        
+        # Handle colors
+        has_colors = original_mesh.has_vertex_colors()
+        if has_colors:
+            print(f"Original {extension} mesh has vertex colors - these will be preserved")
+            original_colors = np.asarray(original_mesh.vertex_colors)
+        else:
+            print(f"Original {extension} mesh does not have vertex colors")
+            original_colors = None
+    else:
+        raise ValueError(f"Unsupported file format: {extension}")
+
+    input_count = len(original_vertices)
+    target_count = 10000
     print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
     
-    # Step 1: Downsample if needed
+    # Step 2: Downsample ONCE for alignment calculation (if needed)
     if input_count > target_count:
-        try:
-            # Use PyMeshLab for decimation
-            ms = pymeshlab.MeshSet()
-            ms.load_new_mesh(config.obj_file)
-            
-            # Apply decimation
-            ms.apply_filter(
-                'meshing_decimation_quadric_edge_collapse',
-                targetfacenum=target_count,
-                qualitythr=0.2,
-                preserveboundary=False,
-                preservetopology=False,
-                optimalplacement=True
-            )
-            
-            # Extract vertices directly
-            mesh = ms.current_mesh()
-            decimated_vertices = mesh.vertex_matrix()
-            print(f"After PyMeshLab decimation: {len(decimated_vertices)} vertices")
-            
-        except Exception as e:
-            print(f"PyMeshLab decimation failed: {e}")
-            print("Using Open3D voxel downsampling instead")
-            
-            # Create a point cloud for voxel downsampling
-            temp_pcd = o3d.geometry.PointCloud()
-            temp_pcd.points = o3d.utility.Vector3dVector(input_vertices)
-            
-            # Fallback to voxel downsampling
-            voxel_size = 0.01 * (input_count / target_count)**(1/3)
-            downsampled_pcd = temp_pcd.voxel_down_sample(voxel_size=voxel_size)
-            decimated_vertices = np.asarray(downsampled_pcd.points)
-            print(f"After voxel downsampling: {len(decimated_vertices)} vertices")
+        print("Downsampling for alignment calculation...")
+        downsampled_for_alignment = downsample_original_vertices(
+            original_vertices, config, input_count, target_count
+        )
     else:
-        decimated_vertices = input_vertices
+        downsampled_for_alignment = original_vertices.copy()
     
-    # Step 2: Exact point count matching
-    current_count = len(decimated_vertices)
+    # Step 3: Calculate alignment parameters using downsampled data
+    print("Calculating alignment parameters...")
+    aligned_vertices_temp, transform_params = align_and_get_transform(
+        downsampled_for_alignment, smpl_vertices
+    )
     
-    if current_count > target_count:
-        # Downsample to exact count
-        indices = np.linspace(0, current_count-1, target_count, dtype=int)
-        matched_vertices = decimated_vertices[indices]
-    elif current_count < target_count:
-        # Upsample to exact count
-        to_add = target_count - current_count
-        indices = np.random.choice(current_count, to_add, replace=True)
-        noise = np.random.normal(0, 0.001, (to_add, 3))
-        extra_points = decimated_vertices[indices] + noise
-        matched_vertices = np.vstack([decimated_vertices, extra_points])
-    else:
-        matched_vertices = decimated_vertices
-    
-    print(f"Matched point cloud has {len(matched_vertices)} vertices")
-    
-    # Step 3: Alignment and get transformation parameters
-    #aligned_vertices, transform_params = align_and_get_transform(matched_vertices, smpl_vertices)
-    aligned_vertices, transform_params = align_to_canonical_orientation(matched_vertices)
-    print(f"Aligned input to match SMPL orientation")
-    
-    # Now apply transformation to the original mesh (without loading it again)
-    print("Applying transformation to create transformed mesh...")
-    
-    # Extract transformation parameters
-    source_centroid = transform_params['source_centroid']
-    rotation_matrix1 = transform_params['rotation_matrix1']
-    rotation_matrix2 = transform_params['rotation_matrix2']
-    rotation_matrix3 = transform_params['rotation_matrix3']
-    scale_factor = transform_params['scale_factor']
-    
-    # Apply transformation steps to original vertices
-    # 1. Center vertices
-    centered_vertices = original_vertices - source_centroid
-    
-    # 2. Apply rotations
-    rotated_vertices = centered_vertices @ rotation_matrix1.T
-    twice_rotated_vertices = rotated_vertices @ rotation_matrix2.T
-    thrice_rotated_vertices = twice_rotated_vertices @ rotation_matrix3.T
-    
-    # 3. Apply scaling
-    scaled_vertices = thrice_rotated_vertices * scale_factor
-    
-    # 4. Apply final translation based on alignment method
-    if 'minmax_translation' in transform_params:
-        # Using min-max centroid alignment
-        minmax_translation = transform_params['minmax_translation']
-        transformed_vertices = scaled_vertices + minmax_translation
-        print(f"Using min-max centroid alignment with translation: {minmax_translation}")
-    elif 'min_values_offset' in transform_params and transform_params['min_values_offset'] is not None:
-        # Using min values alignment
-        min_values_offset = transform_params['min_values_offset']
-        transformed_vertices = scaled_vertices + min_values_offset
-        print("Using min values alignment")
-    else:
-        # Using central axis alignment
-        if 'central_axis' in transform_params and 'alignment_offset' in transform_params:
-            central_axis = transform_params['central_axis']
-            alignment_offset = transform_params['alignment_offset']
-            offset_vector = alignment_offset * central_axis
-            aligned_vertices = scaled_vertices + offset_vector
-        else:
-            # If using simplified alignment (just matching centroids)
-            aligned_vertices = scaled_vertices
-            print("Using simplified centroid alignment")
+    # Step 4: Apply mass-preserving scaling calculation
+    print("Calculating mass-preserving scaling...")
+    try:
+        input_hull = ConvexHull(aligned_vertices_temp)
+        target_hull = ConvexHull(smpl_vertices)
         
-        # Apply target centroid translation
-        target_centroid = transform_params['target_centroid']
-        transformed_vertices = aligned_vertices + target_centroid
-    
-    # 5. Apply any additional translations
-    if 'translations' in transform_params and transform_params['translations']:
-        print(f"Applying {len(transform_params['translations'])} additional translations")
+        volume_ratio = target_hull.volume / input_hull.volume
+        mass_scale_factor = volume_ratio ** (1/3)
+        print(f"Volume-preserving scale factor: {mass_scale_factor:.4f}")
         
-        # Apply all translations in order
-        for i, translation in enumerate(transform_params['translations']):
-            translation_vector = translation['vector']
-            print(f"  Translation {i+1}: {translation_vector} (direction: {translation['direction']}, amount: {translation['amount']})")
-            transformed_vertices = transformed_vertices + translation_vector
+        # Store mass-preserving parameters
+        transform_params['mass_scale_factor'] = mass_scale_factor
+        transform_params['mass_volume_ratio'] = volume_ratio
+        
+    except Exception as e:
+        print(f"Convex hull calculation failed: {e}, using bounding box method")
+        
+        # Fallback to bounding box method
+        input_volume = np.prod(np.max(aligned_vertices_temp, axis=0) - np.min(aligned_vertices_temp, axis=0))
+        target_volume = np.prod(np.max(smpl_vertices, axis=0) - np.min(smpl_vertices, axis=0))
+        
+        volume_ratio = target_volume / input_volume
+        mass_scale_factor = volume_ratio ** (1/3)
+        
+        transform_params['mass_scale_factor'] = mass_scale_factor
+        transform_params['mass_volume_ratio'] = volume_ratio
+        transform_params['mass_method'] = 'bounding_box'
     
-    # Create transformed mesh
+    # Step 5: Apply ALL transformations to original high-resolution mesh
+    print("Applying complete transformation to high-resolution mesh...")
+    transformed_vertices = apply_full_transformation(original_vertices, transform_params, smpl_vertices)
+    
+    # Step 6: Create transformed mesh with high resolution
     transformed_mesh = o3d.geometry.TriangleMesh()
     transformed_mesh.vertices = o3d.utility.Vector3dVector(transformed_vertices)
     transformed_mesh.triangles = original_mesh.triangles
     
-    # Copy texture information if available
-    if hasattr(original_mesh, 'triangle_uvs') and len(original_mesh.triangle_uvs) > 0:
-        transformed_mesh.triangle_uvs = original_mesh.triangle_uvs
-    if hasattr(original_mesh, 'triangle_material_ids') and len(original_mesh.triangle_material_ids) > 0:
-        transformed_mesh.triangle_material_ids = original_mesh.triangle_material_ids
-    if hasattr(original_mesh, 'textures') and len(original_mesh.textures) > 0:
-        transformed_mesh.textures = original_mesh.textures
+    # Copy all mesh properties
+    copy_mesh_properties(original_mesh, transformed_mesh, original_colors)
     
-    # Apply colors
-    if has_colors:
-        # Use original colors
-        transformed_mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
+    # Step 7: Final downsample of transformed mesh to get aligned vertices
+    print("Final downsampling of transformed mesh...")
+
+    num_original_vertices = len(transformed_vertices)   ## number of vertices in the original mesh
+    
+     
+    aligned_vertices = downsample_original_vertices(
+        transformed_mesh, config, num_original_vertices, target_count
+    )
+    
+    ## if the original mesh is too dense, we dont need faces for creating solid images. so we will pass none in that case 
+    if  num_original_vertices > 30000:
+        original_faces = None
+     
+
+    print("Pipeline completed successfully!")
+    return aligned_vertices, original_vertices, original_colors, transformed_mesh, original_faces, transform_params
+
+
+def apply_full_transformation(vertices, transform_params, smpl_vertices):
+    """
+    Apply all transformations in sequence to vertices.
+    """
+    # Extract parameters
+    source_centroid = transform_params['source_centroid']
+    rotation_matrix1 = transform_params['rotation_matrix1']
+    rotation_matrix2 = transform_params['rotation_matrix2'] 
+    rotation_matrix3 = transform_params['rotation_matrix3']
+    scale_factor = transform_params['scale_factor']
+    mass_scale_factor = transform_params['mass_scale_factor']
+    target_centroid = np.mean(smpl_vertices, axis=0)
+    
+    # Sequential transformations
+    # 1. Center
+    centered = vertices - source_centroid
+    
+    # 2. Apply rotations
+    rotated = centered @ rotation_matrix1.T @ rotation_matrix2.T @ rotation_matrix3.T
+    
+    # 3. Apply original scaling
+    scaled = rotated * scale_factor
+    
+    # 4. Apply translation based on alignment method
+    if 'minmax_translation' in transform_params:
+        intermediate = scaled + transform_params['minmax_translation']
+    elif 'min_values_offset' in transform_params and transform_params['min_values_offset'] is not None:
+        intermediate = scaled + transform_params['min_values_offset']
+    else:
+        if 'central_axis' in transform_params and 'alignment_offset' in transform_params:
+            offset_vector = transform_params['alignment_offset'] * transform_params['central_axis']
+            intermediate = scaled + offset_vector + transform_params['target_centroid']
+        else:
+            intermediate = scaled + transform_params['target_centroid']
+    
+    # 5. Apply additional translations if any
+    if 'translations' in transform_params and transform_params['translations']:
+        for translation in transform_params['translations']:
+            intermediate += translation['vector']
+    
+    # 6. Apply mass-preserving scaling
+    intermediate_centroid = np.mean(intermediate, axis=0)
+    mass_centered = intermediate - intermediate_centroid
+    final_vertices = mass_centered * mass_scale_factor + target_centroid
+    
+    return final_vertices
+
+
+def copy_mesh_properties(source_mesh, target_mesh, original_colors):
+    """
+    Copy texture and color information from source to target mesh.
+    """
+    # Copy texture information if available
+    if hasattr(source_mesh, 'triangle_uvs') and len(source_mesh.triangle_uvs) > 0:
+        target_mesh.triangle_uvs = source_mesh.triangle_uvs
+    if hasattr(source_mesh, 'triangle_material_ids') and len(source_mesh.triangle_material_ids) > 0:
+        target_mesh.triangle_material_ids = source_mesh.triangle_material_ids
+    if hasattr(source_mesh, 'textures') and len(source_mesh.textures) > 0:
+        target_mesh.textures = source_mesh.textures
+    
+    # Handle colors
+    if original_colors is not None:
+        target_mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
+    else:
+        target_mesh.paint_uniform_color([0.5, 0.5, 0.5])
     
     # Compute normals
-    transformed_mesh.compute_vertex_normals()
+    target_mesh.compute_vertex_normals()
+
+
+def downsample_original_vertices(input_data, config, input_count, target_count):
+    """
+    Updated downsample function that handles both vertices and meshes efficiently.
+    """
+    if input_count <= target_count:
+        if hasattr(input_data, 'vertices'):
+            return np.asarray(input_data.vertices)
+        else:
+            return input_data.copy()
     
-    return np.asarray(aligned_vertices), original_vertices, transformed_mesh,transform_params
+    try:
+        # Use PyMeshLab for quality decimation
+        ms = pymeshlab.MeshSet()
+        
+        if hasattr(input_data, 'vertices'):  # Open3D mesh
+            vertices = np.asarray(input_data.vertices)
+            faces = np.asarray(input_data.triangles)
+        else:  # numpy array of vertices
+            vertices = input_data
+            # Load original mesh to get faces
+            original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+            faces = np.asarray(original_mesh.triangles)
+        
+        # Create PyMeshLab mesh
+        m = pymeshlab.Mesh(vertex_matrix=vertices, face_matrix=faces)
+        ms.add_mesh(m)
+        
+        # Apply decimation
+        ms.apply_filter(
+            'meshing_decimation_quadric_edge_collapse',
+            targetfacenum=target_count,
+            qualitythr=0.2,
+            preserveboundary=False,
+            preservetopology=False,
+            optimalplacement=True
+        )
+        
+        # Extract vertices
+        mesh = ms.current_mesh()
+        decimated_vertices = mesh.vertex_matrix()
+        print(f"PyMeshLab decimation: {len(decimated_vertices)} vertices")
+        
+        # Exact count matching if needed
+        if len(decimated_vertices) != target_count:
+            current_count = len(decimated_vertices)
+            if current_count > target_count:
+                indices = np.linspace(0, current_count-1, target_count, dtype=int)
+                decimated_vertices = decimated_vertices[indices]
+            elif current_count < target_count:
+                to_add = target_count - current_count
+                indices = np.random.choice(current_count, to_add, replace=True)
+                noise = np.random.normal(0, 0.001, (to_add, 3))
+                extra_points = decimated_vertices[indices] + noise
+                decimated_vertices = np.vstack([decimated_vertices, extra_points])
+        
+        return decimated_vertices
+        
+    except Exception as e:
+        print(f"PyMeshLab failed: {e}, using fallback method")
+        
+        # Fallback to point cloud downsampling
+        if hasattr(input_data, 'vertices'):
+            vertices = np.asarray(input_data.vertices)
+        else:
+            vertices = input_data
+            
+        # Simple uniform sampling as fallback
+        indices = np.linspace(0, len(vertices)-1, target_count, dtype=int)
+        return vertices[indices]
 
 
 
@@ -2974,7 +3166,7 @@ def visualize_two_point_clouds_stable(input_1, input_2, m=10, shift_distance = 0
 
  
 #####
-def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, verbose=True, output_path=None):
+def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, verbose=True, output_path=None, special_indices=None):
     """
     Create a visualization of two point clouds and save to file.
     
@@ -3034,6 +3226,13 @@ def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, verbose
     # ax.scatter(centroid_2_shifted[0], centroid_2_shifted[1], centroid_2_shifted[2], 
     #            c='black', s=30, label='Centroid 2')
     
+    if special_indices is not None:
+        print("plotting special points", special_indices)
+        i = special_indices
+        ax.scatter(points1[i, 0], points1[i, 1], points1[i, 2],  c='black', s=30, label='special1')
+        ax.scatter(points2[i, 0], points2[i, 1], points2[i, 2],  c='black', s=30, label='special2')
+
+
     # Set labels and title
     ax.set_xlabel('X')
     ax.set_ylabel('Y')
@@ -3361,16 +3560,16 @@ def create_mesh_projections(mesh, faces, output_dir='.', resolution=800, add_cal
     front_image_path = os.path.join(output_dir,'front_view.png')
     print(f"Creating front view projection (XZ plane)...")
     front_info = create_projection_image(
-        vertices,faces, colors, 'xz', front_image_path, resolution, 
-        mesh_bounds=mesh_bounds, add_calibration=add_calibration
+        vertices,  colors, 'xz', front_image_path, resolution, 
+        mesh_bounds=mesh_bounds, add_calibration=add_calibration, faces = faces
     )
     
     # Create side view (YZ projection)
     side_image_path = os.path.join(output_dir,'side_view.png')
     print(f"Creating side view projection (YZ plane)...")
     side_info = create_projection_image(
-        vertices, faces, colors, 'yz', side_image_path, resolution, 
-        mesh_bounds=mesh_bounds, add_calibration=add_calibration
+        vertices,   colors, 'yz', side_image_path, resolution, 
+        mesh_bounds=mesh_bounds, add_calibration=add_calibration, faces = faces
     )
     
     # Define more accurate conversion functions using the direct mapping from normalized to world coordinates
@@ -3427,21 +3626,21 @@ def create_mesh_projections(mesh, faces, output_dir='.', resolution=800, add_cal
     }
     
     return projection_info
-def create_projection_image(vertices, faces, colors, plane, output_path, resolution=800, 
-                            dot_size=0.5, mesh_bounds=None, add_calibration=True):
+def create_projection_image(vertices, colors, plane, output_path, resolution=800, 
+                            dot_size=0.5, mesh_bounds=None, add_calibration=True, faces=None):
     """
     Create a 2D projection image of a mesh on a specified plane without any labels or axes.
     
     Args:
         vertices: Mesh vertices (Nx3 array)
-        faces: Mesh faces (Mx3 array) - indices into vertices
         colors: Vertex colors (Nx3 array)
         plane: Projection plane ('xy', 'yz', 'xz')
         output_path: Path to save the image
         resolution: Image resolution in pixels
-        dot_size: Size of points in the scatter plot
+        dot_size: Size of points in the scatter plot (used when faces=None)
         mesh_bounds: Dictionary with mesh min/max values for each dimension
         add_calibration: Whether to add calibration markers
+        faces: Mesh faces (Mx3 array) - indices into vertices. If None, uses scatter plot.
         
     Returns:
         info: Dictionary with projection information for coordinate mapping
@@ -3450,6 +3649,10 @@ def create_projection_image(vertices, faces, colors, plane, output_path, resolut
     import matplotlib.pyplot as plt
     import matplotlib.patches as patches
     from matplotlib.collections import PolyCollection
+    
+    # Store current interactive mode and turn it off for this function
+    was_interactive = plt.isinteractive()
+    plt.ioff()  # Turn off interactive mode
     
     # Define axis indices based on plane
     if plane == 'xy':
@@ -3491,29 +3694,34 @@ def create_projection_image(vertices, faces, colors, plane, output_path, resolut
     # Project vertices to 2D for this view
     projected_vertices = np.column_stack([x_coords, y_coords])
     
-    # Create polygons for each face
-    polygons = []
-    face_colors = []
-    
-    for face in faces:
-        # Get the vertices of this face
-        face_vertices = projected_vertices[face]
+    # Choose rendering method based on whether faces are provided
+    if faces is not None:
+        # Use face-based rendering for dense meshes
+        polygons = []
+        face_colors = []
         
-        # Calculate face color as average of vertex colors
-        face_color = np.mean(colors[face], axis=0)
+        for face in faces:
+            # Get the vertices of this face
+            face_vertices = projected_vertices[face]
+            
+            # Calculate face color as average of vertex colors
+            face_color = np.mean(colors[face], axis=0)
+            
+            # Add the polygon and its color
+            polygons.append(face_vertices)
+            face_colors.append(face_color)
         
-        # Add the polygon and its color
-        polygons.append(face_vertices)
-        face_colors.append(face_color)
-    
-    # Create a PolyCollection for efficient rendering
-    poly_collection = PolyCollection(polygons, 
-                                   facecolors=face_colors, 
-                                   edgecolors='none',
-                                   alpha=1.0)
-    
-    # Add the collection to the plot
-    ax.add_collection(poly_collection)
+        # Create a PolyCollection for efficient rendering
+        poly_collection = PolyCollection(polygons, 
+                                       facecolors=face_colors, 
+                                       edgecolors='none',
+                                       alpha=1.0)
+        
+        # Add the collection to the plot
+        ax.add_collection(poly_collection)
+    else:
+        # Use scatter plot for sparse meshes or when faces are not available
+        scatter = ax.scatter(x_coords, y_coords, c=colors, s=dot_size)
     
     # Set aspect ratio to be equal
     ax.set_aspect('equal')
@@ -3575,11 +3783,20 @@ def create_projection_image(vertices, faces, colors, plane, output_path, resolut
     
     # Save high-resolution image without any borders
     plt.subplots_adjust(left=0, right=1, top=1, bottom=0, wspace=0, hspace=0)
-    plt.savefig(output_path, dpi=dpi, bbox_inches='tight', pad_inches=0)
     
-    # Get the exact dimension of the saved image
-    img = plt.imread(output_path)
-    img_height, img_width = img.shape[:2]
+    # Save the figure without showing it
+    try:
+        plt.savefig(output_path, dpi=dpi, bbox_inches='tight', pad_inches=0)
+        
+        # Get the exact dimension of the saved image
+        img = plt.imread(output_path)
+        img_height, img_width = img.shape[:2]
+        
+    finally:
+        # Clean up and restore interactive mode
+        plt.close(fig)
+        if was_interactive:
+            plt.ion()  # Restore interactive mode if it was on
     
     # Store information about this projection for coordinate mapping
     projection_info = {
@@ -3605,8 +3822,7 @@ def create_projection_image(vertices, faces, colors, plane, output_path, resolut
     print(f"Coordinate range: X[{x_min:.4f}, {x_max:.4f}], Y[{y_min:.4f}, {y_max:.4f}]")
     print(f"Scale factor X: {projection_info['scale_factor_x']:.6f} units/pixel")
     print(f"Scale factor Y: {projection_info['scale_factor_y']:.6f} units/pixel")
-    
-    plt.close()
+    print(f"Rendering method: {'Face-based' if faces is not None else 'Scatter plot'}")
     
     print(f"Saved clean projection to {output_path}")
     return projection_info
@@ -6838,7 +7054,24 @@ if os.path.exists("exit_visualization.signal"):
 import numpy as np
 import time
 
-def spatial_filter_correspondence(smpl_vertices, aligned_input_vertices, scale_factor=50.0):
+
+def spatial_filter_correspondence(smpl_vertices, input_vertices, scale_factor=50.0, density_threshold=30000 ):
+    num_vertices = len(input_vertices)
+    
+    # for speed and accuracy, we deploy two different spatial filtering methods
+    # 1. spatial filtering with a fixed search radius (spatial_filter_correspondence_sparse)
+    # 2. spatial filtering with a variable search radius (spatial_filter_correspondence_dense)
+    # We use the first method for now since it is faster and more accurate
+    if num_vertices > density_threshold:
+        correspondence = spatial_filter_correspondence_dense(smpl_vertices, input_vertices, scale_factor)
+    else:
+        correspondence = spatial_filter_correspondence_sparse(smpl_vertices, input_vertices, scale_factor)
+    
+    return correspondence
+
+
+
+def spatial_filter_correspondence_dense(smpl_vertices, aligned_input_vertices, scale_factor=50.0):
     """
     Establish correspondence between SMPL vertices and a much larger aligned input mesh
     using spatial filtering to reduce computational cost.
@@ -6855,7 +7088,7 @@ def spatial_filter_correspondence(smpl_vertices, aligned_input_vertices, scale_f
     n_smpl_vertices = smpl_vertices.shape[0]
     n_input_vertices = aligned_input_vertices.shape[0]
     
-    #print(f"Finding correspondence between {n_smpl_vertices} SMPL vertices and {n_input_vertices} input vertices")
+    print(f"Finding correspondence between {n_smpl_vertices} SMPL vertices and {n_input_vertices} input vertices")
     start_time = time.time()
     
     # Calculate model height and search scale
@@ -6864,8 +7097,8 @@ def spatial_filter_correspondence(smpl_vertices, aligned_input_vertices, scale_f
     model_height = max_z - min_z
     search_scale = model_height / scale_factor
     
-    #print(f"Model height: {model_height:.4f}")
-    #print(f"Search scale: {search_scale:.4f}")
+    print(f"Model height: {model_height:.4f}")
+    print(f"Search scale: {search_scale:.4f}")
     
     # Initialize correspondence array
     correspondence = np.full(n_smpl_vertices, -1, dtype=np.int32)
@@ -6880,7 +7113,7 @@ def spatial_filter_correspondence(smpl_vertices, aligned_input_vertices, scale_f
     for i in range(n_smpl_vertices):
         if i % 100 == 0:  # Progress reporting
             elapsed = time.time() - start_time
-            #print(f"Processing vertex {i}/{n_smpl_vertices} ({i/n_smpl_vertices*100:.1f}%) - Elapsed time: {elapsed:.2f}s")
+            print(f"Processing vertex {i}/{n_smpl_vertices} ({i/n_smpl_vertices*100:.1f}%) - Elapsed time: {elapsed:.2f}s")
         
         # Get current SMPL vertex coordinates
         x, y, z = smpl_vertices[i]
@@ -6965,6 +7198,77 @@ def spatial_filter_correspondence(smpl_vertices, aligned_input_vertices, scale_f
     
     if len(np.unique(correspondence)) != n_smpl_vertices:
         print(f"WARNING: Only {len(np.unique(correspondence))}/{n_smpl_vertices} unique input vertices were assigned!")
+    
+    return correspondence
+
+def spatial_filter_correspondence_sparse(smpl_vertices, aligned_input_vertices, scale_factor=10.0):
+    """
+    Establish correspondence between SMPL vertices and a much larger aligned input mesh
+    using spatial filtering. Assumes meshes are well-aligned.
+    
+    Args:
+        smpl_vertices: numpy array of shape (N, 3) for the SMPL vertices
+        aligned_input_vertices: numpy array of shape (M, 3) for the aligned input vertices (M >> N)
+        scale_factor: Factor to divide the model height by to determine search radius
+        
+    Returns:
+        correspondence: numpy array of shape (N,) where correspondence[i] gives the index in 
+                       aligned_input_vertices that corresponds to smpl_vertices[i]
+    """
+    n_smpl_vertices = smpl_vertices.shape[0]
+    n_input_vertices = aligned_input_vertices.shape[0]
+    
+    print(f"Finding correspondence between {n_smpl_vertices} SMPL vertices and {n_input_vertices} input vertices")
+    start_time = time.time()
+    
+    # Calculate model height and search scale
+    model_height = np.max(smpl_vertices, axis=0) - np.min(smpl_vertices, axis=0)
+    search_radius = np.max(model_height) / scale_factor
+    
+    print(f"Model dimensions: {model_height}")
+    print(f"Search radius: {search_radius:.4f}")
+    
+    # Initialize correspondence array
+    correspondence = np.full(n_smpl_vertices, -1, dtype=np.int32)
+    
+    # Process each SMPL vertex - simple local search
+    for i in range(n_smpl_vertices):
+        if i % 500 == 0:  # Progress reporting
+            elapsed = time.time() - start_time
+            print(f"Processing vertex {i}/{n_smpl_vertices} ({i/n_smpl_vertices*100:.1f}%) - Elapsed: {elapsed:.2f}s")
+        
+        # Current SMPL vertex
+        smpl_vertex = smpl_vertices[i]
+        
+        # Find vertices within search radius
+        distances = np.linalg.norm(aligned_input_vertices - smpl_vertex, axis=1)
+        within_radius = distances <= search_radius
+        
+        if np.any(within_radius):
+            # Find closest vertex within radius
+            candidate_indices = np.where(within_radius)[0]
+            candidate_distances = distances[candidate_indices]
+            closest_idx = candidate_indices[np.argmin(candidate_distances)]
+            correspondence[i] = closest_idx
+        else:
+            # If nothing within radius, just take the globally closest
+            # This should rarely happen if meshes are well-aligned
+            correspondence[i] = np.argmin(distances)
+    
+    # Report results
+    elapsed_time = time.time() - start_time
+    print(f"Correspondence completed in {elapsed_time:.2f} seconds")
+    
+    # Verify the correspondence
+    unassigned_count = np.sum(correspondence == -1)
+    if unassigned_count > 0:
+        print(f"WARNING: {unassigned_count}/{n_smpl_vertices} SMPL vertices were not assigned!")
+    else:
+        print(f"✅ All {n_smpl_vertices} SMPL vertices successfully assigned")
+    
+    # Check for duplicate assignments (expected since M >> N)
+    unique_assignments = len(np.unique(correspondence))
+    print(f"Unique input vertices used: {unique_assignments}/{n_smpl_vertices} (duplicates are normal)")
     
     return correspondence
 
@@ -7084,21 +7388,21 @@ def visualize_correspondence_quality(smpl_vertices, aligned_input_vertices, corr
     plt.savefig(output_path, dpi=300, bbox_inches='tight')
     print(f"Visualization saved to {output_path}")
     
-    # Create a histogram of distances
-    plt.figure(figsize=(10, 6))
-    plt.hist(distances, bins=50, alpha=0.7, color='skyblue')
-    plt.axvline(np.mean(distances), color='red', linestyle='dashed', linewidth=2, label=f'Mean: {np.mean(distances):.4f}')
-    plt.axvline(np.median(distances), color='green', linestyle='dashed', linewidth=2, label=f'Median: {np.median(distances):.4f}')
-    plt.xlabel('Distance Between Corresponding Vertices')
-    plt.ylabel('Frequency')
-    plt.title('Distribution of Vertex Distances')
-    plt.legend()
-    plt.grid(alpha=0.3)
+    # # Create a histogram of distances
+    # plt.figure(figsize=(10, 6))
+    # plt.hist(distances, bins=50, alpha=0.7, color='skyblue')
+    # plt.axvline(np.mean(distances), color='red', linestyle='dashed', linewidth=2, label=f'Mean: {np.mean(distances):.4f}')
+    # plt.axvline(np.median(distances), color='green', linestyle='dashed', linewidth=2, label=f'Median: {np.median(distances):.4f}')
+    # plt.xlabel('Distance Between Corresponding Vertices')
+    # plt.ylabel('Frequency')
+    # plt.title('Distribution of Vertex Distances')
+    # plt.legend()
+    # plt.grid(alpha=0.3)
     
-    # Save histogram
-    histogram_path = output_path.replace('.png', '_histogram.png')
-    plt.savefig(histogram_path, dpi=300, bbox_inches='tight')
-    print(f"Histogram saved to {histogram_path}")
+    # # Save histogram
+    # histogram_path = output_path.replace('.png', '_histogram.png')
+    # plt.savefig(histogram_path, dpi=300, bbox_inches='tight')
+    # print(f"Histogram saved to {histogram_path}")
     
     if(verbose):
         plt.show()
@@ -7417,7 +7721,7 @@ def map_smpl_indices_with_correspondence(smpl_json_path, output_json_path, corre
 
 
 
-def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=True):
+def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=True):
         
         body_output = bm(**optimized_params)
         ## extracting and saving joints 
@@ -7431,7 +7735,8 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices
         torch.save(optimized_params, config.parameter_file)
 
         ## Step 2. Saving segmented correspondences 
-         
+        
+
         map_smpl_indices_with_correspondence(config.template_segmentation, config.segmentation, correspondence)  
         
         ## Step3. Saving registered vertices and smpl joints 
@@ -7439,14 +7744,31 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices
         save_vertices_numpy(smpl_vertices, config.smpl_vertices)
         save_joints_to_json(joints, config.joints_smpl_path)
         save_vertices_numpy(original_target_vertices, config.registered_vertices)
-
-        # Step 4. Creating and saving original joints 
         
-        
-        
-       
 
 
+        #===== saving vertices correspondences 
+        save_vertices_numpy(correspondence,config.correspondence_original_smpl) 
+        ## 
+        print("saving correspondence between aligned input and smpl")
+        correspondence_aligned = spatial_filter_correspondence(
+        smpl_vertices, 
+        aligned_input_vertices,
+        scale_factor=10.0
+                )
+        save_vertices_numpy(correspondence_aligned,config.correspondence_aligned_smpl)
+
+        ## saving vertex error between aligned input vertices and smpl vertices 
+        v2v_error = 1000*np.linalg.norm(smpl_vertices - aligned_input_vertices[correspondence_aligned], axis=1) # error in mm
+        ## smpl mesh height is 2 meters 
+        with open(config.v2v_error_path, "w") as f:
+            for error in v2v_error: 
+                    f.write(f"{error}\n")
+
+         
+
+        # Step 5. Creating and saving original joints 
+         
         ## mapping smpl to original joints 
         transformed_joints = apply_inverse_transformation(joints, transformation, transformation_UI)
         transformed_smpl_vertices = apply_inverse_transformation(smpl_vertices, transformation,transformation_UI)
@@ -7457,3 +7779,1671 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices
         visualize_two_point_clouds_plain(original_target_vertices, transformed_smpl_vertices,shift_distance=0,verbose=verbose, output_path=config.final_registration)
 
             
+
+
+from scipy.spatial.distance import directed_hausdorff
+from scipy.spatial import cKDTree
+
+#### error calculations 
+
+def compute_point_wise_chamfer_normalized(array1,array2,correspondence):
+    """
+    Compute normalized point-wise Chamfer distance for SMPL vertices
+    
+    Args:
+        config: Configuration object with paths to aligned_vertices and smpl_vertices
+        
+    Returns:
+        np.ndarray: Normalized Chamfer distances (0-1) for each SMPL vertex
+    """
+    import numpy as np
+    from scipy.spatial import cKDTree
+    
+    # Load vertices
+    aligned_vertices = array1
+    smpl_vertices = array2
+    
+    # Load correspondence and rearrange aligned vertices
+     
+    aligned_vertices = aligned_vertices[correspondence]
+    
+    # Build KDTree for aligned vertices
+    tree_aligned = cKDTree(aligned_vertices)
+    
+    # For each SMPL vertex, find distance to nearest aligned vertex
+    distances, _ = tree_aligned.query(smpl_vertices)
+    
+    # Normalize distances to 0-1 range
+    min_dist = distances.min()
+    max_dist = distances.max()
+    
+    if max_dist > min_dist:
+        normalized_distances = (distances - min_dist) / (max_dist - min_dist)
+    else:
+        normalized_distances = np.zeros_like(distances)
+    
+    return normalized_distances      
+
+def compute_point_wise_chamfer_distance(array1, array2, correspondence):
+    """
+    Compute point-wise Chamfer distance for SMPL vertices
+    
+    Args:
+        array1: First vertex array (aligned vertices)
+        array2: Second vertex array (SMPL vertices)
+        correspondence: Correspondence indices to rearrange array1
+        
+    Returns:
+        np.ndarray: Actual Chamfer distances for each SMPL vertex (in same units as input)
+    """
+    import numpy as np
+    from scipy.spatial import cKDTree
+    
+    # Load vertices
+    aligned_vertices = array1
+    smpl_vertices = array2
+    
+    # Rearrange aligned vertices using correspondence
+    aligned_vertices = aligned_vertices[correspondence]
+    
+    # Build KDTree for aligned vertices
+    tree_aligned = cKDTree(aligned_vertices)
+    
+    # For each SMPL vertex, find distance to nearest aligned vertex
+    distances, _ = tree_aligned.query(smpl_vertices)  # Fixed syntax error
+    
+    # Return actual distances (no normalization)
+    return distances
+
+def compute_hausdorff_distance(points_a: np.ndarray, points_b: np.ndarray) -> float:
+    """
+    Compute Hausdorff distance between two point clouds
+    """
+    try:
+        # Directed Hausdorff distances
+        hd_a_to_b = directed_hausdorff(points_a, points_b)[0]
+        hd_b_to_a = directed_hausdorff(points_b, points_a)[0]
+        
+        # Symmetric Hausdorff distance
+        hausdorff_dist = max(hd_a_to_b, hd_b_to_a)
+        
+        return hausdorff_dist
+    except:
+        # Fallback to max Chamfer distance
+        tree_a = cKDTree(points_a)
+        tree_b = cKDTree(points_b)
+        
+        distances_a_to_b, _ = tree_b.query(points_a)
+        distances_b_to_a, _ = tree_a.query(points_b)
+        
+        return max(np.max(distances_a_to_b), np.max(distances_b_to_a))
+
+def compute_rms_error(points_a: np.ndarray, points_b: np.ndarray) -> float:
+    """
+    Compute Root Mean Square error between corresponding points
+    Assumes point correspondence (same number of points in same order)
+    """
+    if len(points_a) != len(points_b):
+        raise ValueError("Points must have correspondence for RMS computation")
+    
+    squared_distances = np.sum((points_a - points_b) ** 2, axis=1)
+    rms_error = np.sqrt(np.mean(squared_distances))
+    
+    return rms_error
+def compute_vertex_error(points_a: np.ndarray, points_b: np.ndarray) -> np.ndarray:
+    """
+    Compute per-vertex Euclidean distance between corresponding points
+    Assumes point correspondence (same number of points in same order)
+    
+    Args:
+        points_a: First set of points, shape (N, 3)
+        points_b: Second set of points, shape (N, 3)
+    
+    Returns:
+        per_vertex_distances: Euclidean distance for each vertex, shape (N,)
+    """
+    if len(points_a) != len(points_b):
+        raise ValueError("Points must have correspondence for vertex-to-vertex computation")
+    
+    # Calculate squared differences for each dimension
+    squared_differences = (points_a - points_b) ** 2
+    
+    # Sum across dimensions (x, y, z) and take square root for Euclidean distance
+    per_vertex_distances = np.sqrt(np.sum(squared_differences, axis=1))
+    
+    return per_vertex_distances
+
+def compute_mae_error(points_a: np.ndarray, points_b: np.ndarray) -> float:
+    """
+    Compute Mean Absolute Error between corresponding points
+    """
+    if len(points_a) != len(points_b):
+        raise ValueError("Points must have correspondence for MAE computation")
+    
+    distances = np.linalg.norm(points_a - points_b, axis=1)
+    mae_error = np.mean(distances)
+    
+    return mae_error
+
+def compute_volume_error(input_vertices: np.ndarray, 
+                        registered_vertices: np.ndarray, 
+                        faces: np.ndarray) -> float:
+    """
+    Compute relative volume error between two meshes
+    """
+    try:
+        if faces is None or len(faces) == 0:
+            print("Warning: No faces provided for volume computation")
+            return float('nan')
+        
+        # Validate vertex-face compatibility
+        max_face_idx = faces.max()
+        if max_face_idx >= len(input_vertices) or max_face_idx >= len(registered_vertices):
+            print(f"Warning: Face indices ({max_face_idx}) exceed vertex count ({len(input_vertices)})")
+            return float('nan')
+        
+        # Create meshes with validation
+        input_mesh = trimesh.Trimesh(vertices=input_vertices, faces=faces, validate=True)
+        registered_mesh = trimesh.Trimesh(vertices=registered_vertices, faces=faces, validate=True)
+        
+        # Check if meshes are watertight (required for volume computation)
+        if not input_mesh.is_watertight or not registered_mesh.is_watertight:
+            print("Warning: Meshes are not watertight, volume computation may be inaccurate")
+            return float('nan')
+        
+        # Compute volumes
+        vol_input = abs(input_mesh.volume)
+        vol_registered = abs(registered_mesh.volume)
+        
+        # Check for valid volumes
+        if vol_input <= 0 or vol_registered <= 0 or not np.isfinite(vol_input) or not np.isfinite(vol_registered):
+            print(f"Warning: Invalid volumes - input: {vol_input}, registered: {vol_registered}")
+            return float('nan')
+        
+        # Relative volume error
+        volume_error = abs(vol_input - vol_registered) / vol_input
+        
+        return volume_error
+        
+    except Exception as e:
+        print(f"Warning: Volume computation failed: {e}")
+        return float('nan')
+    
+
+
+
+## error statistics 
+import numpy as np
+import json
+
+def calculate_and_save_statistics(error_dict, output_file="segment_statistics.json"):
+    """
+    Calculate mean and std for each segment and save to JSON file
+    
+    Args:
+        error_dict: Dictionary with body parts as keys and error lists as values
+        output_file: Path to save the statistics JSON file
+    
+    Returns:
+        mean_dict: Dictionary with mean errors
+        std_dict: Dictionary with standard deviations
+    """
+    mean_dict = {}
+    std_dict = {}
+    
+    for key, error_list in error_dict.items():
+        # Concatenate all errors for this segment
+        all_errors = np.concatenate(error_list)
+        
+        # Calculate statistics
+        mean_dict[key] = float(np.mean(all_errors))
+        std_dict[key] = float(np.std(all_errors))
+    
+    # Save to JSON file for easy loading later
+    stats_data = {
+        'mean': mean_dict,
+        'std': std_dict,
+        'metadata': {
+            'total_segments': len(mean_dict),
+            'description': 'Mean and standard deviation of chamfer distances by body segment'
+        }
+    }
+    
+    with open(output_file, 'w') as f:
+        json.dump(stats_data, f, indent=2)
+    
+    print(f"Statistics saved to {output_file}")
+    return mean_dict, std_dict
+
+def load_statistics(input_file="segment_statistics.json"):
+    """
+    Load previously saved statistics from JSON file
+    
+    Returns:
+        mean_dict: Dictionary with mean errors
+        std_dict: Dictionary with standard deviations
+    """
+    with open(input_file, 'r') as f:
+        stats_data = json.load(f)
+    
+    return stats_data['mean'], stats_data['std']
+
+def clean_body_part_name(name):
+    """
+    Convert body part names to proper LaTeX formatting
+    """
+    name_mapping = {
+        'head': 'Head',
+        'neck': 'Neck',
+        'spine': 'Spine',
+        'spine1': 'Spine 1',
+        'spine2': 'Spine 2',
+        'hips': 'Hips',
+        'leftShoulder': 'Left Shoulder',
+        'rightShoulder': 'Right Shoulder',
+        'leftArm': 'Left Arm',
+        'rightArm': 'Right Arm',
+        'leftForeArm': 'Left Forearm',
+        'rightForeArm': 'Right Forearm',
+        'leftHand': 'Left Hand',
+        'rightHand': 'Right Hand',
+        'leftHandIndex1': 'Left Hand Index',
+        'rightHandIndex1': 'Right Hand Index',
+        'leftUpLeg': 'Left Upper Leg',
+        'rightUpLeg': 'Right Upper Leg',
+        'leftLeg': 'Left Leg',
+        'rightLeg': 'Right Leg',
+        'leftFoot': 'Left Foot',
+        'rightFoot': 'Right Foot',
+        'leftToeBase': 'Left Toe Base',
+        'rightToeBase': 'Right Toe Base'
+    }
+    return name_mapping.get(name, name.title())
+
+def get_color_category(mean_error):
+    """
+    Determine color category based on mean error (in mm)
+    """
+    if mean_error < 20:
+        if mean_error < 15:
+            return "green!20"
+        elif mean_error < 17:
+            return "green!15"
+        elif mean_error < 19:
+            return "green!10"
+        else:
+            return "green!5"
+    elif mean_error < 30:
+        if mean_error < 25:
+            return "yellow!20"
+        else:
+            return "yellow!30"
+    elif mean_error < 40:
+        if mean_error < 35:
+            return "orange!20"
+        elif mean_error < 38:
+            return "orange!30"
+        else:
+            return "orange!40"
+    else:
+        if mean_error < 45:
+            return "red!20"
+        elif mean_error < 50:
+            return "red!30"
+        else:
+            return "red!40"
+
+def generate_latex_table(mean_dict, std_dict, output_file="body_part_table.tex", 
+                        caption="Registration performance by anatomical region"):
+    """
+    Generate LaTeX table with mean errors and standard deviations, sorted by mean error
+    
+    Args:
+        mean_dict: Dictionary with mean errors
+        std_dict: Dictionary with standard deviations
+        output_file: Output LaTeX file path
+        caption: Table caption
+    """
+    
+    # Combine data and sort by mean error
+    combined_data = []
+    for key in mean_dict.keys():
+        combined_data.append({
+            'key': key,
+            'clean_name': clean_body_part_name(key),
+            'mean': mean_dict[key],
+            'std': std_dict[key]
+        })
+    
+    # Sort by mean error (ascending)
+    combined_data.sort(key=lambda x: x['mean'])
+    
+    # Generate LaTeX table
+    latex_content = []
+    
+    # Table header
+    latex_content.extend([
+        "\\begin{table}[!ht]",
+        "\\centering",
+        f"\\caption{{{caption}: Mean and standard deviation of Chamfer distance errors across human 3D scans sorted by performance. Color coding indicates performance categories: excellent (green, $<$20mm), moderate (yellow, 20-30mm), challenging (orange, 30-40mm), and most difficult (red, $>$40mm).}}",
+        "\\label{tab:body_part_errors_with_std}",
+        "\\begin{tabular}{@{}lcc@{}}",
+        "\\toprule",
+        "\\textbf{Body Part} & \\textbf{Mean Error (mm)} & \\textbf{Std Dev (mm)} \\\\",
+        "\\midrule"
+    ])
+    
+    # Table rows
+    for item in combined_data:
+        color = get_color_category(item['mean'])
+        mean_str = f"{item['mean']:.1f}"
+        std_str = f"{item['std']:.1f}"
+        
+        latex_content.append(
+            f"\\rowcolor{{{color}}} {item['clean_name']} & {mean_str} & {std_str} \\\\"
+        )
+    
+    # Table footer
+    latex_content.extend([
+        "\\bottomrule",
+        "\\end{tabular}",
+        "\\end{table}"
+    ])
+    
+    # Write to file
+    with open(output_file, 'w') as f:
+        f.write('\n'.join(latex_content))
+    
+    print(f"LaTeX table saved to {output_file}")
+    
+    # Also print to console for easy copying
+    print("\n" + "="*50)
+    print("LATEX TABLE (ready to copy-paste):")
+    print("="*50)
+    print('\n'.join(latex_content))
+    
+    return combined_data
+
+def generate_summary_table(combined_data):
+    """
+    Generate a simple summary table for quick reference
+    """
+    print("\n" + "="*60)
+    print("SUMMARY TABLE")
+    print("="*60)
+    print(f"{'Body Part':<20} {'Mean (mm)':<12} {'Std (mm)':<12}")
+    print("-" * 60)
+    
+    for item in combined_data:
+        print(f"{item['clean_name']:<20} {item['mean']:<12.1f} {item['std']:<12.1f}")
+
+# Main workflow function
+def process_errors_to_latex_table(error_dict, output_prefix="results"):
+    """
+    Complete workflow: calculate stats, save data, generate LaTeX table
+    
+    Args:
+        error_dict: Your populated error dictionary
+        output_prefix: Prefix for output files
+    """
+    
+    print("Step 1: Calculating statistics...")
+    mean_dict, std_dict = calculate_and_save_statistics(
+        error_dict, 
+        f"{output_prefix}_statistics.json"
+    )
+    
+    print("\nStep 2: Generating LaTeX table...")
+    combined_data = generate_latex_table(
+        mean_dict, 
+        std_dict, 
+        f"{output_prefix}_table.tex"
+    )
+    
+    print("\nStep 3: Generating summary...")
+    generate_summary_table(combined_data)
+    
+    return mean_dict, std_dict, combined_data
+
+# Example usage after you have populated error_dict:
+"""
+# After your error collection loop:
+mean_dict, std_dict, combined_data = process_errors_to_latex_table(error_dict)
+
+# Or if you want to load previously saved statistics:
+mean_dict, std_dict = load_statistics("results_statistics.json")
+combined_data = generate_latex_table(mean_dict, std_dict, "final_table.tex")
+"""
+
+
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+def compute_spatial_silhouette_profile(vertices, num_slices=50):
+    """
+    Compute Enhanced Spatial Body Silhouette Profile (Anatomical Volume Profile)
+    
+    Args:
+        vertices: (N, 3) array of 3D points
+        num_slices: number of horizontal slices
+    
+    Returns:
+        heights: height percentiles (0 to 1)
+        features: array of shape (num_slices, 5) containing [area, centroid_x, centroid_z, moment_xx, moment_zz]
+    """
+    # Get height range
+    min_height = vertices[:, 1].min()  # Assuming Y is up
+    max_height = vertices[:, 1].max()
+    total_height = max_height - min_height
+    
+    # Create height slices
+    height_levels = np.linspace(min_height, max_height, num_slices + 1)
+    heights = np.linspace(0, 1, num_slices)  # Normalized heights (0 to 1)
+    
+    # Feature matrix: [area, centroid_x, centroid_z, moment_xx, moment_zz]
+    features = np.zeros((num_slices, 5))
+    
+    for i in range(num_slices):
+        # Get points in this height slice
+        h_bottom = height_levels[i]
+        h_top = height_levels[i + 1]
+        
+        # Find points within this height range
+        in_slice = (vertices[:, 1] >= h_bottom) & (vertices[:, 1] < h_top)
+        slice_points = vertices[in_slice]
+        
+        if len(slice_points) == 0:
+            features[i] = [0, 0, 0, 0, 0]  # All zeros for empty slices
+            continue
+        
+        # Project to X-Z plane for 2D analysis
+        xz_points = slice_points[:, [0, 2]]
+        
+        # Feature 1: Cross-sectional area
+        try:
+            from scipy.spatial import ConvexHull
+            if len(slice_points) >= 3:
+                hull = ConvexHull(xz_points)
+                area = hull.volume  # In 2D, volume = area
+            else:
+                area = 0
+        except:
+            # Fallback: use bounding box area
+            if len(slice_points) > 0:
+                x_range = xz_points[:, 0].max() - xz_points[:, 0].min()
+                z_range = xz_points[:, 1].max() - xz_points[:, 1].min()
+                area = x_range * z_range
+            else:
+                area = 0
+        
+        # Features 2-3: Centroid coordinates (X, Z)
+        if len(xz_points) > 0:
+            centroid_x = np.mean(xz_points[:, 0])
+            centroid_z = np.mean(xz_points[:, 1])
+        else:
+            centroid_x = 0
+            centroid_z = 0
+        
+        # Features 4-5: Second moments (shape distribution)
+        if len(xz_points) > 0:
+            # Center the points around centroid
+            centered_x = xz_points[:, 0] - centroid_x
+            centered_z = xz_points[:, 1] - centroid_z
+            
+            # Compute second moments (spread in each direction)
+            moment_xx = np.mean(centered_x ** 2)
+            moment_zz = np.mean(centered_z ** 2)
+        else:
+            moment_xx = 0
+            moment_zz = 0
+        
+        # Store all features for this slice
+        features[i] = [area, centroid_x, centroid_z, moment_xx, moment_zz]
+    
+    return heights, features
+
+def normalize_spatial_features(features):
+    """
+    Normalize feature matrix for comparison
+    
+    Args:
+        features: (num_slices, 5) array of spatial features
+    
+    Returns:
+        normalized_features: normalized feature matrix
+    """
+    normalized_features = np.zeros_like(features)
+    
+    # Normalize each feature type separately
+    for j in range(features.shape[1]):
+        feature_col = features[:, j]
+        max_val = np.max(np.abs(feature_col))
+        if max_val > 1e-8:  # Avoid division by zero
+            normalized_features[:, j] = feature_col / max_val
+        else:
+            normalized_features[:, j] = feature_col
+    
+    return normalized_features
+
+def compute_spatial_avp_similarity(smpl_features, scan_features):
+    """
+    Compute spatial AVP similarity using Approach 1: Weighted distance in feature space
+    
+    Args:
+        smpl_features: (num_slices, 5) SMPL spatial features
+        scan_features: (num_slices, 5) scan spatial features
+    
+    Returns:
+        similarity_score: single scalar between 0-1 (1 = identical)
+    """
+    # Normalize features
+    smpl_normalized = normalize_spatial_features(smpl_features)
+    scan_normalized = normalize_spatial_features(scan_features)
+    
+    # Compute weighted Euclidean distance
+    # Weights for [area, centroid_x, centroid_z, moment_xx, moment_zz]
+    feature_weights = np.array([0.4, 0.25, 0.25, 1.05, 1.05])
+    
+    # Calculate weighted differences for each slice
+    slice_distances = []
+    for i in range(smpl_normalized.shape[0]):
+        # Feature difference for this slice
+        feature_diff = smpl_normalized[i] - scan_normalized[i]
+        
+        # Weighted Euclidean distance for this slice
+        weighted_distance = np.sqrt(np.sum((feature_weights * feature_diff) ** 2))
+        slice_distances.append(weighted_distance)
+    
+    # Overall distance (mean across all slices)
+    overall_distance = np.mean(slice_distances)
+    
+    # Convert distance to similarity score (0-1 range)
+    similarity_score = np.exp(-overall_distance)
+    
+    return similarity_score
+
+def compare_spatial_silhouette_profiles(smpl_vertices, scan_vertices, num_slices=50, plot=False):
+    """
+    Compare spatial silhouette profiles between SMPL and scan
+    
+    Returns:
+        similarity_score: 0-1 score (1 = identical profiles)
+        smpl_features: SMPL spatial features
+        scan_features: Scan spatial features
+    """
+    # Compute spatial features
+    heights, smpl_features = compute_spatial_silhouette_profile(smpl_vertices, num_slices)
+    _, scan_features = compute_spatial_silhouette_profile(scan_vertices, num_slices)
+    
+    # Compute spatial similarity
+    similarity_score = compute_spatial_avp_similarity(smpl_features, scan_features)
+    
+    if plot:
+        fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(15, 10))
+        
+        # Plot 1: Area profiles
+        ax1.plot(heights, smpl_features[:, 0], 'b-', label='SMPL Area', linewidth=2)
+        ax1.plot(heights, scan_features[:, 0], 'r-', label='Scan Area', linewidth=2)
+        ax1.set_xlabel('Height (normalized)')
+        ax1.set_ylabel('Cross-sectional Area')
+        ax1.set_title('Area Profiles')
+        ax1.legend()
+        ax1.grid(True, alpha=0.3)
+        
+        # Plot 2: Centroid X trajectories
+        ax2.plot(heights, smpl_features[:, 1], 'b-', label='SMPL Centroid X', linewidth=2)
+        ax2.plot(heights, scan_features[:, 1], 'r-', label='Scan Centroid X', linewidth=2)
+        ax2.set_xlabel('Height (normalized)')
+        ax2.set_ylabel('Centroid X Position')
+        ax2.set_title('Centroid X Trajectories')
+        ax2.legend()
+        ax2.grid(True, alpha=0.3)
+        
+        # Plot 3: Centroid Z trajectories
+        ax3.plot(heights, smpl_features[:, 2], 'b-', label='SMPL Centroid Z', linewidth=2)
+        ax3.plot(heights, scan_features[:, 2], 'r-', label='Scan Centroid Z', linewidth=2)
+        ax3.set_xlabel('Height (normalized)')
+        ax3.set_ylabel('Centroid Z Position')
+        ax3.set_title('Centroid Z Trajectories')
+        ax3.legend()
+        ax3.grid(True, alpha=0.3)
+        
+        # Plot 4: Shape moments
+        ax4.plot(heights, smpl_features[:, 3], 'b-', label='SMPL Moment XX', linewidth=2)
+        ax4.plot(heights, scan_features[:, 3], 'r-', label='Scan Moment XX', linewidth=2)
+        ax4.plot(heights, smpl_features[:, 4], 'b--', label='SMPL Moment ZZ', linewidth=2)
+        ax4.plot(heights, scan_features[:, 4], 'r--', label='Scan Moment ZZ', linewidth=2)
+        ax4.set_xlabel('Height (normalized)')
+        ax4.set_ylabel('Second Moments')
+        ax4.set_title('Shape Distribution Moments')
+        ax4.legend()
+        ax4.grid(True, alpha=0.3)
+        
+        plt.suptitle(f'Spatial Body Silhouette Profile Comparison\nSpatial AVP Score: {similarity_score:.3f}', fontsize=14)
+        plt.tight_layout()
+        plt.show()
+    
+    return similarity_score, smpl_features, scan_features
+
+def analyze_spatial_anatomical_features(features, heights):
+    """
+    Analyze anatomical features from the spatial silhouette profile
+    """
+    # Extract area profile for traditional analysis
+    area_profile = features[:, 0]
+    
+    # Find peaks and valleys in area
+    from scipy.signal import find_peaks
+    
+    peaks, _ = find_peaks(area_profile, height=0.3, distance=5)
+    valleys, _ = find_peaks(-area_profile, height=-0.8, distance=5)
+    
+    # Analyze centroid trajectories
+    centroid_x_range = np.max(features[:, 1]) - np.min(features[:, 1])
+    centroid_z_range = np.max(features[:, 2]) - np.min(features[:, 2])
+    
+    # Analyze shape consistency
+    moment_variability = np.std(features[:, 3]) + np.std(features[:, 4])
+    
+    spatial_features = {
+        'num_peaks': len(peaks),
+        'num_valleys': len(valleys),
+        'peak_heights': heights[peaks] if len(peaks) > 0 else [],
+        'valley_heights': heights[valleys] if len(valleys) > 0 else [],
+        'max_width_height': heights[np.argmax(area_profile)],
+        'min_width_height': heights[np.argmin(area_profile)],
+        'area_smoothness': np.std(np.diff(area_profile)),
+        'centroid_x_range': centroid_x_range,
+        'centroid_z_range': centroid_z_range,
+        'shape_variability': moment_variability
+    }
+    
+    return spatial_features
+
+# Example usage
+def evaluate_registration_with_spatial_silhouette(smpl_vertices, scan_vertices):
+    """
+    Evaluate registration quality using enhanced spatial silhouette profile
+    """
+    print("Computing Enhanced Spatial Body Silhouette Profiles...")
+    
+    similarity_score, smpl_features, scan_features = compare_spatial_silhouette_profiles(
+        smpl_vertices, scan_vertices, num_slices=50, plot=False
+    )
+    
+    # Analyze spatial anatomical features
+    heights = np.linspace(0, 1, smpl_features.shape[0])
+    smpl_spatial_features = analyze_spatial_anatomical_features(smpl_features, heights)
+    scan_spatial_features = analyze_spatial_anatomical_features(scan_features, heights)
+    
+    print(f"\nSpatial AVP Similarity Score: {similarity_score:.3f}")
+    print(f"SMPL centroid X range: {smpl_spatial_features['centroid_x_range']:.3f}")
+    print(f"Scan centroid X range: {scan_spatial_features['centroid_x_range']:.3f}")
+    print(f"SMPL centroid Z range: {smpl_spatial_features['centroid_z_range']:.3f}")
+    print(f"Scan centroid Z range: {scan_spatial_features['centroid_z_range']:.3f}")
+    
+    # Enhanced anatomical interpretation
+    if similarity_score > 0.95:
+        quality = "Excellent spatial-anatomical match"
+    elif similarity_score > 0.85:
+        quality = "Very good spatial-anatomical match"
+    elif similarity_score > 0.70:
+        quality = "Good spatial-anatomical match"
+    elif similarity_score > 0.50:
+        quality = "Fair spatial-anatomical match"
+    elif similarity_score > 0.30:
+        quality = "Poor spatial-anatomical match"
+    else:
+        quality = "Very poor - likely anatomically impossible"
+    
+    print(f"Assessment: {quality}")
+    
+    return similarity_score, smpl_spatial_features, scan_spatial_features
+
+
+
+
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.spatial import ConvexHull
+
+def compute_slice_overlap_dice(smpl_slice_points, scan_slice_points, grid_resolution=100):
+    """
+    Compute DICE overlap coefficient for a height slice using grid discretization
+    
+    Args:
+        smpl_slice_points: (N, 2) points in X-Z plane for SMPL
+        scan_slice_points: (M, 2) points in X-Z plane for scan
+        grid_resolution: resolution for discretization
+    
+    Returns:
+        dice_score: DICE overlap coefficient [0, 1]
+    """
+    if len(smpl_slice_points) < 3 or len(scan_slice_points) < 3:
+        return 0.0
+    
+    # Get combined bounding box
+    all_points = np.vstack([smpl_slice_points, scan_slice_points])
+    x_min, x_max = all_points[:, 0].min(), all_points[:, 0].max()
+    z_min, z_max = all_points[:, 1].min(), all_points[:, 1].max()
+    
+    # Add small padding
+    padding = max(x_max - x_min, z_max - z_min) * 0.1
+    x_min -= padding; x_max += padding
+    z_min -= padding; z_max += padding
+    
+    # Create grid
+    x_grid = np.linspace(x_min, x_max, grid_resolution)
+    z_grid = np.linspace(z_min, z_max, grid_resolution)
+    xx, zz = np.meshgrid(x_grid, z_grid)
+    grid_points = np.stack([xx.ravel(), zz.ravel()], axis=1)
+    
+    # Create binary masks using convex hulls
+    try:
+        smpl_hull = ConvexHull(smpl_slice_points)
+        scan_hull = ConvexHull(scan_slice_points)
+        
+        # Check which grid points are inside each hull
+        smpl_mask = points_in_convex_hull(grid_points, smpl_slice_points, smpl_hull)
+        scan_mask = points_in_convex_hull(grid_points, scan_slice_points, scan_hull)
+        
+        # Compute DICE coefficient: 2 * |A ∩ B| / (|A| + |B|)
+        intersection = np.sum(smpl_mask & scan_mask)
+        union_size = np.sum(smpl_mask) + np.sum(scan_mask)
+        
+        if union_size == 0:
+            return 0.0
+        
+        dice_score = 2.0 * intersection / union_size
+        return dice_score
+        
+    except:
+        # Fallback: use bounding box overlap
+        smpl_x_min, smpl_x_max = smpl_slice_points[:, 0].min(), smpl_slice_points[:, 0].max()
+        smpl_z_min, smpl_z_max = smpl_slice_points[:, 1].min(), smpl_slice_points[:, 1].max()
+        scan_x_min, scan_x_max = scan_slice_points[:, 0].min(), scan_slice_points[:, 0].max()
+        scan_z_min, scan_z_max = scan_slice_points[:, 1].min(), scan_slice_points[:, 1].max()
+        
+        # Intersection rectangle
+        x_overlap = max(0, min(smpl_x_max, scan_x_max) - max(smpl_x_min, scan_x_min))
+        z_overlap = max(0, min(smpl_z_max, scan_z_max) - max(smpl_z_min, scan_z_min))
+        intersection_area = x_overlap * z_overlap
+        
+        # Union area
+        smpl_area = (smpl_x_max - smpl_x_min) * (smpl_z_max - smpl_z_min)
+        scan_area = (scan_x_max - scan_x_min) * (scan_z_max - scan_z_min)
+        union_area = smpl_area + scan_area
+        
+        if union_area == 0:
+            return 0.0
+        
+        return 2.0 * intersection_area / union_area
+
+def points_in_convex_hull(points, hull_points, hull):
+    """
+    Check which points are inside a convex hull
+    """
+    from scipy.spatial.distance import cdist
+    
+    # Simple approach: check if point is on the correct side of all hull facets
+    try:
+        # For 2D convex hull, use matplotlib's path
+        from matplotlib.path import Path
+        
+        # Get hull vertices in correct order
+        hull_vertices = hull_points[hull.vertices]
+        path = Path(hull_vertices)
+        inside = path.contains_points(points)
+        return inside
+        
+    except:
+        # Fallback: conservative approach
+        return np.zeros(len(points), dtype=bool)
+
+def compute_slice_orientation_similarity(smpl_slice_points, scan_slice_points):
+    """
+    Compute orientation similarity using PCA-based principal axes
+    
+    Args:
+        smpl_slice_points: (N, 2) points in X-Z plane for SMPL
+        scan_slice_points: (M, 2) points in X-Z plane for scan
+    
+    Returns:
+        orientation_score: orientation similarity [0, 1]
+    """
+    if len(smpl_slice_points) < 3 or len(scan_slice_points) < 3:
+        return 0.0
+    
+    try:
+        # Center the points
+        smpl_centered = smpl_slice_points - np.mean(smpl_slice_points, axis=0)
+        scan_centered = scan_slice_points - np.mean(scan_slice_points, axis=0)
+        
+        # Compute covariance matrices
+        smpl_cov = np.cov(smpl_centered.T)
+        scan_cov = np.cov(scan_centered.T)
+        
+        # Get principal axes (eigenvectors)
+        smpl_eigenvals, smpl_eigenvecs = np.linalg.eigh(smpl_cov)
+        scan_eigenvals, scan_eigenvecs = np.linalg.eigh(scan_cov)
+        
+        # Sort by eigenvalues (largest first)
+        smpl_order = np.argsort(smpl_eigenvals)[::-1]
+        scan_order = np.argsort(scan_eigenvals)[::-1]
+        
+        smpl_principal = smpl_eigenvecs[:, smpl_order[0]]  # Major axis
+        scan_principal = scan_eigenvecs[:, scan_order[0]]  # Major axis
+        
+        # Compute angle between principal axes
+        # Note: eigenvectors can point in either direction, so use absolute dot product
+        dot_product = np.abs(np.dot(smpl_principal, scan_principal))
+        dot_product = np.clip(dot_product, 0, 1)  # Avoid numerical issues
+        
+        # Convert to angle
+        angle_diff = np.arccos(dot_product)
+        
+        # Convert angle to similarity score (0 = orthogonal, 1 = aligned)
+        # Use cosine similarity: cos(0) = 1, cos(π/2) = 0
+        orientation_score = np.cos(angle_diff)
+        
+        return max(0, orientation_score)
+        
+    except:
+        # Fallback: return neutral score
+        return 0.5
+
+def compute_overlap_orientation_profile(vertices, num_slices=50):
+    """
+    Compute overlap and orientation profiles for body
+    
+    Args:
+        vertices: (N, 3) array of 3D points
+        num_slices: number of horizontal slices
+    
+    Returns:
+        heights: height percentiles (0 to 1)
+        slice_data: list of (slice_points_xz) for each height slice
+    """
+    # Get height range
+    min_height = vertices[:, 1].min()  # Assuming Y is up
+    max_height = vertices[:, 1].max()
+    
+    # Create height slices
+    height_levels = np.linspace(min_height, max_height, num_slices + 1)
+    heights = np.linspace(0, 1, num_slices)
+    
+    slice_data = []
+    
+    for i in range(num_slices):
+        # Get points in this height slice
+        h_bottom = height_levels[i]
+        h_top = height_levels[i + 1]
+        
+        in_slice = (vertices[:, 1] >= h_bottom) & (vertices[:, 1] < h_top)
+        slice_points = vertices[in_slice]
+        
+        if len(slice_points) > 0:
+            # Project to X-Z plane
+            slice_points_xz = slice_points[:, [0, 2]]
+        else:
+            slice_points_xz = np.empty((0, 2))
+        
+        slice_data.append(slice_points_xz)
+    
+    return heights, slice_data
+
+def compare_overlap_orientation_profiles(smpl_vertices, scan_vertices, num_slices=50, plot=False):
+    """
+    Compare overlap and orientation between SMPL and scan using Option 3 (minimum)
+    
+    Returns:
+        registration_score: single score = min(overlap_score, orientation_score)
+        overlap_score: average DICE overlap across slices
+        orientation_score: average orientation similarity across slices
+        detailed_scores: per-slice breakdown
+    """
+    # Get slice data for both meshes
+    heights, smpl_slices = compute_overlap_orientation_profile(smpl_vertices, num_slices)
+    _, scan_slices = compute_overlap_orientation_profile(scan_vertices, num_slices)
+    
+    overlap_scores = []
+    orientation_scores = []
+    slice_details = []
+    
+    # Compare each height slice
+    for i in range(num_slices):
+        smpl_slice = smpl_slices[i]
+        scan_slice = scan_slices[i]
+        
+        # Compute overlap (DICE)
+        overlap = compute_slice_overlap_dice(smpl_slice, scan_slice)
+        
+        # Compute orientation similarity
+        orientation = compute_slice_orientation_similarity(smpl_slice, scan_slice)
+        
+        overlap_scores.append(overlap)
+        orientation_scores.append(orientation)
+        
+        slice_details.append({
+            'height': heights[i],
+            'overlap': overlap,
+            'orientation': orientation,
+            'slice_score': min(overlap, orientation)  # Option 3: minimum
+        })
+    
+    # Overall scores
+    overall_overlap = np.mean(overlap_scores)
+    overall_orientation = np.mean(orientation_scores)
+    
+    # Option 3: Registration quality is minimum of the two aspects
+    registration_score = min(overall_overlap, overall_orientation)
+    
+    if plot:
+        fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(15, 10))
+        
+        # Plot 1: Overlap scores per slice
+        ax1.plot(heights, overlap_scores, 'g-', label='Overlap (DICE)', linewidth=2, marker='o')
+        ax1.set_xlabel('Height (normalized)')
+        ax1.set_ylabel('DICE Overlap Score')
+        ax1.set_title(f'Overlap Profile (Mean: {overall_overlap:.3f})')
+        ax1.grid(True, alpha=0.3)
+        ax1.set_ylim(0, 1)
+        
+        # Plot 2: Orientation scores per slice
+        ax2.plot(heights, orientation_scores, 'b-', label='Orientation', linewidth=2, marker='s')
+        ax2.set_xlabel('Height (normalized)')
+        ax2.set_ylabel('Orientation Similarity')
+        ax2.set_title(f'Orientation Profile (Mean: {overall_orientation:.3f})')
+        ax2.grid(True, alpha=0.3)
+        ax2.set_ylim(0, 1)
+        
+        # Plot 3: Per-slice minimum scores
+        slice_mins = [min(o, r) for o, r in zip(overlap_scores, orientation_scores)]
+        ax3.plot(heights, slice_mins, 'r-', label='Min(Overlap, Orientation)', linewidth=2, marker='^')
+        ax3.set_xlabel('Height (normalized)')
+        ax3.set_ylabel('Slice Registration Score')
+        ax3.set_title(f'Per-Slice Quality (Option 3)')
+        ax3.grid(True, alpha=0.3)
+        ax3.set_ylim(0, 1)
+        
+        # Plot 4: Combined view
+        ax4.plot(heights, overlap_scores, 'g-', label=f'Overlap ({overall_overlap:.3f})', linewidth=2)
+        ax4.plot(heights, orientation_scores, 'b-', label=f'Orientation ({overall_orientation:.3f})', linewidth=2)
+        ax4.axhline(y=registration_score, color='r', linestyle='--', 
+                   label=f'Final Score ({registration_score:.3f})', linewidth=2)
+        ax4.set_xlabel('Height (normalized)')
+        ax4.set_ylabel('Similarity Score')
+        ax4.set_title('Registration Quality Assessment')
+        ax4.legend()
+        ax4.grid(True, alpha=0.3)
+        ax4.set_ylim(0, 1)
+        
+        plt.suptitle(f'Overlap + Orientation Registration Assessment\nFinal Score: {registration_score:.3f}', fontsize=14)
+        plt.tight_layout()
+        plt.show()
+    
+    return registration_score, overall_overlap, overall_orientation, slice_details
+
+def interpret_registration_quality(registration_score, overlap_score, orientation_score):
+    """
+    Interpret the registration quality with diagnostic information
+    """
+    # Determine which aspect is the limiting factor
+    limiting_factor = "overlap" if overlap_score < orientation_score else "orientation"
+    
+    if registration_score > 0.9:
+        quality = "Excellent"
+        detail = "Both overlap and orientation are excellent"
+    elif registration_score > 0.8:
+        quality = "Very Good"
+        detail = "Both aspects are very good"
+    elif registration_score > 0.7:
+        quality = "Good"
+        detail = "Both aspects are acceptable"
+    elif registration_score > 0.6:
+        quality = "Fair"
+        detail = f"Limited by {limiting_factor} ({min(overlap_score, orientation_score):.3f})"
+    elif registration_score > 0.4:
+        quality = "Poor"
+        detail = f"Poor {limiting_factor} ({min(overlap_score, orientation_score):.3f})"
+    else:
+        quality = "Very Poor"
+        detail = f"Very poor {limiting_factor} - likely anatomically incorrect"
+    
+    return quality, detail
+
+
+import numpy as np
+from scipy.spatial import ConvexHull
+
+def slice_orientation_similarity(scan_verts,
+                                 smpl_verts,
+                                 N_slices=40,
+                                 thickness_ratio=1.5,
+                                 sigma_theta=0.4,   # radians (~23 deg)
+                                 alpha=0.20,
+                                 beta=0.7,
+                                 min_points_per_slice=8,
+                                 debug=False):
+    """
+    Compute a slice-based orientation+centroid similarity between two 3D bodies.
+
+    Inputs:
+        scan_verts : (N,3) numpy array of scan points
+        smpl_verts : (M,3) numpy array of SMPL vertices
+        N_slices : number of slices along body axis (default 40)
+        thickness_ratio : how thick each slice is relative to (extent/N_slices)
+        sigma_theta : orientation kernel width in radians
+        alpha : centroid normalization factor (centroid tol = alpha * sqrt(area))
+        beta : exponent mixing weight for orientation vs centroid (0..1)
+               larger beta => more weight to orientation
+        min_points_per_slice : ignore slices with less than this many points in both sets
+        debug : if True, return (score, per_slice_dict) for inspection
+
+    Returns:
+        score : float in (0,1], higher = more similar
+        (if debug=True) also returns per-slice breakdown dictionary
+    """
+
+    # --- basic validation
+    scan_verts = np.asarray(scan_verts).reshape(-1, 3)
+    smpl_verts = np.asarray(smpl_verts).reshape(-1, 3)
+    if scan_verts.shape[0] < 3 or smpl_verts.shape[0] < 3:
+        return 0.0 if not debug else (0.0, {})
+
+    # --- compute a shared body axis via PCA on the combined cloud
+    combined = np.vstack([scan_verts, smpl_verts])
+    centroid = combined.mean(axis=0)
+    # center
+    C = combined - centroid
+    # compute principal directions via SVD
+    U, S, Vt = np.linalg.svd(C, full_matrices=False)
+    axis = Vt[0]  # main principal axis (unit length)
+    # ensure axis is unit
+    axis = axis / np.linalg.norm(axis)
+
+    # create orthonormal basis (e1, e2) for slice plane
+    # pick an arbitrary vector not collinear with axis
+    arb = np.array([1.0, 0.0, 0.0])
+    if abs(np.dot(arb, axis)) > 0.9:
+        arb = np.array([0.0, 1.0, 0.0])
+    e1 = np.cross(axis, arb)
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(axis, e1)
+    e2 /= np.linalg.norm(e2)
+
+    # compute scalar coordinates along axis for combined points
+    t_comb = np.dot(combined - centroid, axis)
+    t_min, t_max = t_comb.min(), t_comb.max()
+    body_length = max(1e-6, t_max - t_min)
+    slice_step = body_length / N_slices
+    thickness = slice_step * thickness_ratio
+
+    # precompute t coords for each set
+    t_scan = np.dot(scan_verts - centroid, axis)
+    t_smpl = np.dot(smpl_verts - centroid, axis)
+
+    # accumulators for weighted geometric mean
+    weighted_log_sum = 0.0
+    total_weight = 0.0
+
+    per_slice = []  # for debugging / inspection
+
+    for i in range(N_slices):
+        t_center = t_min + (i + 0.5) * slice_step
+
+        # select points within slice thickness
+        mask_scan = np.abs(t_scan - t_center) <= (thickness / 2.0)
+        mask_smpl = np.abs(t_smpl - t_center) <= (thickness / 2.0)
+        pts_scan = scan_verts[mask_scan]
+        pts_smpl = smpl_verts[mask_smpl]
+
+        # skip slices that are essentially empty
+        if (pts_scan.shape[0] < min_points_per_slice) and (pts_smpl.shape[0] < min_points_per_slice):
+            continue
+
+        # project onto slice plane coordinates centered at slice center point
+        slice_center_point = centroid + axis * t_center
+
+        def project_to_plane(pts):
+            rel = pts - slice_center_point  # (k,3)
+            x = np.dot(rel, e1)
+            y = np.dot(rel, e2)
+            return np.stack([x, y], axis=1)  # (k,2)
+
+        proj_scan = project_to_plane(pts_scan) if pts_scan.shape[0] > 0 else np.zeros((0, 2))
+        proj_smpl = project_to_plane(pts_smpl) if pts_smpl.shape[0] > 0 else np.zeros((0, 2))
+
+        # compute convex hull areas (2D). handle small counts
+        def convex_area(pts2d):
+            if pts2d.shape[0] < 3:
+                return 0.0
+            try:
+                hull = ConvexHull(pts2d)
+                return hull.volume  # in 2D 'volume' is area
+            except Exception:
+                # fallback to zero area if hull fails
+                return 0.0
+
+        area_scan = convex_area(proj_scan)
+        area_smpl = convex_area(proj_smpl)
+        weight = max(area_scan, area_smpl)
+        if weight <= 0:
+            # if both zero area but there are points, we can fallback to approximate area via variance
+            # approximate width ~ sqrt(var_x*var_y)
+            def approx_area(pts2d):
+                if pts2d.shape[0] < 2:
+                    return 0.0
+                vx = pts2d[:, 0].var()
+                vy = pts2d[:, 1].var()
+                return max(1e-8, np.sqrt(vx * vy))
+            area_scan = area_scan or approx_area(proj_scan)
+            area_smpl = area_smpl or approx_area(proj_smpl)
+            weight = max(area_scan, area_smpl)
+            if weight <= 0:
+                continue
+
+        # compute principal orientation (2D PCA via SVD) for each projected cloud
+        def principal_axis_angle(pts2d):
+            if pts2d.shape[0] < 2:
+                return 0.0, np.array([1.0, 0.0])
+            C2 = pts2d - pts2d.mean(axis=0)
+            U2, S2, Vt2 = np.linalg.svd(C2, full_matrices=False)
+            principal = Vt2[0]  # direction vector (2,)
+            angle = np.arctan2(principal[1], principal[0])  # angle in [-pi, pi]
+            return angle, principal
+
+        ang_scan, u_scan = principal_axis_angle(proj_scan)
+        ang_smpl, u_smpl = principal_axis_angle(proj_smpl)
+
+        # orientation difference: handle 180-degree ambiguity by taking the smaller angle
+        delta_ang = np.abs(ang_scan - ang_smpl)
+        delta_ang = np.mod(delta_ang, np.pi)  # wrap to [0, pi)
+        if delta_ang > (np.pi / 2):
+            # flip to the supplementary angle (since axes are directionless)
+            delta_ang = np.pi - delta_ang
+
+        # orientation similarity (Gaussian kernel)
+        s_theta = np.exp(- (delta_ang / (sigma_theta + 1e-12)) ** 2)
+
+        # centroid distance in plane
+        def planar_centroid(pts2d):
+            if pts2d.shape[0] == 0:
+                return np.array([0.0, 0.0])
+            return pts2d.mean(axis=0)
+        cen_scan = planar_centroid(proj_scan)
+        cen_smpl = planar_centroid(proj_smpl)
+        d = np.linalg.norm(cen_scan - cen_smpl)
+
+        # normalization width (local scale)
+        w = np.sqrt(max(area_scan, area_smpl))
+        denom = (alpha * (w + 1e-12))
+        s_c = np.exp(- (d / denom) ** 2)
+
+        # combine orientation and centroid score
+        s_slice = (s_theta ** beta) * (s_c ** (1.0 - beta))
+
+        # accumulate weighted log for geometric mean
+        weighted_log_sum += weight * np.log(max(s_slice, 1e-12))
+        total_weight += weight
+
+        per_slice.append({
+            'i': i,
+            't_center': float(t_center),
+            'area_scan': float(area_scan),
+            'area_smpl': float(area_smpl),
+            'delta_ang_deg': float(np.degrees(delta_ang)),
+            'centroid_dist': float(d),
+            's_theta': float(s_theta),
+            's_c': float(s_c),
+            's_slice': float(s_slice),
+            'weight': float(weight),
+        })
+
+    if total_weight <= 0:
+        score = 0.0
+    else:
+        score = float(np.exp(weighted_log_sum / total_weight))
+
+    if debug:
+        return score, per_slice
+    return score
+
+# Main evaluation function
+def evaluate_registration_overlap_orientation(smpl_vertices, scan_vertices, num_slices=50, plot=False):
+    """
+    Evaluate SMPL registration quality using overlap + orientation approach
+    
+    Returns:
+        registration_score: single quality score [0, 1]
+    """
+    registration_score, overlap_score, orientation_score, slice_details = compare_overlap_orientation_profiles(
+        smpl_vertices, scan_vertices, num_slices, plot
+    )
+    
+    quality, detail = interpret_registration_quality(registration_score, overlap_score, orientation_score)
+    
+    print(f"Registration Quality Assessment:")
+    print(f"  Overlap Score: {overlap_score:.3f}")
+    print(f"  Orientation Score: {orientation_score:.3f}")
+    print(f"  Final Score: {registration_score:.3f} ({quality})")
+    print(f"  Details: {detail}")
+    
+    return registration_score
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#########################################################################################
+#                      Main function class for registration pipeline
+#########################################################################################
+
+## import necessary functions for pose detection
+from utils_python.utils_pose_correction import run_with_memory_cleanup, estimate_pose_and_update_body_params_LBFGS
+
+
+class FastRegPipeline:
+    """
+    Elegant FastReg pipeline for human mesh registration.
+    Designed for both single processing and batch processing.
+    """
+    
+    def __init__(self, verbose=0, num_iterations=1000, downsampling=None):
+        """
+        Initialize pipeline with global settings.
+        
+        Args:
+            verbose: 0=silent, 1=show output and visualizations
+            num_iterations: Number of optimization iterations
+            downsampling: Vertex count for downsampling (None=no downsampling)
+        """
+        self.verbose = verbose
+        self.num_iterations = num_iterations
+        self.downsampling = downsampling
+        
+        # Pipeline state
+        self.bm = None
+        self.faces = None
+        self.config = None
+        
+    def setup_config(self, obj_file_name, input_dir, output_dir, gender, model_name):
+        """
+        Setup configuration for current processing task.
+        
+        Args:
+            obj_file_name: Name of the input mesh file
+            input_dir: Directory containing input file
+            output_dir: Directory for output files
+            gender: 'male', 'female', or 'neutral'
+            model_name: 'smpl', 'smplh', or 'smplx'
+            
+        Returns:
+            config: Configuration object
+        """
+        self.config = Config(
+            obj_file_name=obj_file_name, 
+            input_dir=input_dir, 
+            output_dir=output_dir,
+            gender=gender, 
+            model_name=model_name
+        )
+        return self.config
+    
+    def step1_load_parameters(self):
+        """Step 1: Load SMPL model and initial parameters."""
+        if self.verbose >= 0:
+            print("################################")
+            print('Step 1: Loading parameters')
+            print("################################")
+        
+        # Load model
+        self.bm, self.faces = load_body_model(self.config)
+        
+        # Load initial parameters
+        body_params, _, smpl_vertices0 = load_amass_parameters(self.config, self.bm)
+        
+        if self.verbose >= 0:
+            print("Template prepared")
+        
+        # Handle downsampling if requested
+        if self.downsampling is not None:
+            downsample_mesh(self.config.obj_file, self.downsampling, self.config.downsampled_file)
+            self.config.obj_file = self.config.downsampled_file
+            
+        return body_params, smpl_vertices0
+    
+    def step2_align_mesh(self, smpl_vertices0):
+        """Step 2: Align input mesh to template mesh."""
+        if self.verbose >= 0:
+            print("################################")
+            print('Step 2: Aligning input mesh to template mesh')
+            print("################################")
+        
+        aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = \
+            load_align_and_transform_mesh_with_mass_preservation(self.config, smpl_vertices0)
+        
+        if self.verbose >= 1:
+            print("Aligned mesh prepared")
+            print("Centroid of aligned vertices:", np.mean(aligned_input_vertices, axis=0))
+            print("Centroid of aligned mesh:", np.mean(np.asarray(transformed_mesh.vertices), axis=0))
+        
+        # Save aligned vertices
+        save_vertices_numpy(aligned_input_vertices, self.config.aligned_vertices)
+        
+        return aligned_input_vertices, original_vertices, transformed_mesh, original_faces, transformation
+    
+    def step3_optimize_translation(self, aligned_input_vertices, body_params):
+        """Step 3: Optimize translation parameters."""
+        if self.verbose >= 0:
+            print("################################")
+            print('Step 3: Optimizing translation')
+            print("################################")
+        
+        body_params = optimize_body_parameters(
+            aligned_input_vertices,
+            body_params,
+            self.bm,
+            ['trans'],
+            num_iterations=300,
+            learning_rate=0.1
+        )
+        
+        return body_params
+    
+    def step4_create_projections(self, transformed_mesh, original_faces):
+        """Step 4: Create mesh projections for pose detection."""
+        if self.verbose >= 0:
+            print("################################")
+            print('Step 4: Creating mesh projections for pose detection')
+            print("################################")
+        
+        projection_info = create_mesh_projections(
+            transformed_mesh,
+            original_faces,
+            output_dir=self.config.object_dir,
+            resolution=1200,
+            add_calibration=True
+        )
+        
+        return projection_info
+    
+    def step5_estimate_pose(self, aligned_input_vertices, projection_info, body_params):
+        """Step 5: Estimate pose from projections and optimize."""
+        if self.verbose >= 0:
+            print("################################")
+            print('Step 5: Estimating pose and optimizing keypoints')
+            print("################################")
+        
+        # Estimate pose from projections
+        smpl_landmarks = estimate_pose_from_point_cloud(
+            self.config,
+            aligned_input_vertices,
+            projection_info,
+            verbose=self.verbose
+        )
+        
+        # Optimize using VPoser
+        optimized_params = run_with_memory_cleanup(
+            estimate_pose_and_update_body_params_LBFGS,
+            smpl_landmarks,
+            body_params,
+            self.config,
+            device=comp_device
+        )
+        
+        # Generate optimized mesh
+        body_output = self.bm(**optimized_params)
+        optimized_mesh = trimesh.Trimesh(
+            vertices=c2c(body_output.v[0]),
+            faces=self.faces,
+            vertex_colors=np.tile(colors['red'], (6890, 1))
+        )
+        smpl_vertices = optimized_mesh.vertices
+        
+        # Visualize if verbose
+        if self.verbose >= 1:
+            visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=self.verbose)
+        
+        return optimized_params, smpl_vertices
+    
+    def step6_optimize_full_body(self, aligned_input_vertices, optimized_params):
+        """Step 6: Optimize full body parameters."""
+        if self.verbose >= 0:
+            print("################################")
+            print('Step 6: Optimizing full body parameters')
+            print("################################")
+        
+        optimized_params = optimize_body_parameters(
+            aligned_input_vertices,
+            optimized_params,
+            self.bm,
+            self.config.to_optimize['first_stage'],
+            num_iterations=self.num_iterations,
+            learning_rate=0.005
+        )
+        
+        # Generate final mesh
+        body_output = self.bm(**optimized_params)
+        optimized_mesh = trimesh.Trimesh(
+            vertices=c2c(body_output.v[0]),
+            faces=self.faces,
+            vertex_colors=np.tile(colors['red'], (6890, 1))
+        )
+        smpl_vertices = optimized_mesh.vertices
+        
+        return optimized_params, smpl_vertices
+    
+    def step7_establish_correspondence(self, smpl_vertices, transformed_mesh):
+        """Step 7: Establish correspondence between meshes."""
+        if self.verbose >= 0:
+            print("################################")
+            print('Step 7: Establishing correspondence between meshes')
+            print("################################")
+        
+        dense_aligned_input_vertices = np.asarray(transformed_mesh.vertices)
+        
+        # Find correspondence
+        correspondence = spatial_filter_correspondence(
+            smpl_vertices,
+            dense_aligned_input_vertices,
+            scale_factor=50.0
+        )
+        
+        target_vertices = dense_aligned_input_vertices[correspondence]
+        
+        return correspondence, target_vertices, dense_aligned_input_vertices
+    
+    def step8_finetune_parameters(self, target_vertices, optimized_params):
+        """Step 8: Fine-tune parameters using correspondence."""
+        if self.verbose >=0:
+            print("################################")
+            print('Step 8: Fine-tuning parameters using correspondence')
+            print("################################")
+        
+        optimized_params = finetune_optimized_body_parameters(
+            target_vertices,
+            optimized_params,
+            self.bm,
+            self.config.to_optimize['first_stage'],
+            num_iterations=1000,
+            learning_rate=0.005
+        )
+        
+        return optimized_params
+    
+    def step9_save_results(self, optimized_params, smpl_vertices, aligned_input_vertices, 
+                          original_vertices, correspondence, transformation):
+        """Step 9: Save final results and parameters."""
+        if self.verbose >= 0:
+            print("################################")
+            print('Step 9: Saving results')
+            print("################################")
+        
+        # Save optimized parameters
+        
+        torch.save(optimized_params, self.config.parameter_file)
+        
+        # Final visualization
+        if self.verbose >= 1:
+            visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, 
+                                           shift_distance=0, verbose=self.verbose)
+        
+        # Save correspondence and transformations
+        original_target_vertices = original_vertices[correspondence]
+        smpl_to_original(self.bm, optimized_params, smpl_vertices, aligned_input_vertices,
+                        original_target_vertices, correspondence, transformation, self.config,
+                        verbose=self.verbose)
+        
+        if self.verbose >= 1:
+            print("Correspondence saved as correspondence.npy")
+    
+    def step10_evaluate_quality(self, smpl_vertices, dense_aligned_input_vertices):
+        """Step 10: Evaluate correspondence quality."""
+        if self.verbose >= 0:
+            print("################################")
+            print('Step 10: Evaluating correspondence quality')
+            print("################################")
+        
+        # Re-establish correspondence for evaluation
+        correspondence = spatial_filter_correspondence(
+            smpl_vertices,
+            dense_aligned_input_vertices,
+            scale_factor=50.0
+        )
+        
+        # Visualize quality
+        visualize_correspondence_quality(
+            smpl_vertices,
+            dense_aligned_input_vertices,
+            correspondence,
+            output_path=self.config.error_file,
+            verbose=self.verbose
+        )
+        
+        return correspondence
+    
+    def process_single(self, obj_file_name, input_dir, output_dir, gender, model_name):
+        """
+        Process a single mesh file through the complete pipeline.
+        
+        Args:
+            obj_file_name: Name of the input mesh file
+            input_dir: Directory containing input file
+            output_dir: Directory for output files
+            gender: 'male', 'female', or 'neutral'
+            model_name: 'smpl', 'smplh', or 'smplx'
+            
+        Returns:
+            dict: Results including optimized parameters and correspondence
+        """
+        try:
+            # Setup
+            self.setup_config(obj_file_name, input_dir, output_dir, gender, model_name)
+            
+            # Execute pipeline steps
+            body_params, smpl_vertices0 = self.step1_load_parameters()
+            
+            aligned_input_vertices, original_vertices, transformed_mesh, original_faces, transformation = \
+                self.step2_align_mesh(smpl_vertices0)
+            
+            body_params = self.step3_optimize_translation(aligned_input_vertices, body_params)
+            
+            projection_info = self.step4_create_projections(transformed_mesh, original_faces)
+            
+            optimized_params, smpl_vertices = self.step5_estimate_pose(
+                aligned_input_vertices, projection_info, body_params)
+            
+            optimized_params, smpl_vertices = self.step6_optimize_full_body(
+                aligned_input_vertices, optimized_params)
+            
+            correspondence, target_vertices, dense_aligned_input_vertices = \
+                self.step7_establish_correspondence(smpl_vertices, transformed_mesh)
+            
+            optimized_params = self.step8_finetune_parameters(target_vertices, optimized_params)
+            
+            self.step9_save_results(optimized_params, smpl_vertices, aligned_input_vertices,
+                                  original_vertices, correspondence, transformation)
+            
+            final_correspondence = self.step10_evaluate_quality(smpl_vertices, dense_aligned_input_vertices)
+            
+            if self.verbose >= 1:
+                print(f"✅ Successfully processed: {obj_file_name}")
+            
+            return {
+                'success': True,
+                'optimized_params': optimized_params,
+                'correspondence': final_correspondence,
+                'smpl_vertices': smpl_vertices,
+                'config': self.config
+            }
+            
+        except Exception as e:
+            if self.verbose >= 1:
+                print(f"❌ Error processing {obj_file_name}: {str(e)}")
+            return {
+                'success': False,
+                'error': str(e),
+                'obj_file_name': obj_file_name
+            }
+    
+    def process_batch(self, file_configs):
+        """
+        Process multiple files in batch.
+        
+        Args:
+            file_configs: List of dictionaries, each containing:
+                - obj_file_name: Input file name
+                - input_dir: Input directory
+                - output_dir: Output directory  
+                - gender: Gender specification
+                - model_name: Model type
+                
+        Returns:
+            list: Results for each processed file
+        """
+        results = []
+        total_files = len(file_configs)
+        
+        if self.verbose >= 1:
+            print(f"🚀 Starting batch processing of {total_files} files...")
+        
+        for i, config in enumerate(file_configs, 1):
+            if self.verbose >= 1:
+                print(f"\n📁 Processing file {i}/{total_files}: {config['obj_file_name']}")
+            
+            result = self.process_single(**config)
+            result['batch_index'] = i
+            results.append(result)
+            
+            # Summary for batch processing
+            if self.verbose >= 1:
+                status = "✅ Success" if result['success'] else "❌ Failed"
+                print(f"   {status}")
+        
+        # Batch summary
+        if self.verbose >= 1:
+            successful = sum(1 for r in results if r['success'])
+            print(f"\n📊 Batch Summary: {successful}/{total_files} files processed successfully")
+        
+        return results
+
+ 

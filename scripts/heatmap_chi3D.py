@@ -360,26 +360,107 @@ def get_heatmap_color(value):
     
     return (r, g, b, 1.0)
 
-def visualize_heatmap(config, normalized_distances, as_point_cloud=False, point_radius=0.005):
+# def visualize_heatmap(config, normalized_distances, as_point_cloud=False, point_radius=0.005):
+#     """
+#     Visualize SMPL model with option to exclude specific body parts.
+    
+#     Args:
+#         config: Configuration object with file paths
+#         exclude_parts: List of body part names to exclude (default: None)
+#         as_point_cloud: Whether to show as point cloud (default: False)
+#         point_radius: Radius of points when displaying as point cloud
+    
+#     Returns:
+#         The created body mesh object
+#     """
+#     # Start timing
+#     import time
+#     start_time = time.time()
+    
+#     # Set up file paths
+    
+
+#     segmentation_file = config.template_segmentation
+#     faces_file = config.smpl_faces
+    
+#     # Clear scene (except cameras and lights)
+#     clear_scene_except_cameras_lights()
+    
+#     # Load SMPL vertices
+#     vertices =  np.load(config.smpl_vertices) #"for_figure3.npy" #
+    
+    
+#     # Load segmentation data
+#     with open(segmentation_file, 'r') as f:
+#         segmentation = json.load(f)
+#     print(f"Loaded segmentation with {len(segmentation)} body parts")
+    
+#     # Load faces using numpy load
+#     faces = np.load(faces_file)
+#     print(f"Loaded faces data with {len(faces)} faces")
+    
+     
+    
+#     # Create a new mesh
+#     mesh_name = "SMPL_Mesh"
+#     mesh_data = bpy.data.meshes.new(mesh_name)
+#     mesh_data.from_pydata(vertices.tolist(), [], faces.tolist())
+#     mesh_data.update()
+    
+#     # Create a new object with the mesh
+#     obj = bpy.data.objects.new(mesh_name, mesh_data)
+    
+#     # Link the object to the scene
+#     scene = bpy.context.scene
+#     scene.collection.objects.link(obj)
+    
+#     # Set origin to geometry
+#     bpy.context.view_layer.objects.active = obj
+#     obj.select_set(True)
+    
+#     # Store original location before setting origin
+#     original_location = obj.location.copy()
+#     bpy.ops.object.origin_set(type='ORIGIN_GEOMETRY', center='MEDIAN')
+    
+#     # Calculate the translation applied
+#     translation_offset = obj.location - original_location
+#     print(f"Applied translation offset: {translation_offset}")
+    
+#     # Move to world origin
+#     obj.location = (0, 0, 0)
+    
+   
+#     # Set up point cloud visualization if requested
+#     #if as_point_cloud:
+#      #   setup_geometry_nodes_for_pcd(obj, "PCDMaterial", point_radius)
+    
+#     # Apply distance-based coloring
+#     apply_distance_colors_to_mesh(obj, normalized_distances)
+#     # Print timing info
+#     end_time = time.time()
+#     print(f"Visualization completed in {end_time - start_time:.2f} seconds")
+    
+#     return obj
+
+def visualize_heatmap(config, normalized_distances, as_point_cloud=False, point_radius=0.005, show_original=False):
     """
-    Visualize SMPL model with option to exclude specific body parts.
+    Visualize SMPL model with option to exclude specific body parts and optionally show original vertices.
     
     Args:
         config: Configuration object with file paths
-        exclude_parts: List of body part names to exclude (default: None)
+        normalized_distances: Distance values for coloring
         as_point_cloud: Whether to show as point cloud (default: False)
         point_radius: Radius of points when displaying as point cloud
+        show_original: Whether to also load and display original vertices (default: False)
     
     Returns:
-        The created body mesh object
+        Dictionary containing the created mesh objects
     """
     # Start timing
     import time
     start_time = time.time()
     
     # Set up file paths
-    
-
     segmentation_file = config.template_segmentation
     faces_file = config.smpl_faces
     
@@ -387,8 +468,7 @@ def visualize_heatmap(config, normalized_distances, as_point_cloud=False, point_
     clear_scene_except_cameras_lights()
     
     # Load SMPL vertices
-    vertices =  np.load(config.smpl_vertices) #"for_figure3.npy" #
-    
+    vertices = np.load(config.smpl_vertices)
     
     # Load segmentation data
     with open(segmentation_file, 'r') as f:
@@ -399,48 +479,97 @@ def visualize_heatmap(config, normalized_distances, as_point_cloud=False, point_
     faces = np.load(faces_file)
     print(f"Loaded faces data with {len(faces)} faces")
     
-     
+    # Dictionary to store created objects
+    created_objects = {}
     
-    # Create a new mesh
+    # Create SMPL mesh
     mesh_name = "SMPL_Mesh"
     mesh_data = bpy.data.meshes.new(mesh_name)
     mesh_data.from_pydata(vertices.tolist(), [], faces.tolist())
     mesh_data.update()
     
     # Create a new object with the mesh
-    obj = bpy.data.objects.new(mesh_name, mesh_data)
+    smpl_obj = bpy.data.objects.new(mesh_name, mesh_data)
     
     # Link the object to the scene
     scene = bpy.context.scene
-    scene.collection.objects.link(obj)
+    scene.collection.objects.link(smpl_obj)
     
     # Set origin to geometry
-    bpy.context.view_layer.objects.active = obj
-    obj.select_set(True)
+    bpy.context.view_layer.objects.active = smpl_obj
+    smpl_obj.select_set(True)
     
     # Store original location before setting origin
-    original_location = obj.location.copy()
+    original_location = smpl_obj.location.copy()
     bpy.ops.object.origin_set(type='ORIGIN_GEOMETRY', center='MEDIAN')
     
-    # Calculate the translation applied
-    translation_offset = obj.location - original_location
+    # Calculate the translation offset
+    translation_offset = smpl_obj.location - original_location
     print(f"Applied translation offset: {translation_offset}")
     
     # Move to world origin
-    obj.location = (0, 0, 0)
+    #smpl_obj.location = (0, 0, 0)
     
-   
-    # Set up point cloud visualization if requested
-    #if as_point_cloud:
-     #   setup_geometry_nodes_for_pcd(obj, "PCDMaterial", point_radius)
+    # Apply distance-based coloring to SMPL mesh
+    apply_distance_colors_to_mesh(smpl_obj, normalized_distances)
     
-    # Apply distance-based coloring
-    apply_distance_colors_to_mesh(obj, normalized_distances)
+    # Store SMPL object
+    created_objects['smpl_mesh'] = smpl_obj
+    
+    # Optionally create original vertices mesh
+    if show_original:
+        try:
+            # Load original vertices from config.aligned_vertices
+            if hasattr(config, 'aligned_vertices') and config.aligned_vertices:
+                original_vertices = np.load(config.aligned_vertices)
+                print(f"Loaded aligned vertices with shape: {original_vertices.shape}")
+                
+                # Create point cloud for aligned vertices (no faces)
+                original_mesh_name = "Aligned_Vertices_PointCloud"
+                original_mesh_data = bpy.data.meshes.new(original_mesh_name)
+                original_mesh_data.from_pydata(original_vertices.tolist(), [], [])  # Empty faces list
+                original_mesh_data.update()
+                
+                # Create original object
+                original_obj = bpy.data.objects.new(original_mesh_name, original_mesh_data)
+                scene.collection.objects.link(original_obj)
+                
+                # Position original mesh slightly offset for comparison
+                #original_obj.location = (0.0, 0, 0)  # Move 2 units to the right
+                
+                # Create a material for point cloud visualization
+                original_material = bpy.data.materials.new(name="AlignedVerticesPointCloudMaterial")
+                original_material.use_nodes = True
+                bsdf = original_material.node_tree.nodes["Principled BSDF"]
+                bsdf.inputs[0].default_value = (1.0, 0.2, 0.2, 1.0)  # Red color for visibility
+                original_obj.data.materials.append(original_material)
+                
+                # Set up geometry nodes for point cloud visualization
+                setup_geometry_nodes_for_pcd(original_obj, "AlignedVerticesPointCloudMaterial", point_radius)
+                
+                # Store original object
+                created_objects['aligned_pointcloud'] = original_obj
+                print(f"Aligned vertices point cloud created with {len(original_vertices)} points at (2, 0, 0)")
+                
+            else:
+                print("Warning: config.aligned_vertices not found or file doesn't exist")
+                
+        except Exception as e:
+            print(f"Error loading aligned vertices: {e}")
+    
+    # Set up point cloud visualization if requested (apply to SMPL mesh)
+    # if as_point_cloud:
+    #     setup_geometry_nodes_for_pcd(smpl_obj, "PCDMaterial", point_radius)
+    
     # Print timing info
     end_time = time.time()
     print(f"Visualization completed in {end_time - start_time:.2f} seconds")
     
-    return obj
+    return created_objects
+
+
+
+
 
 def setup_geometry_nodes_for_pcd(pcd_obj, material_name="PCDMaterial", point_radius=0.15):
     """
@@ -552,15 +681,132 @@ def compute_point_wise_chamfer_normalized(config):
 # ----------------- CONFIGURATION -----------------
 # Set these paths to your files
 # Specify the input directory where the point cloud files are located
+
+
 input_dir = 'input/colored_meshes'
-obj_file_name = "s02_Grab_3_person0_frame0.ply"
-obj_file_name  = "s04_Grab_5_person0_frame0.ply"
 obj_file_name = "s03_Handshake_9_person0_frame0.ply"
+#obj_file_name  = "s04_Grab_5_person0_frame0.ply"
+#obj_file_name = "s04_Posing_6_person0_frame0.ply"
 # Specify the gender for the body model
 gender = 'neutral'  # Options: 'male', 'female', 'neutral'
 
+text_file = os.path.join(input_dir, 'success_human3D_files.txt')
+
+# Read .ply file names from completed_files.txt
+ply_files = []
+with open(text_file, 'r') as f:
+    ply_files = [line.strip() for line in f if line.strip().endswith('.ply')]
 
  
+i = 180
+
+obj_file_name = ply_files[i]
+
+obj_file_name = "s02_Hit_24_person0_frame0.ply"   
+
+obj_file_name  = "s04_Push_20_person0_frame0.ply"
+
+
+
+# #files for similarity scores
+# Rank  1: s04_Kick_18_person1_frame0.ply           | Score: 0.9610
+# Rank  2: s02_Kick_14_person1_frame0.ply           | Score: 0.9574
+# Rank  3: s02_Kick_16_person0_frame0.ply           | Score: 0.9536
+# Rank  4: s02_Hug_4_person1_frame0.ply             | Score: 0.9505
+# Rank  5: s02_Kick_14_person0_frame0.ply           | Score: 0.9476
+# Rank  6: s02_Push_7_person0_frame0.ply            | Score: 0.9436
+# Rank  7: s04_Hug_4_person0_frame0.ply             | Score: 0.9426
+# Rank  8: s02_Hit_13_person0_frame0.ply            | Score: 0.9423
+# Rank  9: s02_Hit_23_person0_frame0.ply            | Score: 0.9422
+# Rank 10: s02_Hit_24_person0_frame0.ply            | Score: 0.9401
+
+# Bottom 10 worst similarity scores:
+# Rank 736: s04_Grab_10_person1_frame0.ply           | Score: 0.7198
+# Rank 737: s03_Hit_7_person1_frame0.ply             | Score: 0.7106
+# Rank 738: s03_Grab_4_person1_frame0.ply            | Score: 0.7016
+# Rank 739: s04_Kick_8_person1_frame0.ply            | Score: 0.7006
+# Rank 740: s02_Grab_7_person0_frame0.ply            | Score: 0.6988
+# Rank 741: s04_Hit_6_person0_frame0.ply             | Score: 0.6964
+# Rank 742: s04_Push_6_person1_frame0.ply            | Score: 0.6959
+# Rank 743: s04_Hit_2_person0_frame0.ply             | Score: 0.6795
+# Rank 744: s03_Hit_24_person1_frame0.ply            | Score: 0.6765
+# Rank 745: s04_Kick_13_person0_frame0.ply           | Score: 0.5688
+
+## interesting cases 
+# s04_Hit_20_person1_frame0.ply      hand behind 
+#  s02_Push_19_person0_frame0.ply    crouch
+# s04_Hit_16_person0_frame0.ply      hand 
+# s02_Kick_10_person0_frame0.ply
+# s04_Grab_10_person0_frame0.ply
+# s02_Kick_16_person0_frame0.ply
+# s04_Hit_20_person0_frame0.ply
+# s04_Hit_20_person0_frame0.ply
+
+
+
+# === METHOD 4: ADAPTIVE BADNESS SCORE ===
+# Adaptive scoring completed
+
+# Low RMS + Low Similarity Quadrant - Top 10 cases:
+#    1. s03_Grab_4_person1_frame0.ply            | RMS: 8.28mm | Sim: 0.7016 | Score: 0.1889
+#    2. s03_Hit_7_person1_frame0.ply             | RMS: 8.09mm | Sim: 0.7106 | Score: 0.1745
+#    3. s03_Hit_22_person1_frame0.ply            | RMS: 7.87mm | Sim: 0.7326 | Score: 0.1459
+#    4. s03_Kick_6_person1_frame0.ply            | RMS: 8.25mm | Sim: 0.7581 | Score: 0.1242
+#    5. s03_Hit_23_person1_frame0.ply            | RMS: 8.10mm | Sim: 0.7597 | Score: 0.1200
+#    6. s04_Hug_9_person0_frame0.ply             | RMS: 8.30mm | Sim: 0.7651 | Score: 0.1170
+#    7. s03_Grab_19_person1_frame0.ply           | RMS: 8.03mm | Sim: 0.7738 | Score: 0.1035
+#    8. s03_Handshake_11_person1_frame0.ply      | RMS: 8.09mm | Sim: 0.7753 | Score: 0.1026
+#    9. s03_Hit_17_person1_frame0.ply            | RMS: 7.62mm | Sim: 0.7698 | Score: 0.1025
+#   10. s03_Hit_19_person1_frame0.ply            | RMS: 8.23mm | Sim: 0.7809 | Score: 0.0981
+# Saved to: problematic_cases_quadrant.txt
+
+# Bottom 25% Intersection - Top 10 cases:
+#    1. s03_Hit_22_person1_frame0.ply            | RMS: 7.87mm | Sim: 0.7326 | Score: 1.9081
+#    2. s03_Hit_17_person1_frame0.ply            | RMS: 7.62mm | Sim: 0.7698 | Score: 1.6998
+#    3. s02_Push_18_person0_frame0.ply           | RMS: 8.03mm | Sim: 0.7809 | Score: 1.6731
+#    4. s02_HoldingHands_3_person0_frame0.ply    | RMS: 7.89mm | Sim: 0.7913 | Score: 1.6120
+#    5. s03_Grab_6_person1_frame0.ply            | RMS: 8.00mm | Sim: 0.7951 | Score: 1.6018
+#    6. s03_Kick_16_person1_frame0.ply           | RMS: 7.95mm | Sim: 0.8003 | Score: 1.5733
+#    7. s03_Push_7_person1_frame0.ply            | RMS: 7.60mm | Sim: 0.7977 | Score: 1.5588
+#    8. s04_Grab_14_person0_frame0.ply           | RMS: 7.93mm | Sim: 0.8053 | Score: 1.5483
+#    9. s03_Handshake_2_person1_frame0.ply       | RMS: 7.69mm | Sim: 0.8054 | Score: 1.5294
+#   10. s03_Handshake_4_person1_frame0.ply       | RMS: 7.93mm | Sim: 0.8095 | Score: 1.5288
+# Saved to: problematic_cases_bottom25.txt
+
+# Rank-based Analysis - Top 10 cases:
+#    1. s02_Kick_16_person0_frame0.ply           | RMS: 6.03mm (rank 9) | Sim: 0.9536 (rank 3) | Combined: 12
+#    2. s04_Kick_18_person1_frame0.ply           | RMS: 6.15mm (rank 13) | Sim: 0.9610 (rank 1) | Combined: 14
+#    3. s02_Push_7_person0_frame0.ply            | RMS: 6.08mm (rank 10) | Sim: 0.9436 (rank 6) | Combined: 16
+#    4. s02_Kick_14_person0_frame0.ply           | RMS: 6.45mm (rank 16) | Sim: 0.9476 (rank 5) | Combined: 21
+#    5. s02_Hit_13_person0_frame0.ply            | RMS: 6.25mm (rank 14) | Sim: 0.9423 (rank 8) | Combined: 22
+#    6. s04_Hug_2_person0_frame0.ply             | RMS: 5.80mm (rank 4) | Sim: 0.9308 (rank 19) | Combined: 23
+#    7. s02_Hit_24_person0_frame0.ply            | RMS: 6.34mm (rank 15) | Sim: 0.9401 (rank 10) | Combined: 25
+#    8. s02_Hit_23_person0_frame0.ply            | RMS: 6.74mm (rank 21) | Sim: 0.9422 (rank 9) | Combined: 30
+#    9. s04_Push_20_person0_frame0.ply           | RMS: 6.65mm (rank 18) | Sim: 0.9312 (rank 17) | Combined: 35
+#   10. s02_Hit_7_person0_frame0.ply             | RMS: 7.27mm (rank 26) | Sim: 0.9373 (rank 12) | Combined: 38
+# Saved to: problematic_cases_rank.txt
+
+# Adaptive Badness Score - Top 10 cases:
+#    1. s04_Kick_8_person1_frame0.ply            | RMS: 24.47mm | Sim: 0.7006 | Score: 0.2994
+#    2. s02_Hug_7_person0_frame0.ply             | RMS: 23.95mm | Sim: 0.7337 | Score: 0.2590
+#    3. s04_Hit_19_person1_frame0.ply            | RMS: 20.39mm | Sim: 0.7544 | Score: 0.1930
+#    4. s02_Kick_6_person1_frame0.ply            | RMS: 20.37mm | Sim: 0.7626 | Score: 0.1863
+#    5. s04_Hit_26_person0_frame0.ply            | RMS: 19.87mm | Sim: 0.7593 | Score: 0.1825
+#    6. s04_Kick_13_person0_frame0.ply           | RMS: 13.41mm | Sim: 0.5688 | Score: 0.1805
+#    7. s04_Hit_2_person0_frame0.ply             | RMS: 15.69mm | Sim: 0.6795 | Score: 0.1727
+#    8. s04_Push_6_person1_frame0.ply            | RMS: 15.98mm | Sim: 0.6959 | Score: 0.1684
+#    9. s03_Hit_24_person1_frame0.ply            | RMS: 15.10mm | Sim: 0.6765 | Score: 0.1641
+#   10. s04_Grab_15_person1_frame0.ply           | RMS: 17.14mm | Sim: 0.7339 | Score: 0.1636
+# Saved to: problematic_cases_adaptive.txt
+
+# Summary saved to: adaptive_analysis_summary.txt
+
+# Correlation between
+
+
+
+
+print("obj_file_name: ", obj_file_name)
 
 config = Config(obj_file_name=obj_file_name, input_dir=input_dir, gender=gender, model_name=model_name)
 
@@ -570,4 +816,4 @@ smpl_vertices = config.smpl_vertices
 normalized_distances = compute_point_wise_chamfer_normalized(config)
 
 
-visualize_heatmap(config, normalized_distances, as_point_cloud=True, point_radius=0.005)
+visualize_heatmap(config, normalized_distances, as_point_cloud=True, point_radius=0.005, show_original=True)

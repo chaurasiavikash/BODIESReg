@@ -86,3 +86,18 @@ input/
 *.txt
 *.csv
 *.out
+*.json
+
+# Video files
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.wmv
+*.flv
+*.webm
+
+# HTML output files (if they're generated files)
+*.html
+error_dashboard.html
+error_dropdown_plot.html

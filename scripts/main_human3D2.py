@@ -45,7 +45,7 @@ model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 # gender = gender_list[0]  # Select the corresponding
 
 # Debug mode and iteration settings
-verbose = 0  # Set to True for verbose output, False for silent
+verbose = 1  # Set to True for verbose output, False for silent
 num_iterations = 4000  # Number of registration iterations
 
 # Downsampling settings for point cloud optimization
