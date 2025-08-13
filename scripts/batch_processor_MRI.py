@@ -71,7 +71,7 @@ def main():
             smpl_vertices0 
         )
         # Apply saved transformations
-        aligned_input_vertices, transformed_mesh, transformation_params, transformation_UI = apply_saved_transformations_to_data(
+        aligned_input_vertices, transformed_mesh, transformation_params, transformation_UI = apply_saved_transformations_to_data(config,
             transformation_file, 
             aligned_input_vertices, 
             transformed_mesh
@@ -302,8 +302,8 @@ def main():
 
     ## new target vertices
     original_target_vertices = original_vertices[correspondence]
-    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation_params,config, transformation_UI=transformation_UI,verbose=verbose)
-  
+    smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = transformation_UI, verbose=verbose) 
+   
  
 
     print("Correspondence saved as correspondence.npy")
