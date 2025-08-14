@@ -79,7 +79,7 @@ def main():
     else:
         print("No saved transformations found - performing new alignment")
         # Perform alignment and transformation from scratch
-        aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
+        aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation_params = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
         
         # -----------------------------------------------------------------------------
         # Step 3: Interactive alignment refinement
@@ -270,10 +270,7 @@ def main():
     )
     
     # save the optimized parameters 
-    
-    print('path of the parameter file', config.parameter_file)
-
-    torch.save(optimized_params, config.parameter_file)
+     
 
     #smpl_vertices = optimized_mesh.vertices
   
@@ -301,18 +298,11 @@ def main():
 
 
     ## new target vertices
-    original_target_vertices = original_vertices[correspondence]
-    smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = transformation_UI, verbose=verbose) 
-   
- 
 
-    print("Correspondence saved as correspondence.npy")
-    # Evaluate quality
-    # distances = evaluate_correspondence_quality(
-    #     smpl_vertices, 
-    #     aligned_input_vertices, 
-    #     correspondence
-    # )
+    original_target_vertices = original_vertices[correspondence]
+    smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation_params,config, transformation_UI = transformation_UI, verbose=verbose) 
+   
+  
     
     # Visualize quality
     visualize_correspondence_quality(
@@ -322,18 +312,7 @@ def main():
         output_path=config.error_file, verbose = verbose
     )
 
-    ## visualize registration 
-
-
-    # Visualize the correspondence
-    # visualize_sparse_to_dense_correspondence(
-    #     smpl_vertices0,
-    #     dense_aligned_input_vertices,
-    #     correspondence,
-    #     m=15,  # Number of points to highlight
-    #     shift_distance=1.0, verbose = verbose  # Distance to separate the point clouds
-    # )
-  
+   
  
 
    

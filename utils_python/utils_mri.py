@@ -157,7 +157,7 @@ class Config:
             'second_stage': ['betas']  # Focus on shape parameters in second stage
         }
         self.param_weights = {
-        'pose_body': 5.0,   # Heavily penalize body pose changes
+        'pose_body': 15.0,   # Heavily penalize body pose changes
         'pose_hand': 5.0,    # Moderately penalize hand pose changes
         'betas': 1.0,        # Normal penalty for shape parameters
         'trans': 0.1,        # Low penalty for translation
@@ -7668,14 +7668,16 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
 
         ## Step 2. Saving segmented correspondences 
         
-
+    ## we have to be careful here, since the mri scan may miss some parts, if we inverse transform the smpl vertices to the orignal, establish correspondence and the construct the 
+    ## the registered version in original frame, then there will be collapse. so we just need to change one step, we inverse transform the smpl vertices and call it the original registered vertices, then we can 
+    ## establish correspondence between the original registered vertices and that original registered vertices. 
         map_smpl_indices_with_correspondence(config.template_segmentation, config.segmentation, correspondence)  
         
         ## Step3. Saving registered vertices and smpl joints 
         #  
         save_vertices_numpy(smpl_vertices, config.smpl_vertices)
         save_joints_to_json(joints, config.joints_smpl_path)
-        save_vertices_numpy(original_target_vertices, config.registered_vertices)
+        #save_vertices_numpy(original_target_vertices, config.registered_vertices)
         
 
 
@@ -7707,6 +7709,14 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
         transformed_smpl_vertices, transformed_joints = translate_to_match_centroid(transformed_smpl_vertices,transformed_joints, original_target_vertices)
     
         save_joints_to_json(transformed_joints, config.joints_original_path)
+
+        ## we are going to call the transformed smpl vertices the original registered vertices 
+        ## we have to be careful here, since the mri scan may miss some parts, if we inverse transform the smpl vertices to the orignal, establish correspondence and the construct the 
+        ## the registered version in original frame, then there will be collapse. so we just need to change one step, we inverse transform the smpl vertices and call it the original registered vertices, then we can 
+        ## establish correspondence between the original registered vertices and that original registered vertices. 
+        save_vertices_numpy(transformed_smpl_vertices, config.registered_vertices)
+        # also save alinged input vertices
+        save_vertices_numpy(aligned_input_vertices,config.aligned_vertices)
         
         visualize_two_point_clouds_plain(original_target_vertices, transformed_smpl_vertices,shift_distance=0,verbose=verbose, output_path=config.final_registration)
 
@@ -8153,3 +8163,404 @@ def apply_saved_transformations_to_data(config,
     )
     print("Transformation complete!")
     return updated_aligned_vertices, updated_transformed_mesh, transformation_params,transformation_UI
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+### code for downsampling the original mesh wiht colors and textures. import numpy as np
+import open3d as o3d
+import pymeshlab
+import os
+from pathlib import Path
+
+def downsample_mesh_complete(input_file_path, target_vertex_count, output_file_path=None, preserve_colors=True, preserve_normals=True):
+    """
+    Robustly downsample a complete mesh (geometry + attributes) using PyMeshLab.
+    
+    Parameters:
+    -----------
+    input_file_path : str
+        Path to the input mesh file
+    target_vertex_count : int
+        Target number of vertices after downsampling
+    output_file_path : str, optional
+        Path to save the downsampled mesh. If None, returns the mesh object
+    preserve_colors : bool
+        Whether to preserve vertex/face colors during downsampling
+    preserve_normals : bool
+        Whether to preserve vertex/face normals during downsampling
+    
+    Returns:
+    --------
+    tuple: (vertices, faces, colors, mesh_info)
+        - vertices: np.array of vertex coordinates
+        - faces: np.array of face indices
+        - colors: np.array of vertex colors (None if no colors)
+        - mesh_info: dict with mesh properties
+    """
+    
+    # Initialize PyMeshLab
+    ms = pymeshlab.MeshSet()
+    
+    try:
+        # Load the mesh with all attributes
+        print(f"Loading mesh from: {input_file_path}")
+        ms.load_new_mesh(input_file_path)
+        
+        # Get initial mesh info
+        initial_mesh = ms.current_mesh()
+        initial_vertex_count = initial_mesh.vertex_number()
+        initial_face_count = initial_mesh.face_number()
+        
+        print(f"Initial mesh: {initial_vertex_count} vertices, {initial_face_count} faces")
+        
+        # Check if downsampling is needed
+        if initial_vertex_count <= target_vertex_count:
+            print(f"Mesh already has {initial_vertex_count} vertices (<= target {target_vertex_count})")
+            vertices = initial_mesh.vertex_matrix()
+            faces = initial_mesh.face_matrix() if initial_mesh.face_number() > 0 else None
+            colors = initial_mesh.vertex_color_matrix() if initial_mesh.has_vertex_color() else None
+            
+            mesh_info = {
+                'has_colors': initial_mesh.has_vertex_color(),
+                'has_faces': initial_mesh.face_number() > 0,
+                'has_normals': initial_mesh.has_vertex_normal(),
+                'original_vertex_count': initial_vertex_count,
+                'final_vertex_count': initial_vertex_count
+            }
+            
+            return vertices, faces, colors, mesh_info
+        
+        # Check mesh properties
+        has_vertex_colors = initial_mesh.has_vertex_color()
+        has_face_colors = initial_mesh.has_face_color()
+        has_vertex_normals = initial_mesh.has_vertex_normal()
+        has_faces = initial_mesh.face_number() > 0
+        
+        print(f"Mesh properties:")
+        print(f"  - Vertex colors: {has_vertex_colors}")
+        print(f"  - Face colors: {has_face_colors}")
+        print(f"  - Vertex normals: {has_vertex_normals}")
+        print(f"  - Has faces: {has_faces}")
+        
+        if not has_faces:
+            # Handle point cloud case
+            print("Detected point cloud (no faces) - using point cloud downsampling")
+            return _downsample_point_cloud(ms, target_vertex_count, preserve_colors)
+        
+        # Method 1: Try Quadric Edge Collapse (best quality, preserves attributes)
+        try:
+            print("Attempting Quadric Edge Collapse decimation...")
+            
+            # Calculate target face count (rough estimation)
+            target_face_count = max(int(target_vertex_count * 1.8), target_vertex_count)
+            
+            ms.apply_filter(
+                'meshing_decimation_quadric_edge_collapse',
+                targetfacenum=target_face_count,
+                qualitythr=0.3,
+                preserveboundary=True,
+                preservetopology=False,
+                optimalplacement=True,
+                planarquadric=False,
+                preservenormal=preserve_normals,
+                preservecolor=preserve_colors
+            )
+            
+            decimated_mesh = ms.current_mesh()
+            final_vertex_count = decimated_mesh.vertex_number()
+            print(f"Quadric decimation result: {final_vertex_count} vertices")
+            
+        except Exception as e:
+            print(f"Quadric Edge Collapse failed: {e}")
+            print("Trying alternative method...")
+            
+            # Method 2: Clustering decimation
+            try:
+                ms.apply_filter(
+                    'meshing_decimation_clustering',
+                    threshold=pymeshlab.Percentage(target_vertex_count / initial_vertex_count * 100)
+                )
+                decimated_mesh = ms.current_mesh()
+                final_vertex_count = decimated_mesh.vertex_number()
+                print(f"Clustering decimation result: {final_vertex_count} vertices")
+                
+            except Exception as e2:
+                print(f"Clustering decimation failed: {e2}")
+                print("Using uniform subsampling as fallback...")
+                
+                # Method 3: Uniform vertex subsampling (fallback)
+                vertices = initial_mesh.vertex_matrix()
+                if len(vertices) > target_vertex_count:
+                    step = len(vertices) // target_vertex_count
+                    indices = np.arange(0, len(vertices), step)[:target_vertex_count]
+                    # Add random selection if we're short
+                    if len(indices) < target_vertex_count:
+                        remaining = target_vertex_count - len(indices)
+                        available = np.setdiff1d(np.arange(len(vertices)), indices)
+                        additional = np.random.choice(available, remaining, replace=False)
+                        indices = np.concatenate([indices, additional])
+                    
+                    subsampled_vertices = vertices[indices]
+                    colors = initial_mesh.vertex_color_matrix()[indices] if has_vertex_colors else None
+                    
+                    mesh_info = {
+                        'has_colors': has_vertex_colors,
+                        'has_faces': False,  # Fallback loses faces
+                        'has_normals': False,
+                        'original_vertex_count': initial_vertex_count,
+                        'final_vertex_count': len(subsampled_vertices)
+                    }
+                    
+                    return subsampled_vertices, None, colors, mesh_info
+        
+        # Fine-tune to exact vertex count if needed
+        current_vertex_count = decimated_mesh.vertex_number()
+        if abs(current_vertex_count - target_vertex_count) > target_vertex_count * 0.1:
+            print(f"Fine-tuning vertex count from {current_vertex_count} to {target_vertex_count}")
+            
+            if current_vertex_count > target_vertex_count * 1.2:
+                # Need more aggressive decimation
+                try:
+                    reduction_ratio = target_vertex_count / current_vertex_count
+                    ms.apply_filter(
+                        'meshing_decimation_quadric_edge_collapse',
+                        targetperc=reduction_ratio,
+                        preservecolor=preserve_colors,
+                        preservenormal=preserve_normals
+                    )
+                    decimated_mesh = ms.current_mesh()
+                except:
+                    print("Fine-tuning failed, using current result")
+        
+        # Extract final results
+        vertices = decimated_mesh.vertex_matrix()
+        faces = decimated_mesh.face_matrix() if decimated_mesh.face_number() > 0 else None
+        colors = decimated_mesh.vertex_color_matrix() if decimated_mesh.has_vertex_color() else None
+        
+        final_vertex_count = len(vertices)
+        print(f"Final result: {final_vertex_count} vertices (target: {target_vertex_count})")
+        
+        # Save to file if requested
+        if output_file_path:
+            print(f"Saving downsampled mesh to: {output_file_path}")
+            ms.save_current_mesh(output_file_path)
+        
+        mesh_info = {
+            'has_colors': decimated_mesh.has_vertex_color(),
+            'has_faces': decimated_mesh.face_number() > 0,
+            'has_normals': decimated_mesh.has_vertex_normal(),
+            'original_vertex_count': initial_vertex_count,
+            'final_vertex_count': final_vertex_count,
+            'decimation_ratio': final_vertex_count / initial_vertex_count
+        }
+        
+        return vertices, faces, colors, mesh_info
+        
+    except Exception as e:
+        print(f"PyMeshLab processing failed: {e}")
+        print("Falling back to Open3D...")
+        return _fallback_open3d_downsampling(input_file_path, target_vertex_count)
+
+def _downsample_point_cloud(ms, target_vertex_count, preserve_colors=True):
+    """Handle point cloud downsampling using PyMeshLab."""
+    
+    mesh = ms.current_mesh()
+    vertices = mesh.vertex_matrix()
+    colors = mesh.vertex_color_matrix() if mesh.has_vertex_color() else None
+    
+    if len(vertices) <= target_vertex_count:
+        mesh_info = {
+            'has_colors': mesh.has_vertex_color(),
+            'has_faces': False,
+            'has_normals': mesh.has_vertex_normal(),
+            'original_vertex_count': len(vertices),
+            'final_vertex_count': len(vertices)
+        }
+        return vertices, None, colors, mesh_info
+    
+    # Use Poisson disk sampling for point clouds
+    try:
+        # Estimate radius for Poisson disk sampling
+        bbox_diagonal = np.linalg.norm(vertices.max(axis=0) - vertices.min(axis=0))
+        sample_ratio = target_vertex_count / len(vertices)
+        radius = bbox_diagonal * np.sqrt(sample_ratio) * 0.1
+        
+        ms.apply_filter(
+            'generate_sampling_poisson_disk',
+            samplenum=target_vertex_count,
+            radius=pymeshlab.AbsoluteValue(radius)
+        )
+        
+        sampled_mesh = ms.current_mesh()
+        vertices = sampled_mesh.vertex_matrix()
+        colors = sampled_mesh.vertex_color_matrix() if sampled_mesh.has_vertex_color() else None
+        
+    except Exception as e:
+        print(f"Poisson disk sampling failed: {e}, using uniform sampling")
+        # Fallback to uniform sampling
+        step = len(vertices) // target_vertex_count
+        indices = np.arange(0, len(vertices), step)[:target_vertex_count]
+        vertices = vertices[indices]
+        colors = colors[indices] if colors is not None else None
+    
+    mesh_info = {
+        'has_colors': colors is not None,
+        'has_faces': False,
+        'has_normals': False,
+        'original_vertex_count': len(mesh.vertex_matrix()),
+        'final_vertex_count': len(vertices)
+    }
+    
+    return vertices, None, colors, mesh_info
+
+def _fallback_open3d_downsampling(input_file_path, target_vertex_count):
+    """Fallback method using Open3D."""
+    
+    print("Using Open3D fallback downsampling...")
+    
+    try:
+        mesh = o3d.io.read_triangle_mesh(input_file_path)
+        vertices = np.asarray(mesh.vertices)
+        
+        if len(vertices) <= target_vertex_count:
+            faces = np.asarray(mesh.triangles) if len(mesh.triangles) > 0 else None
+            colors = np.asarray(mesh.vertex_colors) if mesh.has_vertex_colors() else None
+        else:
+            # Simple uniform sampling
+            step = len(vertices) // target_vertex_count
+            indices = np.arange(0, len(vertices), step)[:target_vertex_count]
+            vertices = vertices[indices]
+            faces = None  # Open3D fallback loses topology
+            colors = np.asarray(mesh.vertex_colors)[indices] if mesh.has_vertex_colors() else None
+        
+        mesh_info = {
+            'has_colors': colors is not None,
+            'has_faces': faces is not None,
+            'has_normals': False,
+            'original_vertex_count': len(np.asarray(mesh.vertices)),
+            'final_vertex_count': len(vertices),
+            'fallback_method': 'open3d'
+        }
+        
+        return vertices, faces, colors, mesh_info
+        
+    except Exception as e:
+        print(f"Open3D fallback also failed: {e}")
+        raise RuntimeError("All downsampling methods failed")
+
+# Updated integration function
+def load_and_downsample_mesh(config, target_count=10000):
+    """
+    Load and downsample mesh with full attribute preservation.
+    
+    Parameters:
+    -----------
+    config : Config object
+        Configuration object with obj_file path
+    target_count : int
+        Target number of vertices
+        
+    Returns:
+    --------
+    dict: Complete mesh data including all attributes
+    """
+    
+    print(f"Loading and downsampling mesh: {config.obj_file}")
+    
+    # Generate output filename for downsampled mesh
+    input_path = Path(config.obj_file)
+    output_filename = f"{input_path.stem}_downsampled_{target_count}{input_path.suffix}"
+    output_path = input_path.parent / output_filename
+    
+    # Downsample the complete mesh
+    vertices, faces, colors, mesh_info = downsample_mesh_complete(
+        config.obj_file,
+        target_count,
+        output_file_path=str(output_path)
+    )
+    
+    print(f"Downsampling complete:")
+    print(f"  Original vertices: {mesh_info['original_vertex_count']}")
+    print(f"  Final vertices: {mesh_info['final_vertex_count']}")
+    print(f"  Reduction ratio: {mesh_info.get('decimation_ratio', 'N/A'):.3f}")
+    print(f"  Has colors: {mesh_info['has_colors']}")
+    print(f"  Has faces: {mesh_info['has_faces']}")
+    
+    # Update config to point to downsampled mesh for subsequent operations
+    config.downsampled_file = str(output_path)
+    
+    return {
+        'vertices': vertices,
+        'faces': faces,
+        'colors': colors,
+        'mesh_info': mesh_info,
+        'downsampled_file_path': str(output_path),
+        'original_file_path': config.obj_file
+    }
+
+# Example usage in your existing workflow
+def updated_mesh_processing_workflow(config, target_count=10000):
+    """
+    Updated workflow that properly handles complete mesh downsampling.
+    """
+    
+    # Load original mesh info
+    extension = config.obj_file.split('.')[-1].lower()
+    print(f"Processing {extension} file: {config.obj_file}")
+    
+    # Check if downsampling is needed
+    if extension in ['obj', 'ply', 'stl', 'off', 'gltf', 'glb']:
+        # Quick vertex count check
+        temp_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+        input_count = len(temp_mesh.vertices)
+        print(f"Original mesh has {input_count} vertices")
+        
+        if input_count > target_count:
+            print(f"Downsampling from {input_count} to {target_count} vertices...")
+            
+            # Use the complete downsampling function
+            mesh_data = load_and_downsample_mesh(config, target_count)
+            
+            # Update config to use downsampled mesh
+            config.obj_file = mesh_data['downsampled_file_path']
+            
+            print(f"Updated config.obj_file to: {config.obj_file}")
+            
+            return mesh_data
+        else:
+            print("No downsampling needed")
+            return {
+                'vertices': np.asarray(temp_mesh.vertices),
+                'faces': np.asarray(temp_mesh.triangles) if len(temp_mesh.triangles) > 0 else None,
+                'colors': np.asarray(temp_mesh.vertex_colors) if temp_mesh.has_vertex_colors() else None,
+                'mesh_info': {
+                    'has_colors': temp_mesh.has_vertex_colors(),
+                    'has_faces': len(temp_mesh.triangles) > 0,
+                    'original_vertex_count': input_count,
+                    'final_vertex_count': input_count
+                },
+                'downsampled_file_path': config.obj_file,
+                'original_file_path': config.obj_file
+            }
+    else:
+        raise ValueError(f"Unsupported file format: {extension}")
+
+ 
+   
