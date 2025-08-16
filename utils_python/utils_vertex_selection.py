@@ -76,6 +76,7 @@ class CorrespondenceSelector:
         # Optimize layout to use more space
         plt.subplots_adjust(left=0.02, right=0.98, bottom=0.07, top=0.98, hspace=0.2, wspace=0.02)
         
+        self.current_legend = None
         # Update plot
         self.update_plot()
     
@@ -400,3 +401,435 @@ class CorrespondenceSelector:
         plt.show()
         return self.correspondence_pairs
  
+
+
+
+ #### correspondence selector done ### 
+ 
+
+ ## below is a simplified code for vertex selection. Upload a point cloud and select the vertices, then save the indices of the selected vertices to a file. 
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.widgets import LassoSelector, Button
+from matplotlib.path import Path
+from mpl_toolkits.mplot3d import Axes3D
+
+class VertexSelector:
+    def __init__(self, vertices):
+        """
+        A tool for selecting vertices from a single mesh using lasso selection.
+        
+        Args:
+            vertices: numpy array of shape (N, 3) representing the mesh vertices
+        """
+        self.vertices = vertices.copy()  # Keep original
+        self.display_vertices = vertices.copy()  # For display (can be flipped)
+        self.selected_groups = []  # List of groups of selected indices
+        self.current_selection = []  # Current lasso selection
+        
+        # Flip states for each projection
+        self.flip_x = False
+        self.flip_y = False
+        self.flip_z_xz = False  # Z flip for XZ view
+        self.flip_z_yz = False  # Z flip for YZ view
+        
+        # Create main figure with 1x3 layout
+        self.fig = plt.figure(figsize=(20, 8))
+        
+        # Create three subplots: XZ, YZ, and 3D with more space for buttons
+        self.ax_xz = plt.subplot(131)
+        self.ax_yz = plt.subplot(132)
+        self.ax_3d = plt.subplot(133, projection='3d')
+        
+        # Remove tick labels for 2D views
+        self.ax_xz.set_xticks([])
+        self.ax_xz.set_yticks([])
+        self.ax_yz.set_xticks([])
+        self.ax_yz.set_yticks([])
+        
+        # Set up lasso selectors for 2D projections
+        self.lasso_xz = LassoSelector(
+            self.ax_xz, self.select_callback_xz, 
+            button=1, useblit=True
+        )
+        
+        self.lasso_yz = LassoSelector(
+            self.ax_yz, self.select_callback_yz, 
+            button=1, useblit=True
+        )
+        
+        # Set up buttons
+        self.setup_buttons()
+        
+        # Selection info text
+        self.info_text = self.fig.text(0.5, 0.02, '', ha='center', fontsize=12)
+        
+        # Adjust layout to make room for flip buttons
+        plt.subplots_adjust(left=0.02, right=0.98, bottom=0.15, top=0.85, wspace=0.15)
+        #plt.subplots_adjust(left=0.02, right=0.98, bottom=0.22, top=0.92, wspace=0.15)
+
+        # Update plot
+        self.update_plot()
+    
+    def setup_buttons(self):
+        """Set up interaction buttons."""
+        # Main control buttons (bottom)
+        ax_append = plt.axes([0.2, 0.02, 0.15, 0.06])
+        ax_undo = plt.axes([0.36, 0.02, 0.15, 0.06])
+        ax_reset = plt.axes([0.52, 0.02, 0.15, 0.06])
+        ax_done = plt.axes([0.68, 0.02, 0.15, 0.06])
+
+        self.btn_append = Button(ax_append, 'Append Selection', 
+                                color='lightgreen', hovercolor='palegreen')
+        self.btn_undo = Button(ax_undo, 'Undo Last Group', 
+                              color='lightyellow', hovercolor='yellow')
+        self.btn_reset = Button(ax_reset, 'Reset All', 
+                               color='lightcoral', hovercolor='coral')
+        self.btn_done = Button(ax_done, 'Done', 
+                              color='lightblue', hovercolor='skyblue')
+
+        # Flip buttons for XZ projection (centered at bottom of XZ plot)
+        # Calculate center position for XZ plot (roughly spans 0.02 to 0.32)
+        xz_center = 0.17  # Center of XZ plot area
+        button_width = 0.03
+        button_spacing = 0.06
+
+        ax_flip_x = plt.axes([xz_center - button_width - button_spacing/2, 0.10, button_width, 0.03])
+        ax_flip_z_xz = plt.axes([xz_center + button_spacing/2, 0.10, button_width, 0.03])
+
+        self.btn_flip_x = Button(ax_flip_x, 'Flip X', 
+                                color='lightsteelblue', hovercolor='steelblue')
+        self.btn_flip_z_xz = Button(ax_flip_z_xz, 'Flip Z', 
+                                   color='lightsteelblue', hovercolor='steelblue')
+
+        # Flip buttons for YZ projection (centered at bottom of YZ plot)
+        # Calculate center position for YZ plot (roughly spans 0.35 to 0.65)
+        yz_center = 0.50  # Center of YZ plot area
+
+        ax_flip_y = plt.axes([yz_center - button_width - button_spacing/2, 0.10, button_width, 0.03])
+        ax_flip_z_yz = plt.axes([yz_center + button_spacing/2, 0.10, button_width, 0.03])
+
+        self.btn_flip_y = Button(ax_flip_y, 'Flip Y', 
+                                color='lightsteelblue', hovercolor='steelblue')
+        self.btn_flip_z_yz = Button(ax_flip_z_yz, 'Flip Z', 
+                                   color='lightsteelblue', hovercolor='steelblue')
+
+        # Style all buttons
+        main_buttons = [self.btn_append, self.btn_undo, self.btn_reset, self.btn_done]
+        flip_buttons = [self.btn_flip_x, self.btn_flip_z_xz, self.btn_flip_y, self.btn_flip_z_yz]
+
+        # Style main buttons
+        for btn in main_buttons:
+            btn.label.set_fontweight('bold')
+            btn.label.set_fontsize(10)
+
+        # Style flip buttons (smaller font)
+        for btn in flip_buttons:
+            btn.label.set_fontweight('bold')
+            btn.label.set_fontsize(8)
+
+        # Connect button callbacks
+        self.btn_append.on_clicked(self.append_selection)
+        self.btn_undo.on_clicked(self.undo_last_group)
+        self.btn_reset.on_clicked(self.reset_all)
+        self.btn_done.on_clicked(self.done_selection)
+
+        # Connect flip button callbacks
+        self.btn_flip_x.on_clicked(self.flip_x_axis)
+        self.btn_flip_z_xz.on_clicked(self.flip_z_axis_xz)
+        self.btn_flip_y.on_clicked(self.flip_y_axis)
+        self.btn_flip_z_yz.on_clicked(self.flip_z_axis_yz)
+
+    def flip_x_axis(self, event):
+        """Flip X axis for XZ projection."""
+        self.flip_x = not self.flip_x
+        self.update_display_vertices()
+        print(f"X axis flipped: {self.flip_x}")
+        self.update_plot()
+    
+    def flip_y_axis(self, event):
+        """Flip Y axis for YZ projection."""
+        self.flip_y = not self.flip_y
+        self.update_display_vertices()
+        print(f"Y axis flipped: {self.flip_y}")
+        self.update_plot()
+    
+    def flip_z_axis_xz(self, event):
+        """Flip Z axis for XZ projection."""
+        self.flip_z_xz = not self.flip_z_xz
+        self.update_display_vertices()
+        print(f"Z axis (XZ view) flipped: {self.flip_z_xz}")
+        self.update_plot()
+    
+    def flip_z_axis_yz(self, event):
+        """Flip Z axis for YZ projection."""
+        self.flip_z_yz = not self.flip_z_yz
+        self.update_display_vertices()
+        print(f"Z axis (YZ view) flipped: {self.flip_z_yz}")
+        self.update_plot()
+    
+    def update_display_vertices(self):
+        """Update display vertices based on flip states."""
+        self.display_vertices = self.vertices.copy()
+        
+        if self.flip_x:
+            self.display_vertices[:, 0] = -self.display_vertices[:, 0]
+        if self.flip_y:
+            self.display_vertices[:, 1] = -self.display_vertices[:, 1]
+        # Note: Z flipping is handled per-view in the plotting
+    
+    def select_callback_xz(self, verts):
+        """Callback for XZ projection lasso selection."""
+        path = Path(verts)
+        # Use display vertices with appropriate Z flipping for XZ view
+        z_coords = -self.display_vertices[:, 2] if self.flip_z_xz else self.display_vertices[:, 2]
+        points_2d = np.column_stack((self.display_vertices[:, 0], z_coords))
+        selected = np.where(path.contains_points(points_2d))[0]
+        self.current_selection = selected.tolist()
+        self.update_plot()
+    
+    def select_callback_yz(self, verts):
+        """Callback for YZ projection lasso selection."""
+        path = Path(verts)
+        # Use display vertices with appropriate Z flipping for YZ view
+        z_coords = -self.display_vertices[:, 2] if self.flip_z_yz else self.display_vertices[:, 2]
+        points_2d = np.column_stack((self.display_vertices[:, 1], z_coords))
+        selected = np.where(path.contains_points(points_2d))[0]
+        self.current_selection = selected.tolist()
+        self.update_plot()
+    
+    def append_selection(self, event):
+        """Append current selection as a new group."""
+        if self.current_selection:
+            # Get all currently selected indices
+            all_selected = self.get_all_selected_indices()
+            
+            # Add new selections, avoiding duplicates
+            new_indices = [idx for idx in self.current_selection if idx not in all_selected]
+            
+            if new_indices:
+                self.selected_groups.append(new_indices)
+                print(f"Added group {len(self.selected_groups)} with {len(new_indices)} new vertices. Total selected: {len(self.get_all_selected_indices())}")
+            
+            self.current_selection = []
+            self.update_plot()
+    
+    def undo_last_group(self, event):
+        """Remove the last appended group."""
+        if self.selected_groups:
+            removed_group = self.selected_groups.pop()
+            print(f"Removed last group with {len(removed_group)} vertices. Total selected: {len(self.get_all_selected_indices())}")
+            self.update_plot()
+        else:
+            print("No groups to undo")
+    
+    def reset_all(self, event):
+        """Reset all selections."""
+        self.selected_groups = []
+        self.current_selection = []
+        print("Reset all selections")
+        self.update_plot()
+    
+    def get_all_selected_indices(self):
+        """Get all selected indices from all groups."""
+        all_indices = []
+        for group in self.selected_groups:
+            all_indices.extend(group)
+        return all_indices
+    
+    def done_selection(self, event):
+        """Finish selection and close the tool."""
+        total_selected = len(self.get_all_selected_indices())
+        print(f"Selection complete: {total_selected} vertices selected in {len(self.selected_groups)} groups")
+        plt.close(self.fig)
+    
+    def update_plot(self):
+        """Update all plots with current selections."""
+        # Clear all axes
+        self.ax_xz.clear()
+        self.ax_yz.clear()
+        self.ax_3d.clear()
+        
+        # Remove tick labels for 2D views
+        self.ax_xz.set_xticks([])
+        self.ax_xz.set_yticks([])
+        self.ax_yz.set_xticks([])
+        self.ax_yz.set_yticks([])
+        
+        # Create 2D projections with flipping
+        z_coords_xz = -self.display_vertices[:, 2] if self.flip_z_xz else self.display_vertices[:, 2]
+        z_coords_yz = -self.display_vertices[:, 2] if self.flip_z_yz else self.display_vertices[:, 2]
+        
+        xz_points = np.column_stack((self.display_vertices[:, 0], z_coords_xz))
+        yz_points = np.column_stack((self.display_vertices[:, 1], z_coords_yz))
+        
+        # Get all selected indices
+        all_selected = self.get_all_selected_indices()
+        
+        # Create masks for different point categories
+        mask_unselected = np.ones(len(self.vertices), dtype=bool)
+        mask_selected = np.zeros(len(self.vertices), dtype=bool)
+        mask_current = np.zeros(len(self.vertices), dtype=bool)
+        
+        if all_selected:
+            mask_selected[all_selected] = True
+            mask_unselected[all_selected] = False
+        
+        if self.current_selection:
+            mask_current[self.current_selection] = True
+            mask_unselected[self.current_selection] = False
+        
+        # Plot XZ projection
+        if np.any(mask_unselected):
+            self.ax_xz.scatter(xz_points[mask_unselected, 0], xz_points[mask_unselected, 1], 
+                              c='gray', s=2, alpha=0.6, label='Unselected')
+        if np.any(mask_selected):
+            self.ax_xz.scatter(xz_points[mask_selected, 0], xz_points[mask_selected, 1], 
+                              c='blue', s=4, alpha=0.8, label='Selected')
+        if np.any(mask_current):
+            self.ax_xz.scatter(xz_points[mask_current, 0], xz_points[mask_current, 1], 
+                              c='red', s=6, alpha=1.0, label='Current')
+        
+        # Plot YZ projection
+        if np.any(mask_unselected):
+            self.ax_yz.scatter(yz_points[mask_unselected, 0], yz_points[mask_unselected, 1], 
+                              c='gray', s=2, alpha=0.6)
+        if np.any(mask_selected):
+            self.ax_yz.scatter(yz_points[mask_selected, 0], yz_points[mask_selected, 1], 
+                              c='blue', s=4, alpha=0.8)
+        if np.any(mask_current):
+            self.ax_yz.scatter(yz_points[mask_current, 0], yz_points[mask_current, 1], 
+                              c='red', s=6, alpha=1.0)
+        
+        # Plot 3D view (always use original orientation)
+        if np.any(mask_unselected):
+            self.ax_3d.scatter(self.vertices[mask_unselected, 0], 
+                              self.vertices[mask_unselected, 1], 
+                              self.vertices[mask_unselected, 2], 
+                              c='gray', s=1, alpha=0.4)
+        if np.any(mask_selected):
+            self.ax_3d.scatter(self.vertices[mask_selected, 0], 
+                              self.vertices[mask_selected, 1], 
+                              self.vertices[mask_selected, 2], 
+                              c='blue', s=3, alpha=0.8)
+        if np.any(mask_current):
+            self.ax_3d.scatter(self.vertices[mask_current, 0], 
+                              self.vertices[mask_current, 1], 
+                              self.vertices[mask_current, 2], 
+                              c='red', s=5, alpha=1.0)
+        
+        # Set tight, dynamic limits for 3D view with 1:1:1 aspect ratio
+        x_min, x_max = self.vertices[:,0].min(), self.vertices[:,0].max()
+        y_min, y_max = self.vertices[:,1].min(), self.vertices[:,1].max()
+        z_min, z_max = self.vertices[:,2].min(), self.vertices[:,2].max()
+
+        # Calculate ranges
+        x_range = x_max - x_min
+        y_range = y_max - y_min
+        z_range = z_max - z_min
+
+        # Find the maximum range to ensure 1:1:1 aspect ratio
+        max_range = max(x_range, y_range, z_range)
+
+        # Calculate centers
+        x_center = (x_min + x_max) / 2
+        y_center = (y_min + y_max) / 2
+        z_center = (z_min + z_max) / 2
+
+        # Add small padding (10% of max range)
+        padding = max_range * 0.1
+        half_range = (max_range + padding) / 2
+
+        # Set equal limits around centers
+        self.ax_3d.set_xlim(x_center - half_range, x_center + half_range)
+        self.ax_3d.set_ylim(y_center - half_range, y_center + half_range)
+        self.ax_3d.set_zlim(z_center - half_range, z_center + half_range)
+        
+        # Set labels and titles
+        self.ax_xz.set_title('XZ Projection', fontweight='bold')
+        self.ax_xz.set_xlabel('X')
+        self.ax_xz.set_ylabel('Z')
+        
+        self.ax_yz.set_title('YZ Projection', fontweight='bold')
+        self.ax_yz.set_xlabel('Y')
+        self.ax_yz.set_ylabel('Z')
+        
+        self.ax_3d.set_title('3D View', fontweight='bold')
+        self.ax_3d.set_xlabel('X')
+        self.ax_3d.set_ylabel('Y')
+        self.ax_3d.set_zlabel('Z')
+        
+        # Set equal aspect ratio for 2D views
+        self.ax_xz.set_aspect('equal', adjustable='box')
+        self.ax_yz.set_aspect('equal', adjustable='box')
+        
+        # Add legend to first plot
+         # Clear any existing legends first
+        if hasattr(self, 'current_legend') and self.current_legend:
+            self.current_legend.remove()
+        
+        # Create legend between XZ and YZ projections
+        if all_selected or self.current_selection:
+            # Create legend handles manually
+            legend_elements = []
+            
+            if np.any(mask_unselected):
+                legend_elements.append(plt.Line2D([0], [0], marker='o', color='w', 
+                                                markerfacecolor='gray', markersize=6, 
+                                                alpha=0.6, label='Unselected'))
+            if np.any(mask_selected):
+                legend_elements.append(plt.Line2D([0], [0], marker='o', color='w', 
+                                                markerfacecolor='blue', markersize=6, 
+                                                alpha=0.8, label='Selected'))
+            if np.any(mask_current):
+                legend_elements.append(plt.Line2D([0], [0], marker='o', color='w', 
+                                                markerfacecolor='red', markersize=6, 
+                                                alpha=1.0, label='Current'))
+            
+            # Position legend between XZ and YZ plots
+            legend_x = 0.29  # Between XZ (ends ~0.24) and YZ (starts ~0.39)
+            legend_y = 0.70  # Upper portion of the plots
+            
+            # Create new legend and store reference
+            self.current_legend = self.fig.legend(handles=legend_elements, 
+                                                 loc='center',
+                                                 bbox_to_anchor=(legend_x, legend_y),
+                                                 fontsize=9,
+                                                 frameon=True,
+                                                 fancybox=True,
+                                                 shadow=True,
+                                                 title='Vertices',
+                                                 title_fontsize=10)
+        else:
+            # No legend needed
+            self.current_legend = None
+        
+        # Recreate lasso selectors (they get destroyed when axes are cleared)
+        self.lasso_xz.disconnect_events()
+        self.lasso_yz.disconnect_events()
+        
+        self.lasso_xz = LassoSelector(
+            self.ax_xz, self.select_callback_xz, 
+            button=1, useblit=True
+        )
+        self.lasso_yz = LassoSelector(
+            self.ax_yz, self.select_callback_yz, 
+            button=1, useblit=True
+        )
+        
+        # Set labels and titles (moved to bottom to avoid button overlap)
+        
+
+        # Update info text
+        info = f"Current selection: {len(self.current_selection)} vertices | "
+        info += f"Total selected: {len(self.get_all_selected_indices())} vertices | "
+        info += f"Groups: {len(self.selected_groups)}"
+        self.info_text.set_text(info)
+        
+        # Redraw
+        self.fig.canvas.draw_idle()
+    
+    def run(self):
+        """Run the vertex selector tool."""
+        plt.show()
+        return np.array(self.get_all_selected_indices())

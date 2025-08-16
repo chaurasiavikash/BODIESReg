@@ -149,6 +149,8 @@ def main():
   
     smpl_vertices = optimized_mesh.vertices
     
+    
+
     save_vertices_numpy(smpl_vertices,"./for_figure3.npy")
 
     ## visualize the pose corrected mesh 
