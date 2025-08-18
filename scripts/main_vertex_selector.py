@@ -11,7 +11,7 @@ from utils_python.utils_vertex_selection import *
 
 
 ## specify the path of the input mesh 
-output_dir = "/home/vikash/Documents/FastReg/support_data"
+output_dir = "/home/vikash/Documents/FastReg/support_data/pretrained_models/"
 gender = "female"
 model_name = "smplh"
 
@@ -32,7 +32,7 @@ def main():
 
 
 
-    ## loading custom parameters and generating mesh
+    # ## loading custom parameters and generating mesh
     custom_parameter_path = "/home/vikash/Documents/FastReg/support_data/pretrained_models/sit_parameters.pt"
     custom_parameter = torch.load(custom_parameter_path)  # loaded the torch variable parameters
     

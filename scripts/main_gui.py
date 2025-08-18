@@ -41,11 +41,15 @@ gender = gender_list[3]  # Select the corresponding
 # obj_file_name = '3DScan_118_01_mesh_open.obj'
 # input_dir = 'input/A_pose/'  # Directory containing the input OBJ file
 
-input_dir = "/home/vikash/Documents/FastReg/input/colored_meshes/"
-output_dir = '/home/vikash/Desktop'
+input_dir = "/home/vikash/Documents/FastReg/input/A_pose/"
+
+
+output_dir = None#'/home/vikash/Desktop'
 obj_file_name = "s02_Grab_3_person0_frame0.ply"
 obj_file_name  = "s04_Grab_5_person0_frame0.ply"
-# gender = 'female'
+
+obj_file_name = '3DScan_150_01_mesh_open.obj'
+gender = 'male'
 
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
