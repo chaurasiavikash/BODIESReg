@@ -41,15 +41,16 @@ gender = gender_list[3]  # Select the corresponding
 # obj_file_name = '3DScan_118_01_mesh_open.obj'
 # input_dir = 'input/A_pose/'  # Directory containing the input OBJ file
 
-input_dir = "/home/vikash/Documents/FastReg/input/A_pose/"
+input_dir = "/home/vikash/Documents/FastReg/input/sit_pose/"
 
 
 output_dir = None#'/home/vikash/Desktop'
 obj_file_name = "s02_Grab_3_person0_frame0.ply"
 obj_file_name  = "s04_Grab_5_person0_frame0.ply"
 
-obj_file_name = '3DScan_150_01_mesh_open.obj'
-gender = 'male'
+obj_file_name = '3DScan_156_01_mesh_open.obj'
+obj_file_name = '3DScan_034_03_mesh_open_cleaned.obj'
+gender = 'female'
 
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
@@ -88,15 +89,21 @@ def main():
         downsample_mesh(config.obj_file,downsampling,config.downsampled_file)
         config.obj_file = config.downsampled_file
 
+    sit_pose = 1
+    if sit_pose:
+       
+       if gender=='male':
+            
+            # Load the custom parameters for the male sit pose
+            custom_parameter_path = "/home/vikash/Documents/FastReg/support_data/pretrained_models/male_sit_parameters.pt"
+       else:
+           # Load the custom parameters for the female sit pose
+           custom_parameter_path = "/home/vikash/Documents/FastReg/support_data/pretrained_models/female_sit_parameters.pt"
+  
+           
+       body_params = torch.load(custom_parameter_path)  # loaded the torch variable parameters
 
-    ### 2. Align the input mesh to the template mesh  
-    print("################################")
-    print('Step 2.  Aligning the input mesh to the template mesh')
-    print("################################") 
-    aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = \
-            load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
- 
- 
+    
     optimized_params = body_params
     body_output = bm(**optimized_params)
     optimized_mesh = trimesh.Trimesh(
@@ -105,6 +112,16 @@ def main():
         vertex_colors=np.tile(colors['red'], (6890, 1))
     )
     smpl_vertices = optimized_mesh.vertices
+    smpl_vertices0 = smpl_vertices.copy()
+    ### 2. Align the input mesh to the template mesh  
+    print("################################")
+    print('Step 2.  Aligning the input mesh to the template mesh')
+    print("################################") 
+    aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = \
+            load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
+    
+    
+
 
      
 

@@ -320,13 +320,13 @@ input_dir = "/home/vikash/Documents/FastReg/input/colored_meshes/"
 #    .glb: 2 files
 
 ## use forloop or slurm protocol 
-count = 0
-for mesh_file in discovery['files']:
-    count = count+1  
-    if count>10:    ## stop the loop after 10 iterations
-        print("loop stopped")
-        break
-    obj_file_name = os.path.basename(mesh_file)
-    config = Config(obj_file_name=obj_file_name, input_dir=input_dir, output_dir = output_dir,gender=gender, model_name=model_name)
+# count = 0
+# for mesh_file in discovery['files']:
+#     count = count+1  
+#     if count>10:    ## stop the loop after 10 iterations
+#         print("loop stopped")
+#         break
+#     obj_file_name = os.path.basename(mesh_file)
+#     config = Config(obj_file_name=obj_file_name, input_dir=input_dir, output_dir = output_dir,gender=gender, model_name=model_name)
 
-    main(config) 
+#     main(config) 

@@ -28,13 +28,13 @@ def main():
     print("################################")
     print('Step 1.  loading parameters')
     print("################################")
-    body_params, _, smpl_vertices  = load_amass_parameters(config, bm)
+    custom_parameter, _, smpl_vertices  = load_amass_parameters(config, bm)
 
 
 
     # ## loading custom parameters and generating mesh
-    custom_parameter_path = "/home/vikash/Documents/FastReg/support_data/pretrained_models/sit_parameters.pt"
-    custom_parameter = torch.load(custom_parameter_path)  # loaded the torch variable parameters
+    # custom_parameter_path = "/home/vikash/Documents/FastReg/support_data/pretrained_models/sit_parameters.pt"
+    # custom_parameter = torch.load(custom_parameter_path)  # loaded the torch variable parameters
     
     body_output = bm(**custom_parameter)
     custom_mesh = trimesh.Trimesh(
@@ -53,7 +53,8 @@ def main():
 
     ## saving the selected indices 
 
-    file_path = os.path.join(config.results_dir, f"noisy_indices_sit_pose_{gender}_{model_name}.npy")
+    #file_path = os.path.join(config.results_dir, f"noisy_indices_sit_pose_{gender}_{model_name}.npy")
+    file_path = os.path.join(config.results_dir, f"noisy_indices_A_pose_{gender}_{model_name}.npy")
     np.save(file_path, selected_indices)
  
    
