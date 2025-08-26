@@ -48,9 +48,9 @@ output_dir = None#'/home/vikash/Desktop'
 obj_file_name = "s02_Grab_3_person0_frame0.ply"
 obj_file_name  = "s04_Grab_5_person0_frame0.ply"
 
-obj_file_name = '3DScan_156_01_mesh_open.obj'
+obj_file_name = '3DScan_150_01_mesh_open.obj'
 obj_file_name = '3DScan_034_03_mesh_open_cleaned.obj'
-gender = 'female'
+gender = 'male'
 
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
@@ -59,7 +59,7 @@ model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
 # Debug mode and iteration settings
 verbose = 1  # Set to True for verbose output, False for silent
-num_iterations = 3000  # Number of registration iterations
+num_iterations = 2000  # Number of registration iterations
 
 # Downsampling settings for point cloud optimization
 downsampling =None#100000  # Target number of points after downsampling (None for no downsampling)
@@ -90,6 +90,7 @@ def main():
         config.obj_file = config.downsampled_file
 
     sit_pose = 1
+    gender = 'female'
     if sit_pose:
        
        if gender=='male':
