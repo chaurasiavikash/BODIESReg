@@ -12,7 +12,7 @@ open3d==0.18.0
 opencv-contrib-python==4.8.0.76
 opencv-python==4.8.0.76
 plotly==5.24.1
-pymeshlab==2023.12.post3
+#pymeshlab==2023.12.post3
 pyrender==0.1.45
 # pytorch3d handled separately
 pytorch_lightning==2.5.1

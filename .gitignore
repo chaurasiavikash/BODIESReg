@@ -82,3 +82,5 @@ input/
 
 # Ignore VTK files
 *.vtk
+*.err
+*.out

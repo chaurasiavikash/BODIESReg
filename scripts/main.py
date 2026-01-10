@@ -7,7 +7,7 @@ import sys
 from utils_python.utils_main import *
 from utils_python.utils_pose_correction import *
 
-
+from path_setup import *
 # ----------------------
 # User Inputs
 # ----------------------
@@ -41,6 +41,14 @@ gender_list = ["male", "male","female","female"]
 
 obj_file_name = obj_list[3]  # Select the first object from the list
 gender = gender_list[0]  # Select the corresponding
+
+ 
+input_dir = "/scratch/vchaurasia/SkinMeshes/002/3DScan_002/3DScan_002_03/"
+obj_file_name = "3DScan_002_03_mesh_open_cleaned.obj"
+
+
+ 
+
 
 # Debug mode and iteration settings
 verbose = 1  # Set to True for verbose output, False for silent
