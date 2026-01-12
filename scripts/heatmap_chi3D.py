@@ -121,6 +121,8 @@ class Config:
         self.parameter_file = os.path.join(object_dir, "parameters.pt")
         self.correspondence_file = os.path.join(object_dir, "correspondence.npy")
         self.correspondence_file_smpl = os.path.join(object_dir, "correspondence_smpl.npy")
+
+        print('correspondence_file_name: ', self.correspondence_file_smpl)
         self.error_file = os.path.join(object_dir, "error.png")
         self.joints_original_path = os.path.join(object_dir, "joints_original.json")
         self.joints_smpl_path = os.path.join(object_dir, "joints_smpl.json")
@@ -541,7 +543,7 @@ def visualize_heatmap(config, normalized_distances, as_point_cloud=False, point_
                 original_material = bpy.data.materials.new(name="AlignedVerticesPointCloudMaterial")
                 original_material.use_nodes = True
                 bsdf = original_material.node_tree.nodes["Principled BSDF"]
-                bsdf.inputs[0].default_value = (1.0, 0.2, 0.2, 1.0)  # Red color for visibility
+                bsdf.inputs[0].default_value = (1.0, 1, 1, 1.0)  # Red color for visibility
                 original_obj.data.materials.append(original_material)
                 
                 # Set up geometry nodes for point cloud visualization
@@ -659,6 +661,10 @@ def compute_point_wise_chamfer_normalized(config):
     
     # Load correspondence and rearrange aligned vertices
     correspondence = np.load(config.correspondence_file_smpl)
+
+    print("number of vertices in aligned", len(aligned_vertices ))
+    print("number of vertices in smpl", len(smpl_vertices))
+    print("max index in correspondence:", np.max(correspondence))
     aligned_vertices = aligned_vertices[correspondence]
     
     # Build KDTree for aligned vertices
@@ -671,6 +677,9 @@ def compute_point_wise_chamfer_normalized(config):
     min_dist = distances.min()
     max_dist = distances.max()
     
+    print(f"Smallest distance: {min_dist}")
+    print(f"Largest distance: {max_dist}")
+
     if max_dist > min_dist:
         normalized_distances = (distances - min_dist) / (max_dist - min_dist)
     else:
@@ -703,10 +712,9 @@ i = 180
 obj_file_name = ply_files[i]
 
 obj_file_name = "s02_Hit_24_person0_frame0.ply"   
+obj_file_name  = "s02_Hug_7_person0_frame0.ply"
 
-obj_file_name  = "s04_Push_20_person0_frame0.ply"
-
-
+#obj_file_name = "s02_Hit_20_person0_frame0.ply"
 
 # #files for similarity scores
 # Rank  1: s04_Kick_18_person1_frame0.ply           | Score: 0.9610

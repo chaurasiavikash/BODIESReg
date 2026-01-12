@@ -352,6 +352,14 @@ class InteractiveJointEditor:
         }
         
 
+        ## hardcoded axes limits for the subplots. should we be changed if needed 
+        self.xmin_lim = -1.5
+        self.xmax_lim = 0
+        self.ymin_lim = -1.4
+        self.ymax_lim = 0
+        self.zmin_lim = -.25
+        self.zmax_lim = 2
+
         # Theme settings
         self.current_theme = 'dark'  # Default to dark theme
         self.theme_cycle = ['dark', 'light']  # Available themes
@@ -1186,13 +1194,14 @@ class InteractiveJointEditor:
             
              
 
-            xmin_lim = -1.5
-            xmax_lim = 0
-            ymin_lim = -1.4
-            ymax_lim = 0
-            zmin_lim = -.05
-            zmax_lim = 2
-
+            
+            
+            xmin_lim = self.xmin_lim
+            xmax_lim = self.xmax_lim
+            ymin_lim = self.ymin_lim
+            ymax_lim = self.ymax_lim
+            zmin_lim = self.zmin_lim
+            zmax_lim = self.zmax_lim
             # xmin_lim = x_min
             # xmax_lim = x_max
             # ymin_lim = y_min
@@ -1689,12 +1698,19 @@ class InteractiveJointEditor:
 
         # Set the limits
         if len(self.points_array) > 0:
-            xmin_lim = -1.5
-            xmax_lim = 0
-            ymin_lim = -1.4
-            ymax_lim = 0
-            zmin_lim = -.05
-            zmax_lim = 2
+            # xmin_lim = -1.5
+            # xmax_lim = 0
+            # ymin_lim = -1.4
+            # ymax_lim = 0
+            # zmin_lim = -.25
+            # zmax_lim = 2
+            xmin_lim = self.xmin_lim
+            xmax_lim = self.xmax_lim
+            ymin_lim = self.ymin_lim
+            ymax_lim = self.ymax_lim
+            zmin_lim = self.zmin_lim
+            zmax_lim = self.zmax_lim
+         
 
             self.ax_3d.set_xlim(xmin_lim, xmax_lim)
             self.ax_3d.set_ylim(ymin_lim, ymax_lim)

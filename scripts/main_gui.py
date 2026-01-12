@@ -10,47 +10,15 @@ from utils_python.utils_vertex_selection import *
 
 # ----------------------
 # User Inputs
-# ----------------------
-# model to use 
-obj_list = ['3DScan_118_01_mesh_open',"3DScan_107_01_x2_mesh_open",
-            "3DScan_010_01_mesh_open","3DScan_009_01_mesh_open"]
+#  
 
-gender_list = ["male", "male","female","female"] 
-
-# Specify the input OBJ file (without extension) located in the support_data directory
-obj_file_name ='mri_freev.ply'  # Example: '3DScan_009_03_mesh_open_high_clean'
-
-
-input_dir = 'input/sit_pose'  # Directory containing the input OBJ file# Specify the gender for the body model
-
-
-gender = 'male'  # Options: 'male', 'female', 'neutral'
-
-obj_list = ['3DScan_118_03_mesh_open.obj',"3DScan_107_03_x2_mesh_open.obj",
-            "3DScan_010_03_mesh_open.obj","3DScan_009_03_mesh_open.obj"]
-
-gender_list = ["male", "male","female","female"] 
-
-obj_file_name = obj_list[3]  # Select the first object from the list
-gender = gender_list[3]  # Select the corresponding
-
-#obj_file_name = "pilot_3DScan.obj"
-#input_dir = "input/pilot_3DScan"
-# gender = 'female'
-
-# obj_file_name = '3DScan_118_01_mesh_open.obj'
-# input_dir = 'input/A_pose/'  # Directory containing the input OBJ file
-
-input_dir = "/home/vikash/Documents/FastReg/input/sit_pose/"
+input_dir = "/home/vikash/Documents/FastReg/input/colored_meshes/"
 
 
 output_dir = None#'/home/vikash/Desktop'
-obj_file_name = "s02_Grab_3_person0_frame0.ply"
-obj_file_name  = "s04_Grab_5_person0_frame0.ply"
 
-obj_file_name = '3DScan_150_01_mesh_open.obj'
-obj_file_name = '3DScan_034_03_mesh_open_cleaned.obj'
-gender = 'male'
+obj_file_name = 's02_Grab_1_person0_frame0.ply'
+gender = 'neutral'
 
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
@@ -59,7 +27,7 @@ model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
 # Debug mode and iteration settings
 verbose = 1  # Set to True for verbose output, False for silent
-num_iterations = 2000  # Number of registration iterations
+num_iterations = 6000  # Number of registration iterations
 
 # Downsampling settings for point cloud optimization
 downsampling =None#100000  # Target number of points after downsampling (None for no downsampling)
@@ -69,6 +37,10 @@ downsampling =None#100000  # Target number of points after downsampling (None fo
 # ----------------------
 # Initialize configuration with user inputs
 config = Config(obj_file_name=obj_file_name, input_dir=input_dir, output_dir = output_dir,gender=gender, model_name=model_name)
+
+smpl_vertices = np.load(config.smpl_vertices)
+visualize_two_point_clouds_plain(smpl_vertices,smpl_vertices)
+
 
 # specifiy the path of the input mesh 
  
@@ -89,8 +61,8 @@ def main():
         downsample_mesh(config.obj_file,downsampling,config.downsampled_file)
         config.obj_file = config.downsampled_file
 
-    sit_pose = 1
-    gender = 'female'
+    sit_pose = 0
+     
     if sit_pose:
        
        if gender=='male':

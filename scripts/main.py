@@ -7,26 +7,7 @@ import sys
 from utils_python.utils_human3D import *
 from utils_python.utils_pose_correction import *
 
-
-# ----------------------
-# User Inputs
-# ----------------------
-# model to use 
-obj_list = ['3DScan_118_01_mesh_open',"3DScan_107_01_x2_mesh_open",
-            "3DScan_010_01_mesh_open","3DScan_009_01_mesh_open"]
-
-gender_list = ["male", "male","female","female"] 
-
-# Specify the input OBJ file (without extension) located in the support_data directory
-obj_file_name ="3DScan_009_03_mesh_open.obj"#'3DScan_118_03_mesh_open.obj'  # Example: '3DScan_009_03_mesh_open_high_clean'
-
-
-input_dir = '/home/vikash/Documents/FastReg/input/sit_pose/'  # Directory containing the input OBJ file
-obj_file_name ="3DScan_010_03_mesh_open.obj"#'3DScan_118_03_mesh_open.obj'  # Example: '3DScan_009_03_mesh_open_high_clean'
-
-
-output_dir = "/home/vikash/Documents/FastReg/results/"
-
+ 
 
 
 def main(config):
@@ -283,9 +264,15 @@ def main(config):
 
 ### main function completed, now we define the input output dirs and file names etc and call the main funciton 
 
-input_dir = "/home/vikash/Documents/FastReg/input/colored_meshes/"
-obj_file_name = 's02_Grab_7_person0_frame0.ply'
-output_dir = "/home/vikash/Desktop/"
+input_dir = "../input/colored_meshes/"
+obj_file_name = 's02_Grab_1_person0_frame0.ply'
+output_dir = "~/Desktop/"
+
+
+
+### testing a sample dfaust data 
+
+
 # Specify the gender for the body model
 gender = 'neutral'  # Options: 'male', 'female', 'neutral'
 
