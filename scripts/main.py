@@ -264,8 +264,10 @@ def main(config):
 
 ### main function completed, now we define the input output dirs and file names etc and call the main funciton 
 
-input_dir = "../input/colored_meshes/"
+input_dir = "/home/vikash/Documents/FastReg/input/A_pose/"
 obj_file_name = 's02_Grab_1_person0_frame0.ply'
+
+obj_file_name = '3DScan_009_01_mesh_open_low.obj'
 output_dir = "~/Desktop/"
 
 
@@ -295,8 +297,8 @@ main(config)  # Assuming main() is your processing function
 
 
 ## for batch processing 
-discovery = discover_mesh_files(input_dir, verbose=True)  ## discover all the files in a given folder 
-input_dir = "/home/vikash/Documents/FastReg/input/colored_meshes/"
+#discovery = discover_mesh_files(input_dir, verbose=True)  ## discover all the files in a given folder 
+#input_dir = "/home/vikash/Documents/FastReg/input/colored_meshes/"
 # Output will show:
 # 📁 Scanning directory: /path/to/your/mesh/files/
 # 🔍 Found 25 mesh files:

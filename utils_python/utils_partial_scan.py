@@ -85,7 +85,7 @@ def c2c(tensor):
     if isinstance(tensor, np.ndarray): return tensor
     return tensor.detach().cpu().numpy()
 
-from human_body_prior.body_model.body_model import BodyModel
+from utils_python.body_model import BodyModel  # ✅ Also works
 #from body_visualizer.tools.vis_tools import colors
  
 

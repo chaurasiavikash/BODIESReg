@@ -18,6 +18,10 @@ input_dir = "/home/vikash/Documents/FastReg/input/colored_meshes/"
 output_dir = None#'/home/vikash/Desktop'
 
 obj_file_name = 's02_Grab_1_person0_frame0.ply'
+
+obj_file_name = '3DScan_009_01_mesh_open_low.obj'
+input_dir = "/home/vikash/Documents/FastReg/input/A_pose/"
+
 gender = 'neutral'
 
 # Specify the body model to use
@@ -27,7 +31,7 @@ model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
 # Debug mode and iteration settings
 verbose = 1  # Set to True for verbose output, False for silent
-num_iterations = 6000  # Number of registration iterations
+num_iterations = 5  # Number of registration iterations
 
 # Downsampling settings for point cloud optimization
 downsampling =None#100000  # Target number of points after downsampling (None for no downsampling)
@@ -38,8 +42,8 @@ downsampling =None#100000  # Target number of points after downsampling (None fo
 # Initialize configuration with user inputs
 config = Config(obj_file_name=obj_file_name, input_dir=input_dir, output_dir = output_dir,gender=gender, model_name=model_name)
 
-smpl_vertices = np.load(config.smpl_vertices)
-visualize_two_point_clouds_plain(smpl_vertices,smpl_vertices)
+# smpl_vertices = np.load(config.smpl_vertices)
+# visualize_two_point_clouds_plain(smpl_vertices,smpl_vertices)
 
 
 # specifiy the path of the input mesh 

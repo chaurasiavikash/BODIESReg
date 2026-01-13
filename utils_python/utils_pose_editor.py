@@ -353,13 +353,33 @@ class InteractiveJointEditor:
         
 
         ## hardcoded axes limits for the subplots. should we be changed if needed 
+        if point_cloud_vertices is not None and len(point_cloud_vertices) > 0:
+            pad = 0.1
+            padx = 0.2
+            self.xmin_lim = point_cloud_vertices[:, 0].min() - padx
+            self.xmax_lim = point_cloud_vertices[:, 0].max() + padx
+            self.ymin_lim = point_cloud_vertices[:, 1].min() - pad
+            self.ymax_lim = point_cloud_vertices[:, 1].max() + pad
+            self.zmin_lim = point_cloud_vertices[:, 2].min() - pad
+            self.zmax_lim = point_cloud_vertices[:, 2].max() + pad
+        else:
+            # Fallback to original defaults
+            self.xmin_lim = -1.5
+            self.xmax_lim = 0
+            self.ymin_lim = -1.4
+            self.ymax_lim = 0
+            self.zmin_lim = -0.25
+            self.zmax_lim = 2
+
         self.xmin_lim = -1.5
         self.xmax_lim = 0
-        self.ymin_lim = -1.4
-        self.ymax_lim = 0
-        self.zmin_lim = -.25
-        self.zmax_lim = 2
-
+        # 3D view limits (keep original hardcoded values)
+        self.xmin_lim_3d = -1.5
+        self.xmax_lim_3d = 0
+        self.ymin_lim_3d = -1.4
+        self.ymax_lim_3d = 0
+        self.zmin_lim_3d = -0.25
+        self.zmax_lim_3d = 2
         # Theme settings
         self.current_theme = 'dark'  # Default to dark theme
         self.theme_cycle = ['dark', 'light']  # Available themes
@@ -1211,10 +1231,12 @@ class InteractiveJointEditor:
 
 
             # Set limits for 3D view
-            self.ax_3d.set_xlim(xmin_lim, xmax_lim)
-            self.ax_3d.set_ylim(ymin_lim, ymax_lim)
-            self.ax_3d.set_zlim(zmin_lim, zmax_lim)
-            
+            # self.ax_3d.set_xlim(xmin_lim, xmax_lim)
+            # self.ax_3d.set_ylim(ymin_lim, ymax_lim)
+            # self.ax_3d.set_zlim(zmin_lim, zmax_lim)
+            self.ax_3d.set_xlim(self.xmin_lim_3d, self.xmax_lim_3d)
+            self.ax_3d.set_ylim(self.ymin_lim_3d, self.ymax_lim_3d)
+            self.ax_3d.set_zlim(self.zmin_lim_3d, self.zmax_lim_3d)
             # Set limits for projections
             xFactor = 1    # Relaxing factor
             yFactor = 1
@@ -1712,9 +1734,13 @@ class InteractiveJointEditor:
             zmax_lim = self.zmax_lim
          
 
-            self.ax_3d.set_xlim(xmin_lim, xmax_lim)
-            self.ax_3d.set_ylim(ymin_lim, ymax_lim)
-            self.ax_3d.set_zlim(zmin_lim, zmax_lim)
+            # self.ax_3d.set_xlim(xmin_lim, xmax_lim)
+            # self.ax_3d.set_ylim(ymin_lim, ymax_lim)
+            # self.ax_3d.set_zlim(zmin_lim, zmax_lim)
+
+            self.ax_3d.set_xlim(self.xmin_lim_3d, self.xmax_lim_3d)
+            self.ax_3d.set_ylim(self.ymin_lim_3d, self.ymax_lim_3d)
+            self.ax_3d.set_zlim(self.zmin_lim_3d, self.zmax_lim_3d)
 
             self.ax_xz.set_xlim(xmin_lim, xmax_lim)
             self.ax_xz.set_ylim(zmin_lim, zmax_lim)

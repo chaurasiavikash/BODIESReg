@@ -11,6 +11,7 @@ from utils_python.utils_vertex_selection import *
 obj_file_name ='test.ply'  # Example: '3DScan_009_03_mesh_open_high_clean'
 
 input_dir = "input/MRI_data/" # Directory containing the input OBJ file
+output_dir = 'results'
 # Specify the gender for the body model
 gender = 'male'  # Options: 'male', 'female', 'neutral'
 
@@ -29,7 +30,7 @@ downsampling =None#100000  # Target number of points after downsampling (None fo
 # Configuration Setup
 # ----------------------
 # Initialize configuration with user inputs
-config = Config(obj_file_name=obj_file_name, input_dir=input_dir, gender=gender, model_name=model_name)
+config = Config(obj_file_name=obj_file_name, input_dir=input_dir,output_dir=output_dir, gender=gender, model_name=model_name)
 
 # specifiy the path of the input mesh 
 def copy_params(params_1, params_2, copy_keys):
