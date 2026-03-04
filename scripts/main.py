@@ -7,46 +7,18 @@ import sys
 from utils_python.utils_main import *
 from utils_python.utils_pose_correction import *
 
-from path_setup import *
-# ----------------------
-# User Inputs
-# ----------------------
-# model to use 
-obj_list = ['3DScan_118_01_mesh_open',"3DScan_107_01_x2_mesh_open",
-            "3DScan_010_01_mesh_open","3DScan_009_01_mesh_open"]
-
-gender_list = ["male", "male","female","female"] 
-
-# Specify the input OBJ file (without extension) located in the support_data directory
-obj_file_name ="3DScan_009_03_mesh_open.obj"#'3DScan_118_03_mesh_open.obj'  # Example: '3DScan_009_03_mesh_open_high_clean'
-
-
-input_dir = 'input/sit_pose/'  # Directory containing the input OBJ file
-
-input_dir = 'input/colored_meshes'
-obj_file_name = "s02_Grab_3_person0_frame0.ply"
-# Specify the gender for the body model
-gender = 'female'  # Options: 'male', 'female', 'neutral'
+ 
 
 # Specify the body model to use
 model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
-
-
-input_dir = 'input/sit_pose/'  # Directory containing the input OBJ file
-
-obj_list = ['3DScan_118_03_mesh_open.obj',"3DScan_107_03_x2_mesh_open.obj",
-            "3DScan_010_03_mesh_open.obj","3DScan_009_03_mesh_open.obj"]
-
-gender_list = ["male", "male","female","female"] 
-
-obj_file_name = obj_list[3]  # Select the first object from the list
-gender = gender_list[0]  # Select the corresponding
+ 
 
  
-input_dir = "/scratch/vchaurasia/SkinMeshes/002/3DScan_002/3DScan_002_03/"
-obj_file_name = "3DScan_002_03_mesh_open_cleaned.obj"
+input_dir = "/scratch/vchaurasia/SkinMeshes/002/3DScan_002/3DScan_002_01/"
+output_dir = "/scratch/vchaurasia/SkinMeshes/002/3DScan_002/3DScan_002_01_registered/"
+obj_file_name = "3DScan_002_01_mesh_open.obj"
 
-
+gender = "female"
  
 
 
@@ -61,7 +33,7 @@ downsampling = None#100000  # Target number of points after downsampling (None f
 # Configuration Setup
 # ----------------------
 # Initialize configuration with user inputs
-config = Config(obj_file_name=obj_file_name, input_dir=input_dir, gender=gender, model_name=model_name)
+config = Config(obj_file_name=obj_file_name, input_dir=input_dir, output_dir=output_dir, gender=gender, model_name=model_name)
 
 # specifiy the path of the input mesh 
  
@@ -78,7 +50,7 @@ def main():
     
     #vertices = np.load(config.smpl_vertices)
     #visualize_point_cloud_plain(vertices) ## for presentation
-    save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
+    #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
 
     print("template prepared")
     ### downsampling the original mesh if requested 
@@ -91,30 +63,31 @@ def main():
     print("################################")
     print('Step 2.  Aligning the input mesh to the template mesh')
     print("################################") 
-    aligned_input_vertices, original_vertices, _, transformed_mesh, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
+    aligned_input_vertices, original_vertices, _, transformed_mesh,original_faces, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
 
  
-    save_vertices_numpy(aligned_input_vertices ,config.aligned_vertices)
+    
+
+    ## correcting translation
+    # body_params = optimize_body_parameters(aligned_input_vertices,
+    #     body_params,
+    #     bm,
+    #     ['trans' ],
+    #     num_iterations= 300  ,#config.iterations['first_stage'],
+    #     learning_rate=0.1
+    # )
+
+    # ## establishing correspondence for rotation after pose estimation 
+    # # # Generate mesh with optimized parameters
+    # body_output = bm(**body_params)
+    # optimized_mesh = trimesh.Trimesh(
+    #     vertices=c2c(body_output.v[0]), 
+    #     faces=faces, 
+    #     vertex_colors=np.tile(colors['red'], (6890, 1))
+    # )
+    # smpl_vertices = optimized_mesh.vertices
    
-    ## correctign translation 
-    body_params = optimize_body_parameters(aligned_input_vertices,  
-        body_params, 
-        bm, 
-         ['trans' ], 
-        num_iterations= 300  ,#config.iterations['first_stage'], 
-        learning_rate=0.1
-    )
-
-    ## establishing correspondence for rotation after pose estimation 
-    # # Generate mesh with optimized parameters
-    body_output = bm(**body_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
-    smpl_vertices = optimized_mesh.vertices
-
+    smpl_vertices = smpl_vertices0
      
 
 
@@ -138,7 +111,7 @@ def main():
     print("################################") 
     projection_info = create_mesh_projections(
         transformed_mesh, 
-        obj_file_name,
+        original_faces,
         output_dir= config.object_dir,
         resolution=1200, 
        add_calibration=True
@@ -307,10 +280,8 @@ def main():
 
     ## new target vertices
     original_target_vertices = original_vertices[correspondence]
-    smpl_to_original(bm,optimized_params,smpl_vertices, original_target_vertices, correspondence,transformation,config,  verbose=verbose)
-  
- 
-
+    smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=True)
+                    
     print("Correspondence saved as correspondence.npy")
     # Evaluate quality
     # distances = evaluate_correspondence_quality(

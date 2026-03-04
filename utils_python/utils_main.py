@@ -193,21 +193,25 @@ class Config:
         self.object_dir = object_dir
         # Set up all file paths within this directory
         self.parameter_file = os.path.join(object_dir, "parameters.pt")
+
+        ## saving transformation from original to smpl so that we can apply inverse of it to the smpl vertices and joints to get them in the original space
+        self.transformation_path = os.path.join(object_dir, "transformation.json")    # transformation from original to smpl space , we will apply inverse of this transformation to the smpl vertices and joints to get them in the original space
         ## correspondence between smpl and original vertices
-        self.correspondence_original_smpl = os.path.join(object_dir, "correspondence_original_smpl.npy")
+        self.correspondence_original_smpl = os.path.join(object_dir, "correspondence_original_smpl.npy")  # correspondence between original vertices and smpl vertices (index of smpl vertex for each original target vertex)
         ## correspondence between smpl and aligned vertices
-        self.correspondence_aligned_smpl = os.path.join(object_dir, "correspondence_aligned_smpl.npy")
-        self.error_file = os.path.join(object_dir, "error.png")
-        self.joints_original_path = os.path.join(object_dir, "joints_original.json")
-        self.joints_smpl_path = os.path.join(object_dir, "joints_smpl.json")
-        self.registered_vertices = os.path.join(object_dir, "vertices.npy")
-        self.smpl_vertices = os.path.join(object_dir, "smpl_vertices.npy")
-        self.aligned_vertices = os.path.join(object_dir, "aligned_vertices.npy")
-        self.smpl_object = os.path.join(object_dir, "smpl_object.obj")
-        self.segmentation = os.path.join(object_dir, "segmentation.json")
-        self.segmentation_reduced = os.path.join(object_dir, "segmentation_reduced.json")
-        self.processed_data = os.path.join(object_dir, "processed_data.json")
-        self.final_registration = os.path.join(object_dir, "original_registration_cloud.png")
+        self.correspondence_aligned_smpl = os.path.join(object_dir, "correspondence_aligned_smpl.npy")    # correspondence between aligned input vertices and smpl vertices (index of aligned input vertex for each smpl vertex)
+        self.error_file = os.path.join(object_dir, "error.png")                # visualization of the error between the aligned input vertices and smpl vertices
+        self.joints_original_path = os.path.join(object_dir, "joints_original.json") # registered smpl joints in the original coordinate system (after applying inverse transformation to the smpl joints)
+        self.joints_smpl_path = os.path.join(object_dir, "joints_smpl.json")   # registered smpl joints in the smpl coordinate system
+        self.registered_vertices = os.path.join(object_dir, "registered_vertices_original_frame.npy")  # registered vertices in the original space obtained by original_vertices[correspondence]
+        self.transformed_smpl_vertices = os.path.join(object_dir, "transformed_smpl_vertices.npy")  # transformed smpl vertices in the original space obtained by applying inverse transformation to the smpl vertices
+        self.smpl_vertices = os.path.join(object_dir, "smpl_vertices.npy")                             # smpl vertices in smpl frame
+        self.aligned_vertices = os.path.join(object_dir, "aligned_vertices.npy")                       # aligned input vertices in smpl frame
+        self.smpl_object = os.path.join(object_dir, "smpl_object.obj")                                 # smpl mesh in the smpl coordinate system
+        self.segmentation = os.path.join(object_dir, "segmentation.json")                              # segmentation of registered vertices
+        self.segmentation_reduced = os.path.join(object_dir, "segmentation_reduced.json")              # segmentation of registered vertices into 6 parts (head, torso, left arm, right arm, left leg, right leg)
+        self.processed_data = os.path.join(object_dir, "processed_data.json")                          # all the data (vertices, joints, segmentation, etc) saved in a json file for easy loading in the future
+        self.final_registration = os.path.join(object_dir, "original_registration_cloud.png")            # visualization of the final registration result
         # error files
         self.chamfer_distance_file = os.path.join(object_dir, "chamfer_distance.txt")
         self.hausdroff_distance_file = os.path.join(object_dir, "hausdroff_distance.txt")
@@ -1306,7 +1310,7 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
     
     # Optional: learning rate scheduler
     scheduler = optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode='min', factor=0.5, patience=200, verbose=True, min_lr=1e-6
+        optimizer, mode='min', factor=0.5, patience=200,   min_lr=1e-6
     )
     
     # Optimization loop
@@ -1776,20 +1780,6 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
         print("UI transformation inversions applied.")
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     ### Step 2: Inverse of transformation due to automatic alignment
     # Extract transformation parameters
     target_centroid  = transform_params['target_centroid']
@@ -1858,7 +1848,7 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
     original_centroid = source_centroid
     centroid_error = np.linalg.norm(reconstructed_centroid - original_centroid)
     print(f"Centroid error after inverse transformation: {centroid_error:.9f}")
-    
+    0
     # At the end of the function
     if is_tensor:
         return torch.tensor(inverse_transformed_vertices, device=device)
@@ -2144,7 +2134,8 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
         raise ValueError(f"Unsupported file format: {extension}")
 
     input_count = len(original_vertices)
-    target_count = 10000
+    target_count = 10000  ## we register against downsampled version first for a faster optimization. So instead of working with the 1 million vertices, we will work with 10k vertices for the alignment and transformation calculation. After we get the transformation parameters, we will apply it to the original high resolution mesh and then downsample it to get the final aligned vertices.
+
     print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
     
     # Step 2: Downsample ONCE for alignment calculation (if needed)
@@ -2216,6 +2207,9 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
     if  num_original_vertices > 30000:
         original_faces = None
      
+
+    # recalculating source centroid 
+    transform_params ['source_centroid']=  np.mean(original_vertices,axis=0)
 
     print("Pipeline completed successfully!")
     return aligned_vertices, original_vertices, original_colors, transformed_mesh, original_faces, transform_params
@@ -3566,6 +3560,8 @@ def create_mesh_projections(mesh, faces, output_dir='.', resolution=800, add_cal
     
     # Create front view (XZ projection)
     front_image_path = os.path.join(output_dir,'front_view.png')
+
+    print(f"front_image_path: {front_image_path}")
     print(f"Creating front view projection (XZ plane)...")
     front_info = create_projection_image(
         vertices,  colors, 'xz', front_image_path, resolution, 
@@ -7660,6 +7656,20 @@ def save_joints_to_json(joints, output_path):
     
     print(f"Saved joint coordinates to {output_path}")
 
+# saving transformation parameters as JSON (with numpy array handling)
+def save_transformation_json(transformation, path):
+    """Save transformation dict as JSON (numpy arrays converted to lists)."""
+    def convert(obj):
+        if isinstance(obj, np.ndarray):
+            return obj.tolist()
+        if isinstance(obj, (np.float32, np.float64)):
+            return float(obj)
+        if isinstance(obj, (np.int32, np.int64)):
+            return int(obj)
+        raise TypeError(f"Object of type {type(obj)} is not JSON serializable")
+    with open(path, 'w') as f:
+        json.dump(transformation, f, indent=2, default=convert)
+    print(f"Transformation saved to {path} (JSON)")
 
 
 ## segmentation file 
@@ -7749,25 +7759,33 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
         
         ## Step3. Saving registered vertices and smpl joints 
         #  
-        save_vertices_numpy(smpl_vertices, config.smpl_vertices)
-        save_joints_to_json(joints, config.joints_smpl_path)
-        save_vertices_numpy(original_target_vertices, config.registered_vertices)
+        save_vertices_numpy(smpl_vertices, config.smpl_vertices)                     ## registered smpl vertices in the smpl coordinate system 
+        save_joints_to_json(joints, config.joints_smpl_path)                         ## registered smpl joints in the smpl coordinate system
+        save_vertices_numpy(original_target_vertices, config.registered_vertices)    ## original target vertices is the registered vertices in the original space  
         
 
 
         #===== saving vertices correspondences 
-        save_vertices_numpy(correspondence,config.correspondence_original_smpl) 
+        save_vertices_numpy(correspondence,config.correspondence_original_smpl)      ## correspondence between original vertices and smpl vertices (index of smpl vertex for each original target vertex)
         ## 
+
+        ## Step 4. Saving aligned input vertices and correspondence between aligned input vertices and smpl vertices
         print("saving correspondence between aligned input and smpl")
         correspondence_aligned = spatial_filter_correspondence(
         smpl_vertices, 
         aligned_input_vertices,
         scale_factor=10.0
                 )
-        save_vertices_numpy(correspondence_aligned,config.correspondence_aligned_smpl)
+        save_vertices_numpy(correspondence_aligned,config.correspondence_aligned_smpl)   ## correspondence between aligned input vertices and smpl vertices (index of aligned input vertex for each smpl vertex)
+        
+
+        ## rearranging aligned input vertices according to smpl vertices using the correspondence
+        aligned_input_vertices = aligned_input_vertices[correspondence_aligned]
+        ## saving aligned input vertices in the order of smpl vertices
+        save_vertices_numpy(aligned_input_vertices ,config.aligned_vertices)  # saving aligned vertices for later use in pose estimation and correspondence evaluation
 
         ## saving vertex error between aligned input vertices and smpl vertices 
-        v2v_error = 1000*np.linalg.norm(smpl_vertices - aligned_input_vertices[correspondence_aligned], axis=1) # error in mm
+        v2v_error = 1000*np.linalg.norm(smpl_vertices - aligned_input_vertices, axis=1) # error in mm
         ## smpl mesh height is 2 meters 
         with open(config.v2v_error_path, "w") as f:
             for error in v2v_error: 
@@ -7781,12 +7799,16 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
         transformed_joints = apply_inverse_transformation(joints, transformation, transformation_UI)
         transformed_smpl_vertices = apply_inverse_transformation(smpl_vertices, transformation,transformation_UI)
         transformed_smpl_vertices, transformed_joints = translate_to_match_centroid(transformed_smpl_vertices,transformed_joints, original_target_vertices)
-    
+        
+        save_vertices_numpy(transformed_smpl_vertices, config.transformed_smpl_vertices)  ## transformed smpl vertices in the original space
         save_joints_to_json(transformed_joints, config.joints_original_path)
+
+        ## saving transformation from original to smpl so that we can apply inverse of it to the smpl vertices and joints to get them in the original space
+        save_transformation_json(transformation, config.transformation_path)
         
         visualize_two_point_clouds_plain(original_target_vertices, transformed_smpl_vertices,shift_distance=0,verbose=verbose, output_path=config.final_registration)
 
-            
+        
 
 
 from scipy.spatial.distance import directed_hausdorff
