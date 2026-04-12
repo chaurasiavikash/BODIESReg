@@ -6,7 +6,7 @@ import sys
 
 from utils_python.utils_main import *
 from utils_python.utils_pose_correction import *
-
+from utils_python.utils_slrum import *
  
 
 # Specify the body model to use
@@ -17,6 +17,9 @@ model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 input_dir = "/scratch/vchaurasia/SkinMeshes/002/3DScan_002/3DScan_002_01/"
 output_dir = "/scratch/vchaurasia/SkinMeshes/002/3DScan_002/3DScan_002_01_registered/"
 obj_file_name = "3DScan_002_01_mesh_open.obj"
+
+
+
 
 gender = "female"
  
@@ -34,6 +37,55 @@ downsampling = None#100000  # Target number of points after downsampling (None f
 # ----------------------
 # Initialize configuration with user inputs
 config = Config(obj_file_name=obj_file_name, input_dir=input_dir, output_dir=output_dir, gender=gender, model_name=model_name)
+
+
+# Function to load config from job list by line number
+def load_config_from_line(line_number):
+    """
+    Load config from a specific line in the job list.
+    
+    Args:
+        line_number: Line number (1-indexed) in job_list_sorted_by_error.txt
+        
+    Returns:
+        config: Config object for that job
+    """
+    with open("./scripts/job_list_sorted_by_error.txt", "r") as file:
+        for i, line in enumerate(file, start=1):
+            if i == line_number:
+                person_id, pose_id = line.strip().split(",")
+                job_key = f"{person_id},{pose_id}"
+                
+                print(f"Loading job from line {line_number}: person_id = {person_id}, pose_id = {pose_id}")
+                
+                try:
+                    paths = setup_paths(person_id, pose_id)
+                    obj_file_name = paths['obj_file_name']
+                    config = Config(
+                        obj_file_name=obj_file_name,
+                        input_dir=paths['input_dir'],
+                        output_dir=paths['output_dir'],
+                        gender=paths['gender'],
+                        model_name='smplh'
+                    )
+                    return config
+                except Exception as e:
+                    print(f"Error processing {job_key}: {e}")
+                    return None
+    
+    print(f"Line {line_number} not found in job list")
+    return None
+
+# Example usage: Load config from line number (change this to desired line)
+LINE_NUMBER = 1  # Change this to the line number you want to process
+config = load_config_from_line(LINE_NUMBER)
+
+
+
+
+
+
+
 
 # specifiy the path of the input mesh 
  

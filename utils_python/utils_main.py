@@ -3048,7 +3048,298 @@ def downsample_vertices(config, target_count, input_file=None ):
     return matched_vertices
 
 
+def visualize_high_error_regions(smpl_vertices, scan_vertices, error_array, num_visual=10, 
+                                 figsize=(15, 12), output_path=None, verbose=True):
+    """
+    Visualize two point clouds with high-error regions highlighted.
+    
+    Args:
+        smpl_vertices: SMPL mesh vertices (N, 3)
+        scan_vertices: Scan vertices (N, 3)
+        error_array: Per-vertex error values (N,)
+        num_visual: Number of highest error points to highlight
+        figsize: Figure size for visualization
+        output_path: Path to save the figure
+        verbose: Whether to display the plot
+        
+    Returns:
+        fig, ax: matplotlib figure and axis objects
+    """
+    import matplotlib.pyplot as plt
+    from mpl_toolkits.mplot3d import Axes3D
+    import numpy as np
+    
+    # Ensure inputs are proper numpy arrays
+    smpl_vertices = np.asarray(smpl_vertices)
+    scan_vertices = np.asarray(scan_vertices)
+    error_array = np.asarray(error_array)
+    
+    # Validate shapes
+    if smpl_vertices.shape[0] != error_array.shape[0]:
+        raise ValueError(f"Error array length {error_array.shape[0]} doesn't match vertices {smpl_vertices.shape[0]}")
+    
+    # Find indices of highest errors
+    num_visual = min(num_visual, len(error_array))
+    highest_error_indices = np.argsort(error_array)[-num_visual:][::-1]
+    
+    print(f"Top {num_visual} highest error points:")
+    for rank, idx in enumerate(highest_error_indices, 1):
+        print(f"  {rank}. Point {idx}: error = {error_array[idx]:.4f} mm")
+    
+    # Create figure with two 3D subplots
+    fig = plt.figure(figsize=figsize)
+    
+    # Subplot 1: SMPL vertices with errors highlighted
+    ax1 = fig.add_subplot(121, projection='3d')
+    
+    # Plot all SMPL vertices with low alpha
+    ax1.scatter(smpl_vertices[:, 0], smpl_vertices[:, 1], smpl_vertices[:, 2],
+               c='lightblue', s=5, alpha=0.3, label='SMPL Vertices')
+    
+    # Highlight high-error points
+    high_error_smpl = smpl_vertices[highest_error_indices]
+    high_error_values = error_array[highest_error_indices]
+    
+    # Color by error magnitude
+    scatter1 = ax1.scatter(high_error_smpl[:, 0], high_error_smpl[:, 1], high_error_smpl[:, 2],
+                          c=high_error_values, cmap='hot', s=100, alpha=0.9, 
+                          edgecolors='red', linewidths=2, label='High Error Points')
+    
+    # Add text labels for top points
+    for i, idx in enumerate(highest_error_indices[:5]):  # Label top 5
+        point = smpl_vertices[idx]
+        ax1.text(point[0], point[1], point[2], f'  {i+1}', fontsize=9, color='red')
+    
+    ax1.set_title('SMPL Vertices - High Error Regions', fontsize=12, fontweight='bold')
+    ax1.set_xlabel('X')
+    ax1.set_ylabel('Y')
+    ax1.set_zlabel('Z')
+    cbar1 = plt.colorbar(scatter1, ax=ax1, pad=0.1)
+    cbar1.set_label('Error (mm)')
+    
+    # Subplot 2: Scan vertices with corresponding errors
+    ax2 = fig.add_subplot(122, projection='3d')
+    
+    # Plot all scan vertices with low alpha
+    ax2.scatter(scan_vertices[:, 0], scan_vertices[:, 1], scan_vertices[:, 2],
+               c='lightgreen', s=5, alpha=0.3, label='Scan Vertices')
+    
+    # Highlight corresponding high-error points
+    high_error_scan = scan_vertices[highest_error_indices]
+    
+    scatter2 = ax2.scatter(high_error_scan[:, 0], high_error_scan[:, 1], high_error_scan[:, 2],
+                          c=high_error_values, cmap='hot', s=100, alpha=0.9,
+                          edgecolors='red', linewidths=2, label='Corresponding High Error Points')
+    
+    # Add text labels
+    for i, idx in enumerate(highest_error_indices[:5]):  # Label top 5
+        point = scan_vertices[idx]
+        ax2.text(point[0], point[1], point[2], f'  {i+1}', fontsize=9, color='red')
+    
+    ax2.set_title('Scan Vertices - Corresponding High Error Regions', fontsize=12, fontweight='bold')
+    ax2.set_xlabel('X')
+    ax2.set_ylabel('Y')
+    ax2.set_zlabel('Z')
+    cbar2 = plt.colorbar(scatter2, ax=ax2, pad=0.1)
+    cbar2.set_label('Error (mm)')
+    
+    # Set equal aspect ratio and viewing angle for both subplots
+    for ax in [ax1, ax2]:
+        # Get limits
+        all_points = np.vstack([smpl_vertices, scan_vertices])
+        max_range = np.max(np.ptp(all_points, axis=0)) / 2
+        mid = np.mean(all_points, axis=0)
+        
+        ax.set_xlim(mid[0] - max_range, mid[0] + max_range)
+        ax.set_ylim(mid[1] - max_range, mid[1] + max_range)
+        ax.set_zlim(mid[2] - max_range, mid[2] + max_range)
+        ax.view_init(elev=20, azim=45)
+    
+    plt.suptitle(f'High Error Regions Visualization (Top {num_visual} Points)', 
+                fontsize=14, fontweight='bold')
+    plt.tight_layout()
+    
+    # Save if requested
+    if output_path:
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
+        print(f"Visualization saved to {output_path}")
+    
+    if verbose:
+        plt.show()
+    
+    return fig, ax1, ax2
 
+
+def visualize_error_distribution_with_highlights(smpl_vertices, error_array, num_visual=10,
+                                                 output_path=None, verbose=True):
+    """
+    Create a 2D visualization showing error distribution and highlighting problem areas.
+    
+    Args:
+        smpl_vertices: SMPL mesh vertices (N, 3)
+        error_array: Per-vertex error values (N,)
+        num_visual: Number of highest error points to highlight
+        output_path: Path to save the figure
+        verbose: Whether to display the plot
+    """
+    import matplotlib.pyplot as plt
+    import numpy as np
+    
+    smpl_vertices = np.asarray(smpl_vertices)
+    error_array = np.asarray(error_array)
+    
+    num_visual = min(num_visual, len(error_array))
+    highest_error_indices = np.argsort(error_array)[-num_visual:][::-1]
+    
+    fig, axes = plt.subplots(2, 2, figsize=(15, 12))
+    
+    # Plot 1: Error histogram
+    ax = axes[0, 0]
+    ax.hist(error_array, bins=50, alpha=0.7, color='skyblue', edgecolor='black')
+    ax.axvline(np.mean(error_array), color='green', linestyle='--', linewidth=2, 
+              label=f'Mean: {np.mean(error_array):.2f} mm')
+    ax.axvline(np.median(error_array), color='orange', linestyle='--', linewidth=2,
+              label=f'Median: {np.median(error_array):.2f} mm')
+    ax.axvline(error_array[highest_error_indices[0]], color='red', linestyle='--', linewidth=2,
+              label=f'Max: {error_array[highest_error_indices[0]]:.2f} mm')
+    ax.set_xlabel('Error (mm)')
+    ax.set_ylabel('Frequency')
+    ax.set_title('Error Distribution')
+    ax.legend()
+    ax.grid(alpha=0.3)
+    
+    # Plot 2: Error along body height (Y-axis)
+    ax = axes[0, 1]
+    sorted_indices = np.argsort(smpl_vertices[:, 1])  # Sort by Y coordinate
+    heights = smpl_vertices[sorted_indices, 1]
+    errors_sorted = error_array[sorted_indices]
+    
+    ax.scatter(heights, errors_sorted, alpha=0.5, s=10, c='blue', label='All points')
+    
+    # Highlight high-error points
+    high_error_heights = smpl_vertices[highest_error_indices, 1]
+    high_error_values = error_array[highest_error_indices]
+    ax.scatter(high_error_heights, high_error_values, c='red', s=100, 
+              edgecolors='darkred', linewidths=2, label=f'Top {num_visual} errors', zorder=5)
+    
+    ax.set_xlabel('Height (Y coordinate)')
+    ax.set_ylabel('Error (mm)')
+    ax.set_title('Error Distribution Along Body Height')
+    ax.legend()
+    ax.grid(alpha=0.3)
+    
+    # Plot 3: Top 10 error points ranking
+    ax = axes[1, 0]
+    top_errors = error_array[highest_error_indices]
+    ranks = np.arange(1, len(top_errors) + 1)
+    
+    bars = ax.barh(ranks, top_errors, color='red', alpha=0.7, edgecolor='darkred', linewidth=2)
+    
+    # Add value labels on bars
+    for i, (rank, error) in enumerate(zip(ranks, top_errors)):
+        ax.text(error + 0.5, rank, f'{error:.2f}', va='center', fontsize=9)
+    
+    ax.set_ylabel('Rank')
+    ax.set_xlabel('Error (mm)')
+    ax.set_title(f'Top {num_visual} Highest Errors')
+    ax.invert_yaxis()
+    ax.grid(alpha=0.3, axis='x')
+    
+    # Plot 4: Body region heatmap (X-Z projection colored by error)
+    ax = axes[1, 1]
+    
+    # Create scatter plot colored by error
+    scatter = ax.scatter(smpl_vertices[:, 0], smpl_vertices[:, 2], 
+                        c=error_array, cmap='hot', s=20, alpha=0.6)
+    
+    # Highlight high-error points
+    high_error_x = smpl_vertices[highest_error_indices, 0]
+    high_error_z = smpl_vertices[highest_error_indices, 2]
+    ax.scatter(high_error_x, high_error_z, c='red', s=100,
+              edgecolors='darkred', linewidths=2, marker='*', zorder=5,
+              label=f'Top {num_visual} errors')
+    
+    ax.set_xlabel('X coordinate')
+    ax.set_ylabel('Z coordinate (front-back)')
+    ax.set_title('Body Region Heatmap (Top View)')
+    ax.legend()
+    
+    cbar = plt.colorbar(scatter, ax=ax)
+    cbar.set_label('Error (mm)')
+    ax.set_aspect('equal')
+    
+    plt.suptitle(f'Error Analysis - Highlighting {num_visual} Problematic Regions', 
+                fontsize=14, fontweight='bold')
+    plt.tight_layout()
+    
+    if output_path:
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
+        print(f"Error analysis saved to {output_path}")
+    
+    if verbose:
+        plt.show()
+    
+    return fig, axes
+
+
+# Example usage in your workflow:
+def analyze_and_visualize_errors(smpl_vertices, scan_vertices, error_original_frame, 
+                                config, num_visual=10):
+    """
+    Complete error analysis workflow
+    """
+    # Visualization 1: High-error regions in 3D
+    print("\n=== Visualizing High Error Regions ===")
+    visualize_high_error_regions(
+        smpl_vertices, 
+        scan_vertices, 
+        error_original_frame,
+        num_visual=num_visual,
+        output_path=os.path.join(config.object_dir, 'high_error_regions_3d.png'),
+        verbose=True
+    )
+    
+    # Visualization 2: Error distribution analysis
+    print("\n=== Analyzing Error Distribution ===")
+    visualize_error_distribution_with_highlights(
+        smpl_vertices,
+        error_original_frame,
+        num_visual=num_visual,
+        output_path=os.path.join(config.object_dir, 'error_analysis.png'),
+        verbose=True
+    )
+    
+    # Print statistics for problem areas
+    print("\n=== Problem Area Statistics ===")
+    highest_indices = np.argsort(error_original_frame)[-num_visual:][::-1]
+    
+    for rank, idx in enumerate(highest_indices, 1):
+        vertex = smpl_vertices[idx]
+        error = error_original_frame[idx]
+        body_region = classify_body_region(vertex)
+        print(f"Rank {rank}: {body_region} - Error: {error:.2f} mm at position ({vertex[0]:.2f}, {vertex[1]:.2f}, {vertex[2]:.2f})")
+
+
+def classify_body_region(vertex):
+    """Classify which body region a vertex belongs to based on coordinates."""
+    y = vertex[1]
+    x = vertex[0]
+    z = vertex[2]
+    
+    # Simple region classification based on body proportions
+    if y > 0.7:  # Top 30%
+        return "Head/Neck"
+    elif y > 0.5:  # Middle-upper 20%
+        region = "Upper Torso"
+        if abs(x) > 0.15:
+            return region + " (Arms)"
+        return region
+    elif y > 0.3:  # Middle-lower 20%
+        return "Lower Torso/Hips"
+    elif y > 0.1:  # Lower 20%
+        return "Thighs"
+    else:  # Bottom 10%
+        return "Legs/Feet"
 
 def visualize_two_point_clouds_stable(input_1, input_2, m=10, shift_distance = 0,output_path="point_clouds.png"):
     """
@@ -7766,7 +8057,7 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
 
 
         #===== saving vertices correspondences 
-        save_vertices_numpy(correspondence,config.correspondence_original_smpl)      ## correspondence between original vertices and smpl vertices (index of smpl vertex for each original target vertex)
+        save_vertices_numpy(correspondence,config.correspondence_original_smpl)      ## correspondence between original vertices and smpl vertices (index of smpl vertex for each original target vertex) in smpl frame
         ## 
 
         ## Step 4. Saving aligned input vertices and correspondence between aligned input vertices and smpl vertices

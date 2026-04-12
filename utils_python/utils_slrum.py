@@ -219,6 +219,7 @@ class Config:
         self.hausdroff_distance_file = os.path.join(object_dir, "hausdroff_distance.txt")
         self.rms_error_file = os.path.join(object_dir, "rms_error.txt")
         self.v2v_error_path = os.path.join(object_dir, "v2v_error.txt")
+        self.v2v_error_path_original = os.path.join(object_dir, "v2v_error_original.txt")
         self.volume_error_file = os.path.join(object_dir, "volume_error.txt")
           
     def _setup_model_paths(self):
@@ -9943,210 +9944,263 @@ downsampling = None#100000  # Target number of points after downsampling (None f
 
 # specifiy the path of the input mesh 
  
-def main_for_slrum(config):
-    # Load model
-    bm, faces = load_body_model(config)
+# def main_for_slrum(config):
+#     # Load model
+#     bm, faces = load_body_model(config)
     
 
-    ### 1.  Load parameters
-    print("################################")
-    print('Step 1.  loading parameters')
-    print("################################")
-    body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
+#     ### 1.  Load parameters
+#     print("################################")
+#     print('Step 1.  loading parameters')
+#     print("################################")
+#     body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
     
-    #vertices = np.load(config.smpl_vertices)
-    #visualize_point_cloud_plain(vertices) ## for presentation
-    #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
+#     #vertices = np.load(config.smpl_vertices)
+#     #visualize_point_cloud_plain(vertices) ## for presentation
+#     #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
 
-    print("template prepared")
+#     print("template prepared")
     
 
-    ### 2. Align the input mesh to the template mesh  
-    print("################################")
-    print('Step 2.  Aligning the input mesh to the template mesh')
-    print("################################") 
-    aligned_input_vertices, original_vertices, _, transformed_mesh,original_faces, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
+#     ### 2. Align the input mesh to the template mesh  
+#     print("################################")
+#     print('Step 2.  Aligning the input mesh to the template mesh')
+#     print("################################") 
+#     aligned_input_vertices, original_vertices, _, transformed_mesh,original_faces, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
 
  
   
  
-    ### 4. Create mesh projections for pose detection using media pipe 
-    print("################################")
-    print('Step   4.  Create mesh projections for pose detection using media pipe ')
-    print("################################") 
-    projection_info = create_mesh_projections(
-        transformed_mesh, 
-        original_faces,
-        output_dir= config.object_dir,
-        resolution=1200, 
-       add_calibration=True
-    )
+#     ### 4. Create mesh projections for pose detection using media pipe 
+#     print("################################")
+#     print('Step   4.  Create mesh projections for pose detection using media pipe ')
+#     print("################################") 
+#     projection_info = create_mesh_projections(
+#         transformed_mesh, 
+#         original_faces,
+#         output_dir= config.object_dir,
+#         resolution=1200, 
+#        add_calibration=True
+#     )
  
  
-    # # Estimate pose using projection info
+#     # # Estimate pose using projection info
     
     
-    smpl_landmarks = estimate_pose_from_point_cloud(config,
-        aligned_input_vertices, 
-        projection_info, 
-       verbose=verbose
-    )
-    
-
-
-
-    
-    ### first optimzing pose  
-    
-    #### 5. Optimize smpl keyjoints  to landmarks detected in step 4
-    print("################################")
-    print('Step   5.  Optimize smpl keyjoints  to landmarks detected in step 4')
-    print("################################") 
-    # optimized_params = optimize_pose_to_landmarks(smpl_landmarks,  
-    #     body_params, 
-    #     bm, 
-    #    [ 'root_orient','trans', 'pose_body'],#config.to_optimize['first_stage'], # 
-    #     num_iterations= num_iterations,#config.iterations['first_stage'], 
-    #     learning_rate=0.01
-    # )
+#     smpl_landmarks = estimate_pose_from_point_cloud(config,
+#         aligned_input_vertices, 
+#         projection_info, 
+#        verbose=verbose
+#     )
     
 
-    optimized_params = optimize_pose_to_landmarks(smpl_landmarks,  
-       body_params, 
-        bm, 
-       [  'root_orient'],#
-        num_iterations= 500,#config.iterations['first_stage'], 
-        learning_rate=0.01
-    )
+
+
+    
+#     ### first optimzing pose  
+    
+#     #### 5. Optimize smpl keyjoints  to landmarks detected in step 4
+#     print("################################")
+#     print('Step   5.  Optimize smpl keyjoints  to landmarks detected in step 4')
+#     print("################################") 
+#     # optimized_params = optimize_pose_to_landmarks(smpl_landmarks,  
+#     #     body_params, 
+#     #     bm, 
+#     #    [ 'root_orient','trans', 'pose_body'],#config.to_optimize['first_stage'], # 
+#     #     num_iterations= num_iterations,#config.iterations['first_stage'], 
+#     #     learning_rate=0.01
+#     # )
+    
+
+#     optimized_params = optimize_pose_to_landmarks(smpl_landmarks,  
+#        body_params, 
+#         bm, 
+#        [  'root_orient'],#
+#         num_iterations= 500,#config.iterations['first_stage'], 
+#         learning_rate=0.01
+#     )
  
  
-    ### now using vposer for pose detection 
-    optimized_params = run_with_memory_cleanup(
-        estimate_pose_and_update_body_params_LBFGS,
-        smpl_landmarks,
-        optimized_params,
-       config,
-        device=comp_device
-        )
+#     ### now using vposer for pose detection 
+#     optimized_params = run_with_memory_cleanup(
+#         estimate_pose_and_update_body_params_LBFGS,
+#         smpl_landmarks,
+#         optimized_params,
+#        config,
+#         device=comp_device
+#         )
     
-    # # Generate mesh with optimized parameters
-    body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
+#     # # Generate mesh with optimized parameters
+#     body_output = bm(**optimized_params)
+#     optimized_mesh = trimesh.Trimesh(
+#         vertices=c2c(body_output.v[0]), 
+#         faces=faces, 
+#         vertex_colors=np.tile(colors['red'], (6890, 1))
+#     )
 
-    smpl_vertices = optimized_mesh.vertices
+#     smpl_vertices = optimized_mesh.vertices
     
 
       
 
-    ### 6. Optimize the full body parameters to align the input mesh to the template mesh
-    print("################################")
-    print('Step  6.  Optimize the full body parameters to align the input mesh to the template mesh')
-    print("################################") 
-    optimized_params = optimize_body_parameters(aligned_input_vertices,  
-        optimized_params, 
-        bm, 
-        config.to_optimize['first_stage'], 
-        num_iterations= num_iterations  ,#config.iterations['first_stage'], 
-        learning_rate=0.005
-    )
+#     ### 6. Optimize the full body parameters to align the input mesh to the template mesh
+#     print("################################")
+#     print('Step  6.  Optimize the full body parameters to align the input mesh to the template mesh')
+#     print("################################") 
+#     optimized_params = optimize_body_parameters(aligned_input_vertices,  
+#         optimized_params, 
+#         bm, 
+#         config.to_optimize['first_stage'], 
+#         num_iterations= num_iterations  ,#config.iterations['first_stage'], 
+#         learning_rate=0.005
+#     )
     
     
-    # # Generate mesh with optimized parameters
-    body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
+#     # # Generate mesh with optimized parameters
+#     body_output = bm(**optimized_params)
+#     optimized_mesh = trimesh.Trimesh(
+#         vertices=c2c(body_output.v[0]), 
+#         faces=faces, 
+#         vertex_colors=np.tile(colors['red'], (6890, 1))
+#     )
   
-    smpl_vertices = optimized_mesh.vertices
+#     smpl_vertices = optimized_mesh.vertices
   
 
-    ### 7. Establish index correspondence between the input mesh and the template mesh 
-    print("################################")
-    print('Step  7.  Establish index correspondence between the input mesh and the template mesh ')
-    print("################################") 
-    dense_aligned_input_vertices = np.asarray(transformed_mesh.vertices)
-    ### post processing
-    # Find correspondence
-    correspondence = spatial_filter_correspondence(
-        smpl_vertices, 
-        dense_aligned_input_vertices,
-        scale_factor=50.0
-    )
+#     ### 7. Establish index correspondence between the input mesh and the template mesh 
+#     print("################################")
+#     print('Step  7.  Establish index correspondence between the input mesh and the template mesh ')
+#     print("################################") 
+#     dense_aligned_input_vertices = np.asarray(transformed_mesh.vertices)
+#     ### post processing
+#     # Find correspondence
+#     correspondence = spatial_filter_correspondence(
+#         smpl_vertices, 
+#         dense_aligned_input_vertices,
+#         scale_factor=50.0
+#     )
     
     
-    ## extracting the corresponding vertices on the original mesh
-    target_vertices = dense_aligned_input_vertices[correspondence]
+#     ## extracting the corresponding vertices on the original mesh
+#     target_vertices = dense_aligned_input_vertices[correspondence]
 
 
-    ## 8. Optimize the full body parameters to align the input mesh to the template mesh using the correspondence
-    print("################################")
-    print('Step  8.  Optimize the full body parameters to align the input mesh to the template mesh using the correspondence')
-    print("################################") 
-    optimized_params = finetune_optimized_body_parameters(target_vertices,  
-        optimized_params, 
-        bm, 
-        config.to_optimize['first_stage'], 
-        num_iterations= 1000  ,#config.iterations['first_stage'], 
-        learning_rate=0.005
-    )
+#     ## 8. Optimize the full body parameters to align the input mesh to the template mesh using the correspondence
+#     print("################################")
+#     print('Step  8.  Optimize the full body parameters to align the input mesh to the template mesh using the correspondence')
+#     print("################################") 
+#     optimized_params = finetune_optimized_body_parameters(target_vertices,  
+#         optimized_params, 
+#         bm, 
+#         config.to_optimize['first_stage'], 
+#         num_iterations= 1000  ,#config.iterations['first_stage'], 
+#         learning_rate=0.005
+#     )
 
     
-   # # Generate mesh with optimized parameters
-    body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
+#    # # Generate mesh with optimized parameters
+#     body_output = bm(**optimized_params)
+#     optimized_mesh = trimesh.Trimesh(
+#         vertices=c2c(body_output.v[0]), 
+#         faces=faces, 
+#         vertex_colors=np.tile(colors['red'], (6890, 1))
+#     )
     
-    # save the optimized parameters 
+#     # save the optimized parameters 
     
-    print('path of the parameter file', config.parameter_file)
+#     print('path of the parameter file', config.parameter_file)
 
-    torch.save(optimized_params, config.parameter_file)
+#     torch.save(optimized_params, config.parameter_file)
 
-    # 
-
-
-    ### 9. Evaluate the quality of the correspondence
-    print("################################")
-    print('Step  9.  Evaluate the quality of the correspondence')
-    print("################################") 
-     # Find correspondence
-    correspondence = spatial_filter_correspondence(
-        smpl_vertices, 
-        dense_aligned_input_vertices,
-        scale_factor=50.0
-    )
-    print("################################")
-    print('Step  10.  Saving resigetered mesh and joints')
-    print("################################") 
-     # Find correspondence
+#     # 
 
 
-    ## new target vertices
-    original_target_vertices = original_vertices[correspondence]
-    smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=True)
+#     ### 9. Evaluate the quality of the correspondence
+#     print("################################")
+#     print('Step  9.  Evaluate the quality of the correspondence')
+#     print("################################") 
+#      # Find correspondence
+#     correspondence = spatial_filter_correspondence(
+#         smpl_vertices, 
+#         dense_aligned_input_vertices,
+#         scale_factor=50.0
+#     )
+#     print("################################")
+#     print('Step  10.  Saving resigetered mesh and joints')
+#     print("################################") 
+#      # Find correspondence
+
+
+#     ## new target vertices
+#     original_target_vertices = original_vertices[correspondence]
+#     smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=True)
                     
-    print("Correspondence saved as correspondence.npy")
-    # Evaluate quality
-    # distances = evaluate_correspondence_quality(
-    #     smpl_vertices, 
-    #     aligned_input_vertices, 
-    #     correspondence
-    # )
+#     print("Correspondence saved as correspondence.npy")
+#     # Evaluate quality
+#     # distances = evaluate_correspondence_quality(
+#     #     smpl_vertices, 
+#     #     aligned_input_vertices, 
+#     #     correspondence
+#     # )
      
 
 
 
 
+def main_for_slrum(config):
+     # Load model
+    bm, faces = load_body_model(config)
+    
+
+    # There are two versions of the registered mesh, one is in the smpl coordinate system and other one is in the original coordinate system. 
+    
+    # we first load the quantities in the smpl coordinate system, and then we will transform them to the original coordinate system using the transformation obtained from the UI.
+    
+    smpl_parameters = torch.load(config.parameter_file)
+    
+    print("################################")
+    print("smpl parameters loaded from ", config.parameter_file)
+    print("################################")
+    # now creating smpl mesh by feeding the registered smpl parameters to the smpl model.
+     
+    body_output = bm(**smpl_parameters)
+
+    # Extract faces
+    faces = c2c(bm.f)
+    
+    # Create the mesh
+    body_mesh = trimesh.Trimesh(
+        vertices=c2c(body_output.v[0]), 
+        faces=faces, 
+        vertex_colors=np.tile(colors['grey'], (6890, 1))
+    )
+    
+    # Extract vertices
+    smpl_vertices = body_mesh.vertices
+   
+    
+
+    original_registered_vertices = np.load(config.registered_vertices)  # equivalent to np.load(config.registered_vertices) this is the original low resolution vertices
+ 
+  
+    import json 
+    with open(config.transformation_path, 'r') as f:
+        transformation = json.load(f)
+    smpl_transformed_vertices= apply_inverse_transformation(smpl_vertices, transformation,transform_UI= False)
+
+    ##     # Compare the transformed SMPL vertices with the original registered vertices
+    #visualize_two_point_clouds_plain(smpl_vertices_transformed, original_vertices, verbose=verbose)
+     
+    
+    smpl_transformed_vertices = smpl_transformed_vertices - smpl_transformed_vertices[0] + original_registered_vertices[0]  ## this is the original registered centroid which is the same as the original centroid. We want to align the centroids of the smpl transformed vertices and the original registered vertices, so we will shift the smpl transformed vertices by the difference between the two centroids.
+
+
+    ## Calculate errors in both frames
+    v2v_error = np.linalg.norm(smpl_transformed_vertices - original_registered_vertices, axis=1) # this isthe error in the orginal coordinate system, which is the one we care about. We will save this error for evaluation and visualization in the UI.
+    with open(config.v2v_error_path_original, "w") as f:
+        for error in v2v_error:
+            f.write(f"{error}\n")
 
 
 
-
+ 
