@@ -57,37 +57,27 @@ def load_config_from_line(line_number):
     return None
 
 
-def compare_error_frames(error_smpl_frame, error_original_frame, config=None, job_name=""):
+def compare_error_frames(error_original_frame, config=None, job_name=""):
     """
-    Compare error distributions between SMPL frame and original frame with segmentation analysis.
+    Analyze error distribution in the original frame with segmentation analysis.
     
     Args:
-        error_smpl_frame: Numpy array of errors in SMPL frame
         error_original_frame: Numpy array of errors in original frame
         config: Config object (optional, used for saving plot path)
         job_name: Name of the job for plot title (optional)
         
     Returns:
-        stats: Dictionary containing statistics for both frames
+        stats: Dictionary containing statistics for the original frame
     """
     import matplotlib.pyplot as plt
     import json
     
     print("\n" + "="*80)
-    print("ERROR COMPARISON: SMPL FRAME vs ORIGINAL FRAME")
+    print("ERROR ANALYSIS: ORIGINAL FRAME")
     print("="*80)
     
-    # Compute statistics for both error distributions
+    # Compute statistics for error distribution
     stats = {
-        'SMPL Frame': {
-            'mean': np.mean(error_smpl_frame),
-            'std': np.std(error_smpl_frame),
-            'min': np.min(error_smpl_frame),
-            'max': np.max(error_smpl_frame),
-            'median': np.median(error_smpl_frame),
-            'q25': np.percentile(error_smpl_frame, 25),
-            'q75': np.percentile(error_smpl_frame, 75)
-        },
         'Original Frame': {
             'mean': np.mean(error_original_frame),
             'std': np.std(error_original_frame),
@@ -100,14 +90,14 @@ def compare_error_frames(error_smpl_frame, error_original_frame, config=None, jo
     }
     
     # Print statistics
-    for frame_type, stats_dict in stats.items():
-        print(f"\n{frame_type}:")
-        print(f"  Mean:     {stats_dict['mean']:.6f}")
-        print(f"  Std:      {stats_dict['std']:.6f}")
-        print(f"  Min:      {stats_dict['min']:.6f}")
-        print(f"  Max:      {stats_dict['max']:.6f}")
-        print(f"  Median:   {stats_dict['median']:.6f}")
-        print(f"  Q25-Q75:  {stats_dict['q25']:.6f} - {stats_dict['q75']:.6f}")
+    print(f"\nOriginal Frame:")
+    stats_dict = stats['Original Frame']
+    print(f"  Mean:     {stats_dict['mean']:.6f}")
+    print(f"  Std:      {stats_dict['std']:.6f}")
+    print(f"  Min:      {stats_dict['min']:.6f}")
+    print(f"  Max:      {stats_dict['max']:.6f}")
+    print(f"  Median:   {stats_dict['median']:.6f}")
+    print(f"  Q25-Q75:  {stats_dict['q25']:.6f} - {stats_dict['q75']:.6f}")
     
     # Load segmentation if available
     segmentation = None
@@ -127,61 +117,53 @@ def compare_error_frames(error_smpl_frame, error_original_frame, config=None, jo
                 valid_indices = vertex_indices[vertex_indices < len(error_original_frame)]
                 
                 if len(valid_indices) > 0:
-                    error_smpl_segment = error_smpl_frame[valid_indices]
                     error_original_segment = error_original_frame[valid_indices]
                     
                     segment_stats[segment_name] = {
                         'num_vertices': len(valid_indices),
-                        'smpl_mean': np.mean(error_smpl_segment),
                         'original_mean': np.mean(error_original_segment),
-                        'smpl_std': np.std(error_smpl_segment),
                         'original_std': np.std(error_original_segment),
-                        'smpl_max': np.max(error_smpl_segment),
                         'original_max': np.max(error_original_segment),
                         'indices': valid_indices
                     }
             
             # Print per-segment statistics
             print("\nPer-Segment Statistics:")
-            print(f"{'Segment':<20} {'Vertices':<10} {'SMPL Mean':<12} {'Original Mean':<14} {'Difference':<12}")
+            print(f"{'Segment':<20} {'Vertices':<10} {'Mean':<12} {'Std':<12} {'Max':<12}")
             print("-" * 80)
             for segment_name, seg_stats in sorted(segment_stats.items(), key=lambda x: x[1]['original_mean'], reverse=True):
-                diff = seg_stats['original_mean'] - seg_stats['smpl_mean']
-                print(f"{segment_name:<20} {seg_stats['num_vertices']:<10} {seg_stats['smpl_mean']:<12.4f} {seg_stats['original_mean']:<14.4f} {diff:<12.4f}")
+                print(f"{segment_name:<20} {seg_stats['num_vertices']:<10} {seg_stats['original_mean']:<12.4f} {seg_stats['original_std']:<12.4f} {seg_stats['original_max']:<12.4f}")
                 
         except Exception as e:
             print(f"Warning: Could not load segmentation: {e}")
     
     # Create simplified comparison plots with segmentation coloring
     fig, axes = plt.subplots(1, 2, figsize=(18, 6))
-    title_str = f'Error Comparison: SMPL Frame vs Original Frame'
+    title_str = f'Error Analysis: Original Frame'
     if job_name:
         title_str += f'\nJob: {job_name}'
     fig.suptitle(title_str, fontsize=14, fontweight='bold')
     
-    # Left plot: Overlay line plot of errors by vertex index with segment coloring
+    # Left plot: Error by vertex index with segment coloring
     ax = axes[0]
     if segmentation is not None and segment_stats:
         # Plot with segment coloring
         colors_map = plt.cm.tab20(np.linspace(0, 1, len(segment_stats)))
         for idx, (segment_name, seg_stats) in enumerate(segment_stats.items()):
             indices = seg_stats['indices']
-            ax.scatter(indices, error_smpl_frame[indices], s=5, alpha=0.6, label=segment_name, color=colors_map[idx])
-        ax.plot(error_original_frame, linewidth=2, label='Original Frame (ref)', color='red', alpha=0.8)
+            ax.scatter(indices, error_original_frame[indices], s=5, alpha=0.6, label=segment_name, color=colors_map[idx])
     else:
-        ax.plot(error_smpl_frame, linewidth=1.5, label='SMPL Frame', color='blue', alpha=0.7)
         ax.plot(error_original_frame, linewidth=1.5, label='Original Frame', color='red', alpha=0.7)
     
     ax.set_xlabel('Vertex Index')
     ax.set_ylabel('Error (mm)')
-    ax.set_title('Per-Vertex Error Comparison (with Segmentation)')
+    ax.set_title('Per-Vertex Error (with Segmentation)')
     ax.legend(fontsize=8, loc='upper right', ncol=2)
     ax.grid(alpha=0.3)
     
-    # Right plot: Histogram overlay
+    # Right plot: Histogram
     ax = axes[1]
-    ax.hist(error_smpl_frame, bins=50, alpha=0.6, label='SMPL Frame', color='blue', edgecolor='black')
-    ax.hist(error_original_frame, bins=50, alpha=0.6, label='Original Frame', color='red', edgecolor='black')
+    ax.hist(error_original_frame, bins=50, alpha=0.7, label='Original Frame', color='red', edgecolor='black')
     ax.set_xlabel('Error (mm)')
     ax.set_ylabel('Frequency')
     ax.set_title('Error Distribution Histogram')
@@ -222,15 +204,13 @@ def compare_error_frames(error_smpl_frame, error_original_frame, config=None, jo
             ax = axes[row, col]
             
             indices = seg_stats['indices']
-            error_smpl_segment = error_smpl_frame[indices]
             error_original_segment = error_original_frame[indices]
             
-            # Create line plot with both errors
-            ax.plot(range(len(indices)), error_smpl_segment, linewidth=1.5, label='SMPL Frame', color='blue', alpha=0.7)
+            # Create line plot
             ax.plot(range(len(indices)), error_original_segment, linewidth=1.5, label='Original Frame', color='red', alpha=0.7)
             
             # Add title with statistics
-            title = f"{segment_name}\n(SMPL: {seg_stats['smpl_mean']:.2f}±{seg_stats['smpl_std']:.2f}, Original: {seg_stats['original_mean']:.2f}±{seg_stats['original_std']:.2f})"
+            title = f"{segment_name}\n(Mean: {seg_stats['original_mean']:.2f}±{seg_stats['original_std']:.2f})"
             ax.set_title(title, fontsize=10, fontweight='bold')
             ax.set_xlabel('Vertex Index (within segment)')
             ax.set_ylabel('Error (mm)')
@@ -253,20 +233,11 @@ def compare_error_frames(error_smpl_frame, error_original_frame, config=None, jo
         else:
             plt.show()
     
-    # Calculate error difference for later analysis
-    error_difference = error_original_frame - error_smpl_frame
-    
-    # Print additional analysis
-    print(f"\nError Difference Statistics (Original - SMPL):")
-    print(f"  Mean difference: {np.mean(error_difference):.6f}")
-    print(f"  Std difference:  {np.std(error_difference):.6f}")
-    print(f"  Max difference:  {np.max(error_difference):.6f}")
-    print(f"  Min difference:  {np.min(error_difference):.6f}")
-    
-    # Count vertices with significant error difference
-    threshold = 0.5  # mm
-    significant_diff = np.sum(np.abs(error_difference) > threshold)
-    print(f"\nVertices with |error difference| > {threshold}mm: {significant_diff} ({100*significant_diff/len(error_difference):.2f}%)")
+    # Print statistics summary
+    print(f"\nError Statistics Summary:")
+    print(f"  Total vertices analyzed: {len(error_original_frame)}")
+    print(f"  Vertices with high error (> 2 * std): {np.sum(error_original_frame > stats_dict['mean'] + 2*stats_dict['std'])}")
+    print(f"  Vertices with moderate error (> mean + 1*std): {np.sum(error_original_frame > stats_dict['mean'] + stats_dict['std'])}")
     
     return stats
 
@@ -341,10 +312,9 @@ def main():
 
     ## Calculate errors in both frames
     error_original_frame = np.linalg.norm(smpl_transformed_vertices - original_registered_vertices, axis=1)
-    error_smpl_frame = np.loadtxt(config.v2v_error_path)
     
-    ## Compare error frames using the dedicated function
-    stats = compare_error_frames(error_smpl_frame, error_original_frame, config=config, job_name=config.file_name)
+    ## Analyze error frame using the dedicated function
+    stats = compare_error_frames(error_original_frame, config=config, job_name=config.file_name)
 
     analyze_and_visualize_errors(smpl_transformed_vertices,original_registered_vertices, error_original_frame, config,num_visual=10)
 

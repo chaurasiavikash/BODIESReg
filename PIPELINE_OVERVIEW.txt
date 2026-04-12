@@ -1,0 +1,217 @@
+╔═════════════════════════════════════════════════════════════════════════════╗
+║                 CATEGORIZED ERROR ANALYSIS - PIPELINE OVERVIEW              ║
+╚═════════════════════════════════════════════════════════════════════════════╝
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ INPUT FILES                                                                 │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ✓ scripts/job_list.txt              (All 184 jobs to process)             │
+│  ✓ Individual job error files         (Loaded via setup_paths/Config)       │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ MAIN SCRIPT: categorized_error_analysis.py                                  │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  1. Load job_list.txt                                                       │
+│  2. For each job:                                                           │
+│     ├─ Extract person_id and pose_id                                        │
+│     ├─ Determine gender (from person_id[0])                                 │
+│     ├─ Determine pose (from pose_id[:2])                                    │
+│     ├─ Assign to category                                                   │
+│     ├─ Load error data                                                      │
+│     └─ Compute statistics                                                   │
+│  3. For each category:                                                      │
+│     ├─ Sort jobs by max error                                               │
+│     ├─ Generate job list                                                    │
+│     ├─ Save error report CSV                                                │
+│     └─ Compute category statistics                                          │
+│  4. Generate summary outputs                                                │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ CATEGORIZATION                                                              │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  Gender Detection        Pose Detection          Final Category             │
+│  ─────────────────      ──────────────────      ────────────────────        │
+│  Person[0]='0'  ─┐       Pose[:2]='03'  ─┐     male, A-pose               │
+│                  ├─ + ─ ─ ─ ─ ─ ─ ─ ─ ─ ─┼─ → male, sit-pose            │
+│  Person[0]='1'  ─┘       Pose[:2]≠'03'  ─┤     female, A-pose             │
+│                                            ┘─ → female, sit-pose            │
+│                                                                              │
+│  Examples:                                                                   │
+│  ┌─────────────────────────────────────────────────────────────────┐        │
+│  │ Job Key     Gender  Pose      Category               Count      │        │
+│  ├─────────────────────────────────────────────────────────────────┤        │
+│  │ 058,03    Female  sit-pose   female, sit-pose         26       │        │
+│  │ 058,01    Female  A-pose     female, A-pose           28       │        │
+│  │ 101,03    Male    sit-pose   male, sit-pose           29       │        │
+│  │ 101,02_x2 Male    A-pose     male, A-pose             29       │        │
+│  └─────────────────────────────────────────────────────────────────┘        │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ OUTPUT STRUCTURE                                                            │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  results/categorized_error_analysis/                                        │
+│  │                                                                           │
+│  ├─ male_A-pose/                                                            │
+│  │  ├─ job_list_sorted_by_error.txt    (Jobs sorted by max error)          │
+│  │  └─ error_analysis_report.csv       (Detailed per-job statistics)       │
+│  │                                                                           │
+│  ├─ male_sit-pose/                                                          │
+│  │  ├─ job_list_sorted_by_error.txt                                        │
+│  │  └─ error_analysis_report.csv                                           │
+│  │                                                                           │
+│  ├─ female_A-pose/                                                          │
+│  │  ├─ job_list_sorted_by_error.txt                                        │
+│  │  └─ error_analysis_report.csv                                           │
+│  │                                                                           │
+│  ├─ female_sit-pose/                                                        │
+│  │  ├─ job_list_sorted_by_error.txt                                        │
+│  │  └─ error_analysis_report.csv                                           │
+│  │                                                                           │
+│  ├─ manuscript_table.txt               ⭐ COPY THIS TO YOUR PAPER           │
+│  │                                                                           │
+│  └─ category_summary_statistics.csv    (Import to Excel/Sheets)            │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ MANUSCRIPT TABLE (Ready to use!)                                            │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  Class                Samples  Mean    Std     Median   Max     95%ile      │
+│  ─────────────────────────────────────────────────────────────────────────  │
+│  male, A-pose           29     9.05    4.14     8.58   41.18   16.33       │
+│  male, sit-pose         29     8.76    4.05     8.30   63.21   15.74       │
+│  female, A-pose         28    10.11    4.75     9.56   59.54   18.15       │
+│  female, sit-pose       26     9.31    4.32     8.78   61.06   16.88       │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+
+╔═════════════════════════════════════════════════════════════════════════════╗
+║                         KEY DECISIONS & LOGIC                               ║
+╠═════════════════════════════════════════════════════════════════════════════╣
+║                                                                              ║
+║  ✓ Gender Detection:                                                       ║
+║    • First digit of person_id: 0→Female, 1→Male                            ║
+║    • Simple, unambiguous rule                                              ║
+║                                                                              ║
+║  ✓ Pose Detection:                                                         ║
+║    • First 2 chars of pose_id: "03"→Sit-pose, else→A-pose                  ║
+║    • Automatically ignores "_x2" suffix                                     ║
+║    • Handles all naming variants correctly                                  ║
+║                                                                              ║
+║  ✓ Statistics Computation:                                                 ║
+║    • Per-job: mean, std, median, max, min, 95%ile                           ║
+║    • Per-category: computed from ALL vertex errors                          ║
+║    • NOT averaged per-job (more accurate)                                   ║
+║                                                                              ║
+║  ✓ Sorting:                                                                ║
+║    • Jobs sorted by max error (descending) within each category             ║
+║    • Helps identify problematic cases                                       ║
+║                                                                              ║
+║  ✓ Output Organization:                                                    ║
+║    • Separate folder per category (easy to navigate)                        ║
+║    • Manuscript-ready table (copy directly to paper)                        ║
+║    • CSV format for Excel/spreadsheet import                                ║
+║                                                                              ║
+╚═════════════════════════════════════════════════════════════════════════════╝
+
+
+╔═════════════════════════════════════════════════════════════════════════════╗
+║                            USAGE INSTRUCTIONS                               ║
+╠═════════════════════════════════════════════════════════════════════════════╣
+║                                                                              ║
+║  1. Ensure you're in the FastReg project root:                              ║
+║     $ cd /home/vchaurasia/projects/FastReg                                  ║
+║                                                                              ║
+║  2. Run the analysis script:                                                ║
+║     $ python scripts/categorized_error_analysis.py                          ║
+║                                                                              ║
+║  3. Wait for completion (5-10 minutes)                                      ║
+║                                                                              ║
+║  4. View the manuscript table:                                              ║
+║     $ cat ./results/categorized_error_analysis/manuscript_table.txt         ║
+║                                                                              ║
+║  5. Copy table to your paper!                                               ║
+║                                                                              ║
+╚═════════════════════════════════════════════════════════════════════════════╝
+
+
+╔═════════════════════════════════════════════════════════════════════════════╗
+║                          STATISTICS GLOSSARY                                ║
+╠═════════════════════════════════════════════════════════════════════════════╣
+║                                                                              ║
+║  Mean:       Average error (mm) - typical error value                       ║
+║  Std:        Standard deviation - how much errors vary                      ║
+║  Median:     Middle value - robust estimate (unaffected by outliers)        ║
+║  Max:        Highest error - worst-case scenario                            ║
+║  Min:        Lowest error - best-case scenario                              ║
+║  95%ile:     95th percentile - 95% of errors below this value               ║
+║  Samples:    Number of jobs in the category                                 ║
+║                                                                              ║
+╚═════════════════════════════════════════════════════════════════════════════╝
+
+
+╔═════════════════════════════════════════════════════════════════════════════╗
+║                        EXAMPLE JOB CATEGORIZATION                           ║
+╠═════════════════════════════════════════════════════════════════════════════╣
+║                                                                              ║
+║  Job: 058,03                                                                ║
+║  ├─ Person ID: 058                                                          ║
+║  │  └─ First digit: 0 → Female                                              ║
+║  ├─ Pose ID: 03                                                             ║
+║  │  └─ First 2 chars: 03 → Sit-pose                                         ║
+║  └─ Category: female, sit-pose ✓                                            ║
+║                                                                              ║
+║  Job: 101,02_x2                                                             ║
+║  ├─ Person ID: 101                                                          ║
+║  │  └─ First digit: 1 → Male                                                ║
+║  ├─ Pose ID: 02_x2                                                          ║
+║  │  └─ First 2 chars: 02 (ignoring _x2) → A-pose                            ║
+║  └─ Category: male, A-pose ✓                                                ║
+║                                                                              ║
+║  Job: 046,01_x2                                                             ║
+║  ├─ Person ID: 046                                                          ║
+║  │  └─ First digit: 0 → Female                                              ║
+║  ├─ Pose ID: 01_x2                                                          ║
+║  │  └─ First 2 chars: 01 (ignoring _x2) → A-pose                            ║
+║  └─ Category: female, A-pose ✓                                              ║
+║                                                                              ║
+╚═════════════════════════════════════════════════════════════════════════════╝
+
+
+╔═════════════════════════════════════════════════════════════════════════════╗
+║                              FILES CREATED                                  ║
+╠═════════════════════════════════════════════════════════════════════════════╣
+║                                                                              ║
+║  Main Script:                                                               ║
+║  ✓ scripts/categorized_error_analysis.py                                    ║
+║    └─ Complete analysis pipeline                                            ║
+║                                                                              ║
+║  Documentation:                                                             ║
+║  ✓ START_HERE.md                     ← Read this first!                     ║
+║  ✓ CATEGORIZED_ANALYSIS_SUMMARY.md   ← Implementation details               ║
+║  ✓ EXAMPLE_OUTPUT_GUIDE.md           ← Expected outputs                     ║
+║  ✓ scripts/CATEGORIZED_ERROR_ANALYSIS_README.md                             ║
+║  ✓ scripts/run_categorized_analysis.sh                                      ║
+║                                                                              ║
+║  Generated Outputs:                                                         ║
+║  → results/categorized_error_analysis/                                      ║
+║    ├─ male_A-pose/                                                          ║
+║    ├─ male_sit-pose/                                                        ║
+║    ├─ female_A-pose/                                                        ║
+║    ├─ female_sit-pose/                                                      ║
+║    ├─ manuscript_table.txt           ⭐ YOUR PAPER TABLE                    ║
+║    └─ category_summary_statistics.csv                                       ║
+║                                                                              ║
+╚═════════════════════════════════════════════════════════════════════════════╝
