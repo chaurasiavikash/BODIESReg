@@ -39,10 +39,7 @@ if [[ ! "$PERSON_ID" =~ ^[0-9]{3}$ ]]; then
     exit 1
 fi
 
-if [[ ! "$POSE_ID" =~ ^(01|03)$ ]]; then
-    echo "ERROR: Invalid pose_id: $POSE_ID (expected 01 or 03)"
-    exit 1
-fi
+
 
 # Record start time
 start_time=$(date +%s)
@@ -94,6 +91,7 @@ try:
     
     # Create config and run pipeline
     config = Config(obj_file_name=obj_file_name, input_dir=input_dir, output_dir=output_dir, gender=gender, model_name=model_name)
+    
     
     print('Starting main_for_slrum...')
     main_for_slrum(config)

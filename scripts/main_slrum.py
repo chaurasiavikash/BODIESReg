@@ -80,6 +80,9 @@ with open("./scripts/job_list.txt", "r") as file:
                 gender=paths['gender'],
                 model_name='smplh'
             )
+            config = Config(obj_file_name=obj_file_name,
+                input_dir=paths['input_dir'], output_dir=paths['output_dir'], gender=paths['gender'], model_name='smplh' )
+
             main_for_slrum(config)
 
             # Your processing logic here, e.g., run_pipeline(config)
