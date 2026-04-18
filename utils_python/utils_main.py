@@ -217,6 +217,7 @@ class Config:
         self.hausdroff_distance_file = os.path.join(object_dir, "hausdroff_distance.txt")
         self.rms_error_file = os.path.join(object_dir, "rms_error.txt")
         self.v2v_error_path = os.path.join(object_dir, "v2v_error.txt")
+        self.v2v_error_path_original = os.path.join(object_dir, "v2v_error_original.txt")
         self.volume_error_file = os.path.join(object_dir, "volume_error.txt")
           
     def _setup_model_paths(self):
@@ -8075,14 +8076,17 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
         ## saving aligned input vertices in the order of smpl vertices
         save_vertices_numpy(aligned_input_vertices ,config.aligned_vertices)  # saving aligned vertices for later use in pose estimation and correspondence evaluation
 
-        ## saving vertex error between aligned input vertices and smpl vertices 
+        ## saving vertex error between aligned input vertices and smpl vertices   in the smpl frame
         v2v_error = 1000*np.linalg.norm(smpl_vertices - aligned_input_vertices, axis=1) # error in mm
         ## smpl mesh height is 2 meters 
         with open(config.v2v_error_path, "w") as f:
             for error in v2v_error: 
                     f.write(f"{error}\n")
 
-         
+
+
+
+        
 
         # Step 5. Creating and saving original joints 
          
@@ -8090,12 +8094,25 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
         transformed_joints = apply_inverse_transformation(joints, transformation, transformation_UI)
         transformed_smpl_vertices = apply_inverse_transformation(smpl_vertices, transformation,transformation_UI)
         transformed_smpl_vertices, transformed_joints = translate_to_match_centroid(transformed_smpl_vertices,transformed_joints, original_target_vertices)
-        
+       
+        # final adjustment to match the original target vertices since they have different centroids
+        # Explanation: Due to different distribution of vertices in the original target and the smpl mesh, even after applying the inverse transformation, there can still be a noticeable offset between the two. This is because the original target vertices may have a different centroid (center of mass) compared to the smpl vertices. To address this, we calculate the centroid of both the transformed smpl vertices and the original target vertices, and then translate the transformed smpl vertices and joints so that their centroid matches that of the original target. This final adjustment helps to ensure that the registered smpl mesh is properly aligned with the original target in terms of position, which can improve the accuracy of any subsequent analysis or visualization.
+        # since matching the centroid does not necessarily mean that the smpl vertices will be perfectly aligned with the original target vertices.
+        transformed_smpl_vertices = transformed_smpl_vertices - transformed_smpl_vertices[0] + original_target_vertices[0]
+
         save_vertices_numpy(transformed_smpl_vertices, config.transformed_smpl_vertices)  ## transformed smpl vertices in the original space
         save_joints_to_json(transformed_joints, config.joints_original_path)
 
         ## saving transformation from original to smpl so that we can apply inverse of it to the smpl vertices and joints to get them in the original space
         save_transformation_json(transformation, config.transformation_path)
+
+
+        # error calculation in the original frame
+        v2v_error_original =  np.linalg.norm(original_target_vertices - transformed_smpl_vertices, axis=1) # error in mm
+        ## smpl mesh height is 2 meters
+        with open(config.v2v_error_path_original, "w") as f:
+            for error in v2v_error_original:
+                f.write(f"{error}\n")
         
         visualize_two_point_clouds_plain(original_target_vertices, transformed_smpl_vertices,shift_distance=0,verbose=verbose, output_path=config.final_registration)
 
