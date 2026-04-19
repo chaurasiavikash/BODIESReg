@@ -833,7 +833,7 @@ def create_editable_point_cloud(vertices, colors=None, name="EditablePointCloud"
     n_ico  = gt.nodes.new(type="GeometryNodeMeshIcoSphere");    n_ico.location = (-200, -150)
     n_mat  = gt.nodes.new(type="GeometryNodeSetMaterial");      n_mat.location = (300, 0)
 
-    n_ico.inputs["Radius"].default_value     = 0.012   # point display radius – adjust as needed
+    n_ico.inputs["Radius"].default_value     = 0.02   # point display radius – adjust as needed
     n_ico.inputs["Subdivisions"].default_value = 1
     n_mat.inputs["Material"].default_value   = render_mat
 
@@ -1511,126 +1511,257 @@ def setup_viewport_for_textures():
 
 # ============= Main Execution Code for Blender =============
 
-# Example: Load a configuration and visualize point clouds
-# Uncomment and modify as needed for your workflow
-
 # Delete the default cube
 delete_cube()
 
-LINE_NUMBER = 55# Change this to load different jobs from the list 
+LINE_NUMBER = 52  # Change this to load different jobs from the list
 #best cases for four categories, 167, 165, 55, 52
 config = load_config_from_line(LINE_NUMBER)
 
-# Load and scale the OBJ file with textures FIRST (to get its orientation)
-obj_file_path = config.obj_file  # Full path to the OBJ file
-obj = None
-if os.path.exists(obj_file_path):
-    obj = load_obj_with_textures(obj_file_path)
-    if obj is not None:
-        # Make sure object is visible in viewport
-        obj.hide_viewport = False
-        obj.hide_render = False
-        
-        # Scale the OBJ by 0.005
-        scale_object(obj, 0.005)
-        # Align to origin
-        align_objects_to_origin(obj)
-        
-        # Set viewport shading to see textures
-        # (User needs to switch to Material Preview or Rendered mode in viewport)
-        print(f"✓ Loaded, scaled, and aligned OBJ file: {obj.name}")
-        print(f"✓ To see textures: Switch viewport shading to 'Material Preview' or 'Rendered'")
+# ── Load the raw 3D scan (coloured OBJ) ─────────────────────────────────────
+scan_obj_path = config.obj_file
+scan_obj = None  # Blender object representing the raw scan
+if os.path.exists(scan_obj_path):
+    scan_obj = load_obj_with_textures(scan_obj_path)
+    if scan_obj is not None:
+        scan_obj.hide_viewport = False
+        scan_obj.hide_render   = False
+        scale_object(scan_obj, 0.005)
+        align_objects_to_origin(scan_obj)
+        print(f"✓ Loaded, scaled, and aligned scan: {scan_obj.name}")
+        print(f"✓ To see colours: Switch viewport shading to 'Material Preview' or 'Rendered'")
         print(f"  (Press 'Z' key and select Material Preview or use the viewport shading buttons)")
 else:
-    print(f"✗ OBJ file not found: {obj_file_path}")
+    print(f"✗ Scan OBJ file not found: {scan_obj_path}")
 
-# Load vertices
-vertices1 = np.load(config.transformed_smpl_vertices)
-colors1 = np.ones((len(vertices1), 4)) * np.array([0, 0, 1, .7])  # Blue for transformed SMPL vertices
+# ── Load the SMPL-registered vertices and display as a point cloud ───────────
+registered_vertices = np.load(config.transformed_smpl_vertices)  # SMPL vertices in original frame
+registered_colors   = np.ones((len(registered_vertices), 4)) * np.array([1, 0, 0, 1])  # semi-transparent red
 
-# Create point cloud FIRST (without scaling the array)
-pcd_obj = create_editable_point_cloud(vertices1, colors1, name="Registered_PointCloud")
+registered_pcd = create_editable_point_cloud(
+    registered_vertices, registered_colors, name="Registered_SMPL_PointCloud"
+)
 
-# NOW scale the point cloud object by 0.005 (same as OBJ)
-scale_factor = 0.005
-scale_object(pcd_obj, scale_factor)
+scale_object(registered_pcd, 0.005)
 
-# Rotate vertices to match OBJ orientation if OBJ was loaded
-if obj is not None:
-    # Get the rotation matrix from the OBJ
-    rotation_matrix = np.array(obj.matrix_world.to_3x3())
-    
-    # Apply rotation to the point cloud object
-    pcd_obj.rotation_euler = obj.rotation_euler
-    print(f"✓ Rotated point cloud to match {obj.name} orientation")
+# Match rotation of the scan so both objects are in the same orientation
+if scan_obj is not None:
+    registered_pcd.rotation_euler = scan_obj.rotation_euler
+    print(f"✓ Rotated registered point cloud to match {scan_obj.name} orientation")
 
-# Align point cloud to origin
-align_objects_to_origin(pcd_obj)
+align_objects_to_origin(registered_pcd)
 
-# FINAL STEP: Vertex-to-vertex alignment using correspondence
-# Shift pcd_obj so that its vertex 0 coincides with the corresponding OBJ vertex.
+# ── Vertex-to-vertex alignment using scan↔SMPL correspondence ───────────────
+# Shift registered_pcd so its vertex 0 aligns with the corresponding scan vertex.
 from mathutils import Vector
 
-# Load correspondence (maps each OBJ vertex index → SMPL/PCD vertex index)
-correspondence = np.load(config.correspondence_original_smpl)  # shape: (num_obj_vertices,)
+# correspondence[i] = index of the SMPL vertex closest to scan vertex i
+correspondence = np.load(config.correspondence_original_smpl)  # shape: (num_scan_vertices,)
 
 print("\n" + "="*80)
 print("VERTEX ALIGNMENT (FINAL STEP)")
 print("="*80)
 
-obj_vertex_idx = int(correspondence[0])
+scan_vertex_idx = int(correspondence[0])  # scan vertex index paired with registered vertex 0
 
-# Local coordinates of the two vertices we want to align
-pcd_v0_local = Vector(pcd_obj.data.vertices[0].co)
-obj_v_local  = Vector(obj.data.vertices[obj_vertex_idx].co) if obj else None
+# Local-space coordinates of the vertices we want to coincide
+reg_v0_local  = Vector(registered_pcd.data.vertices[0].co)
+scan_v_local  = Vector(scan_obj.data.vertices[scan_vertex_idx].co) if scan_obj else None
 
-print(f"PCD vertex 0 local      : {pcd_v0_local}")
-print(f"OBJ vertex {obj_vertex_idx} local : {obj_v_local}")
+print(f"Registered vertex 0 local       : {reg_v0_local}")
+print(f"Scan vertex {scan_vertex_idx} local : {scan_v_local}")
 
-if obj_v_local is not None:
-    # The delta in local space (both objects share the same rotation,
-    # so this delta is expressed in the same local frame).
-    delta_local = obj_v_local - pcd_v0_local
-    print(f"Delta (obj - pcd) local : {delta_local}")
+if scan_v_local is not None:
+    delta_local = scan_v_local - reg_v0_local
+    print(f"Delta (scan - registered) local : {delta_local}")
 
-    # Rotate the local delta into world space using the PCD object's
-    # rotation matrix (scale is 1,1,1 so to_3x3() gives pure rotation).
-    delta_world = pcd_obj.matrix_world.to_3x3() @ delta_local
-    print(f"Delta in world space    : {delta_world}")
+    delta_world = registered_pcd.matrix_world.to_3x3() @ delta_local
+    print(f"Delta in world space            : {delta_world}")
 
-    # Shift the PCD object's location by the world-space delta.
-    pcd_obj.location = pcd_obj.location + delta_world
-    print(f"✓ Shifted pcd_obj.location by {delta_world}")
-    print(f"  New pcd_obj.location  : {pcd_obj.location}")
+    registered_pcd.location = registered_pcd.location + delta_world
+    print(f"✓ Shifted registered_pcd by {delta_world}")
+    print(f"  New registered_pcd.location   : {registered_pcd.location}")
 
-    # Verify: recompute local positions (should now match)
-    pcd_v0_local_after = Vector(pcd_obj.data.vertices[0].co)
-    obj_v_local_after  = Vector(obj.data.vertices[obj_vertex_idx].co)
-    # World positions after the shift
-    pcd_v0_world_after = pcd_obj.matrix_world @ pcd_v0_local_after
-    obj_v_world_after  = obj.matrix_world  @ obj_v_local_after
-    residual_world     = obj_v_world_after - pcd_v0_world_after
+    # Verification
+    reg_v0_local_after  = Vector(registered_pcd.data.vertices[0].co)
+    scan_v_local_after  = Vector(scan_obj.data.vertices[scan_vertex_idx].co)
+    reg_v0_world_after  = registered_pcd.matrix_world @ reg_v0_local_after
+    scan_v_world_after  = scan_obj.matrix_world        @ scan_v_local_after
+    residual_world      = scan_v_world_after - reg_v0_world_after
 
     print(f"\nVerification after alignment:")
-    print(f"  PCD vertex 0 local  : {pcd_v0_local_after}")
-    print(f"  OBJ vertex {obj_vertex_idx} local : {obj_v_local_after}")
-    print(f"  PCD vertex 0 world  : {pcd_v0_world_after}")
-    print(f"  OBJ vertex {obj_vertex_idx} world : {obj_v_world_after}")
-    print(f"  Residual (world)    : {residual_world}  (should be ~zero)")
+    print(f"  Registered vertex 0 local      : {reg_v0_local_after}")
+    print(f"  Scan vertex {scan_vertex_idx} local    : {scan_v_local_after}")
+    print(f"  Registered vertex 0 world      : {reg_v0_world_after}")
+    print(f"  Scan vertex {scan_vertex_idx} world    : {scan_v_world_after}")
+    print(f"  Residual (world)               : {residual_world}  (should be ~zero)")
 else:
-    print("⚠ OBJ not loaded – skipping vertex alignment")
+    print("⚠ Scan not loaded – skipping vertex alignment")
 
 print("\n✓✓✓ Both objects are now:")
 print("  - Scaled by 0.005")
 print("  - Rotated to match")
 print("  - Centroids aligned")
 print("  - At matching positions")
-print(f"\nOBJ file: {obj.name if obj else 'Not loaded'}")
-print(f"Point cloud: {pcd_obj.name}")
+print(f"\nRaw scan      : {scan_obj.name if scan_obj else 'Not loaded'}")
+print(f"Registered PCD: {registered_pcd.name}")
 
-# Setup viewport for texture display
-print("\nConfiguring viewport for texture display...")
+# Setup viewport for colour display
+print("\nConfiguring viewport for colour display...")
 setup_viewport_for_textures()
 print("\n" + "="*80)
 print("BLENDER SCENE SETUP COMPLETE!")
 print("="*80)
+
+
+# ============= Head / Segment Removal =============
+
+def remove_segments_from_scan(scan_obj, registered_pcd, config,
+                               segments_to_remove=None, expand_margin=0.0):
+    """
+    Remove body segments from the raw scan mesh.
+
+    Coordinate-frame strategy
+    -------------------------
+    After all transformations both objects share the same rotation R and
+    scan_obj sits exactly at world origin (location = 0, scale = 1).  So
+    scan_obj local space == world space.
+
+    registered_pcd has the same rotation R and a small location offset L.
+    Therefore, for any vertex v expressed in registered_pcd local coords:
+
+        scan_local(v)  =  v.co  +  R⁻¹ @ L
+
+    We read SMPL head vertex coords directly from registered_pcd.data.vertices
+    (they are already in the correctly centered local frame) and shift them by
+    R⁻¹ @ L to land in scan_obj local space.
+
+    The spatial filter on the 1M-vertex scan uses numpy vectorised ops via
+    foreach_get (no Python loop over scan vertices).
+
+    Args:
+        scan_obj          : Blender mesh object (the raw coloured scan).
+        registered_pcd    : Blender object for the SMPL-registered point cloud
+                            (must already be scaled / aligned).
+        config            : Config object (provides template_segmentation path).
+        segments_to_remove: list of segmentation keys to remove.
+                            Defaults to ['head'] (neck is intentionally excluded).
+        expand_margin     : float – padding (in scan local units) added to every
+                            side of the bounding box.
+
+    Returns:
+        int – number of scan vertices removed.
+    """
+    import bmesh
+
+    if segments_to_remove is None:
+        segments_to_remove = ['head']
+
+    print(f"\nRemoving segments {segments_to_remove} from '{scan_obj.name}' …")
+
+    # ── 1. Load segmentation ─────────────────────────────────────────────────
+    with open(config.template_segmentation, 'r') as f:
+        segmentation = json.load(f)
+
+    # ── 2. Collect target SMPL vertex indices ────────────────────────────────
+    smpl_target_indices = []
+    for seg_key in segments_to_remove:
+        if seg_key in segmentation:
+            smpl_target_indices.extend(segmentation[seg_key])
+            print(f"  '{seg_key}': {len(segmentation[seg_key])} SMPL vertices")
+        else:
+            print(f"  ⚠ Segment '{seg_key}' not found in segmentation – skipping")
+
+    if not smpl_target_indices:
+        print("  ⚠ No SMPL vertices found – aborting")
+        return 0
+
+    n_smpl = len(registered_pcd.data.vertices)
+    smpl_target_indices = [i for i in set(smpl_target_indices) if i < n_smpl]
+    print(f"  Total SMPL vertices in target segments: {len(smpl_target_indices)}")
+
+    # ── 3. Convert SMPL head vertices to scan_obj local space ────────────────
+    # scan_obj is at world origin (location=0, scale=1) so scan local == world.
+    # registered_pcd has same rotation R and location offset L.
+    # scan_local(v) = v.co  +  R⁻¹ @ L
+    R_inv  = scan_obj.rotation_euler.to_matrix().inverted()
+    L_reg  = registered_pcd.location
+    offset = np.array(R_inv @ L_reg, dtype=np.float64)   # small value, e.g. (-0.18, 0.04, 0.84)
+
+    head_smpl_scan_local = (
+        np.array([registered_pcd.data.vertices[i].co for i in smpl_target_indices],
+                 dtype=np.float64)
+        + offset
+    )
+
+    bb_min = head_smpl_scan_local.min(axis=0) - expand_margin
+    bb_max = head_smpl_scan_local.max(axis=0) + expand_margin
+
+    # Expand X bounds by 1.5× and Z bounds by 1.01× around their midpoints
+    # to robustly catch hair/bun geometry.
+    x_mid = (bb_min[0] + bb_max[0]) / 2.0
+    x_half = (bb_max[0] - bb_min[0]) / 2.0 * 1.5
+    bb_min[0] = x_mid - x_half
+    bb_max[0] = x_mid + x_half
+
+    z_mid = (bb_min[2] + bb_max[2]) / 2.0
+    z_half = (bb_max[2] - bb_min[2]) / 2.0 * 1.01
+    bb_min[2] = z_mid - z_half
+    bb_max[2] = z_mid + z_half
+
+    print(f"  Bounding box (scan local space, from {len(smpl_target_indices)} SMPL vertices):")
+    print(f"    min = [{bb_min[0]:.4f}, {bb_min[1]:.4f}, {bb_min[2]:.4f}]")
+    print(f"    max = [{bb_max[0]:.4f}, {bb_max[1]:.4f}, {bb_max[2]:.4f}]")
+
+    # ── 4. Bulk-read all scan vertex coords (no Python loop) ─────────────────
+    mesh   = scan_obj.data
+    n_scan = len(mesh.vertices)
+    flat   = np.empty(n_scan * 3, dtype=np.float32)
+    mesh.vertices.foreach_get('co', flat)
+    scan_coords = flat.reshape(n_scan, 3).astype(np.float64)
+
+    # ── 5. Vectorised bbox test ───────────────────────────────────────────────
+    inside_mask = (
+        (scan_coords[:, 0] >= bb_min[0]) & (scan_coords[:, 0] <= bb_max[0]) &
+        (scan_coords[:, 1] >= bb_min[1]) & (scan_coords[:, 1] <= bb_max[1]) &
+        (scan_coords[:, 2] >= bb_min[2]) & (scan_coords[:, 2] <= bb_max[2])
+    )
+    indices_to_remove = np.where(inside_mask)[0].tolist()
+    print(f"  Scan vertices inside bounding box (to delete): {len(indices_to_remove)}")
+
+    if not indices_to_remove:
+        print("  ⚠ Nothing to delete.")
+        print(f"    Scan coord sample: {scan_coords[0]} … {scan_coords[-1]}")
+        print(f"    SMPL head bbox   : {bb_min} → {bb_max}")
+        return 0
+
+    # ── 6. Delete via bmesh ───────────────────────────────────────────────────
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bm.verts.ensure_lookup_table()
+    verts_to_delete = [bm.verts[i] for i in indices_to_remove if i < len(bm.verts)]
+    bmesh.ops.delete(bm, geom=verts_to_delete, context='VERTS')
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+    print(f"  ✓ Removed {len(indices_to_remove)} vertices (+ incident faces/edges)")
+    return len(indices_to_remove)
+
+
+# ── Run head removal after all alignment is done ─────────────────────────────
+if scan_obj is not None:
+    print("\n" + "="*80)
+    print("HEAD REMOVAL")
+    print("="*80)
+
+    n_removed = remove_segments_from_scan(
+        scan_obj          = scan_obj,
+        registered_pcd    = registered_pcd,   # coords already in the right local frame
+        config            = config,
+        segments_to_remove = ['head'],        # neck intentionally excluded
+        expand_margin     = 0.0,              # increase if stray vertices remain at cut
+    )
+    print(f"\n✓ Head removal complete – {n_removed} vertices removed from scan")
+else:
+    print("⚠ Scan not loaded – skipping head removal")
