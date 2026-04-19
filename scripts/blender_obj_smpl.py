@@ -185,6 +185,7 @@ class Config:
         self.v2v_error_path = os.path.join(object_dir, "v2v_error.txt")
         self.v2v_error_path_original = os.path.join(object_dir, "v2v_error_original.txt")
         self.volume_error_file = os.path.join(object_dir, "volume_error.txt")
+        self.original_colors = os.path.join(object_dir, "original_colors.json")  # vertex colors of the original mesh
           
     def _setup_model_paths(self):
         """Set up paths for model files and weights."""
@@ -981,132 +982,303 @@ def load_config_from_line(line_number):
 
 
 
+def extract_vertex_colors_from_obj_file(filepath):
+    """
+    Parse vertex colors directly from an OBJ file that stores them inline
+    as  ``v x y z r g b``  (7 values per vertex line).
+
+    Colors are returned in 0-1 range.  Returns an empty list if no colored
+    vertices are found.
+
+    Args:
+        filepath: Absolute path to the OBJ file
+    Returns:
+        List of [R, G, B] floats in 0-1 range, one entry per vertex
+    """
+    vertex_colors = []
+    try:
+        with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
+            for line in f:
+                if not line.startswith('v '):
+                    continue
+                parts = line.split()
+                if len(parts) >= 7:          # v x y z r g b
+                    try:
+                        r, g, b = float(parts[4]), float(parts[5]), float(parts[6])
+                        # Normalise to 0-1 if values look like 0-255
+                        if r > 1.0 or g > 1.0 or b > 1.0:
+                            r, g, b = r / 255.0, g / 255.0, b / 255.0
+                        vertex_colors.append([r, g, b])
+                    except (ValueError, IndexError):
+                        continue
+    except Exception as e:
+        print(f"⚠ Error reading OBJ for vertex colors: {e}")
+    return vertex_colors
+
+
+def apply_vertex_colors_from_list(obj, colors):
+    """
+    Apply a list of [R, G, B] (or [R, G, B, A]) colors directly to a mesh
+    object using bmesh, without requiring a JSON file on disk.
+
+    Args:
+        obj:    Blender mesh object
+        colors: List of [R, G, B] or [R, G, B, A] floats in 0-1 range
+    Returns:
+        True on success, False on failure
+    """
+    import bmesh
+    if not colors:
+        return False
+    try:
+        mesh = obj.data
+        if not mesh.vertex_colors:
+            mesh.vertex_colors.new(name="Col")
+        color_layer_name = mesh.vertex_colors[0].name
+
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+
+        if color_layer_name not in bm.loops.layers.color:
+            col_attr = bm.loops.layers.color.new(color_layer_name)
+        else:
+            col_attr = bm.loops.layers.color[color_layer_name]
+
+        for face in bm.faces:
+            for loop in face.loops:
+                vi = loop.vert.index
+                if vi < len(colors):
+                    c = colors[vi]
+                    loop[col_attr] = (c[0], c[1], c[2], c[3] if len(c) == 4 else 1.0)
+
+        bm.to_mesh(mesh)
+        bm.free()
+        mesh.update()
+        print(f"✓ Vertex colors applied to {obj.name} ({len(colors)} colors)")
+        return True
+    except Exception as e:
+        print(f"⚠ Error applying vertex colors from list: {e}")
+        import traceback; traceback.print_exc()
+        return False
+
+
+def apply_vertex_colors_directly(obj, color_file_path):
+    """
+    Apply vertex colors to a mesh object from a JSON color file.
+    Uses bmesh for precise per-vertex color assignment.
+
+    Args:
+        obj: Blender mesh object
+        color_file_path: Path to JSON file with a 'colors' key containing
+                         a list of [R, G, B] or [R, G, B, A] values per vertex
+    Returns:
+        True on success, False on failure
+    """
+    import bmesh
+
+    if not os.path.exists(color_file_path):
+        print(f"⚠ Color file not found: {color_file_path}")
+        return False
+
+    try:
+        with open(color_file_path, 'r') as f:
+            color_data = json.load(f)
+        colors = color_data.get('colors', [])
+        print(f"Loaded {len(colors)} vertex colors from {color_file_path}")
+
+        mesh = obj.data
+
+        # Ensure a vertex-color layer exists
+        if not mesh.vertex_colors:
+            mesh.vertex_colors.new(name="Col")
+        color_layer_name = mesh.vertex_colors[0].name
+
+        # Use bmesh for per-loop assignment
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+
+        if color_layer_name not in bm.loops.layers.color:
+            col_attr = bm.loops.layers.color.new(color_layer_name)
+        else:
+            col_attr = bm.loops.layers.color[color_layer_name]
+
+        for face in bm.faces:
+            for loop in face.loops:
+                vi = loop.vert.index
+                if vi < len(colors):
+                    c = colors[vi]
+                    loop[col_attr] = (c[0], c[1], c[2], c[3] if len(c) == 4 else 1.0)
+
+        bm.to_mesh(mesh)
+        bm.free()
+        mesh.update()
+        print(f"✓ Vertex colors applied to {obj.name}")
+        return True
+
+    except Exception as e:
+        print(f"⚠ Error applying vertex colors: {e}")
+        import traceback
+        traceback.print_exc()
+        return False
+
+
+def set_up_material_for_vertex_colors(obj):
+    """
+    Set up an Emission-based material that displays vertex colors exactly as
+    stored – no lighting, no gamma shift – matching MeshLab's appearance.
+
+    Node graph:
+        VertexColor  →  [Gamma γ=2.2 correction]  →  Emission  →  Material Output
+
+    The Gamma node converts the sRGB-stored vertex colors to linear space so
+    that Blender's renderer reproduces the exact RGB values you see in MeshLab.
+
+    Args:
+        obj: Blender mesh object
+    Returns:
+        The created/modified material
+    """
+    if not obj.data.materials:
+        mat = bpy.data.materials.new(name=f"VertexColor_{obj.name}")
+        obj.data.materials.append(mat)
+    else:
+        mat = obj.data.materials[0]
+
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    nodes.clear()
+
+    color_layer_name = obj.data.vertex_colors[0].name if obj.data.vertex_colors else "Col"
+
+    # ── Nodes ────────────────────────────────────────────────────────────────
+    out        = nodes.new(type='ShaderNodeOutputMaterial'); out.location        = ( 600,  0)
+    emission   = nodes.new(type='ShaderNodeEmission');       emission.location   = ( 300,  0)
+    gamma      = nodes.new(type='ShaderNodeGamma');          gamma.location      = (   0,  0)
+    vert_color = nodes.new(type='ShaderNodeVertexColor');    vert_color.location = (-350,  0)
+
+    vert_color.layer_name = color_layer_name
+    gamma.inputs["Gamma"].default_value = 2.2   # sRGB → linear (matches MeshLab view)
+    emission.inputs["Strength"].default_value = 1.0
+
+    # ── Links ────────────────────────────────────────────────────────────────
+    links.new(vert_color.outputs["Color"], gamma.inputs["Color"])
+    links.new(gamma.outputs["Color"],      emission.inputs["Color"])
+    links.new(emission.outputs["Emission"], out.inputs["Surface"])
+
+    mat.blend_method = 'OPAQUE'
+    mat.use_backface_culling = False
+    print(f"✓ Vertex-color (Emission/flat) material set up: {mat.name}")
+    return mat
+
+
 def load_obj_with_textures(filepath):
     """
-    Load an OBJ file and attempt to apply textures from the same directory.
-    Handles cases where MTL file is missing by searching for texture files.
-    
+    Load an OBJ file and apply colour data in this priority order:
+      1. Vertex colours from a matching <basename>_colors.json file
+      2. Texture image from the same directory (fallback)
+
     Args:
-        filepath: Path to the OBJ file
-        
+        filepath: Absolute path to the OBJ file
     Returns:
-        The loaded Blender object
+        The loaded Blender object, or None on failure
     """
     if not os.path.exists(filepath):
         print(f"Error: File not found: {filepath}")
         return None
-    
+
     print(f"Loading OBJ file: {filepath}")
-    
-    # Import the OBJ file with automatic material linking disabled
-    # so we can manually apply textures
     bpy.ops.import_scene.obj(filepath=filepath, use_smooth_groups=True)
-    
-    # Get the imported object(s)
+
     imported_objects = bpy.context.selected_objects
-    
     if not imported_objects:
         print("Error: No objects were imported")
         return None
-    
-    # Usually there's one main object, but we'll handle multiple
+
     obj = imported_objects[0]
     print(f"Loaded object: {obj.name} with {len(obj.data.vertices)} vertices")
-    
-    # Try to load textures from the same directory
-    obj_dir = os.path.dirname(filepath)
+
+    obj_dir      = os.path.dirname(filepath)
     obj_basename = os.path.splitext(os.path.basename(filepath))[0]
-    
-    print(f"\nSearching for textures in: {obj_dir}")
-    print(f"Object base name: {obj_basename}")
-    
-    # Look for common texture files with same base name
-    texture_patterns = [
-        f"{obj_basename}*.jpg",
-        f"{obj_basename}*.png",
-        f"{obj_basename}*.jpeg",
-        f"{obj_basename}*.bmp",
-        "*.jpg",
-        "*.png",
-        "*.jpeg",
-        "*.bmp",
-    ]
-    
+
+    # ── 1. Try vertex colours from JSON ─────────────────────────────────────
+    color_file = config.original_colors
+    if os.path.exists(color_file):
+        print(f"\n✓ Found vertex-color file: {os.path.basename(color_file)}")
+        ok = apply_vertex_colors_directly(obj, color_file)
+        if ok:
+            set_up_material_for_vertex_colors(obj)
+            print("✓ Vertex colours applied successfully")
+            return obj
+        else:
+            print("⚠ Vertex-colour application failed – falling back to texture image")
+    else:
+        print(f"  No _colors.json found ({os.path.basename(color_file)}), trying inline OBJ vertex colors …")
+
+        # ── 2. Try inline vertex colors (v x y z r g b) inside the OBJ ─────
+        inline_colors = extract_vertex_colors_from_obj_file(filepath)
+        if inline_colors:
+            print(f"✓ Found {len(inline_colors)} inline vertex colors in OBJ")
+            ok = apply_vertex_colors_from_list(obj, inline_colors)
+            if ok:
+                set_up_material_for_vertex_colors(obj)
+                print("✓ Inline OBJ vertex colours applied successfully")
+                return obj
+            else:
+                print("⚠ Inline vertex-colour application failed – falling back to texture image")
+        else:
+            print("  No inline vertex colors found in OBJ (no 'v x y z r g b' lines), searching for texture images …")
+
+    # ── 3. Fallback: texture image ───────────────────────────────────────────
     import glob
+    texture_patterns = [
+        f"{obj_basename}*.jpg", f"{obj_basename}*.png",
+        f"{obj_basename}*.jpeg", f"{obj_basename}*.bmp",
+        "*.jpg", "*.png", "*.jpeg", "*.bmp",
+    ]
     found_textures = []
-    
     for pattern in texture_patterns:
         matches = glob.glob(os.path.join(obj_dir, pattern))
         found_textures.extend(matches)
         if matches:
-            print(f"Found textures matching '{pattern}': {[os.path.basename(m) for m in matches]}")
-    
-    # Remove duplicates
+            print(f"  Found: {[os.path.basename(m) for m in matches]}")
     found_textures = list(set(found_textures))
-    
+
     if found_textures:
-        print(f"\n✓ Found {len(found_textures)} texture file(s)")
         texture_file = found_textures[0]
-        print(f"Using texture: {os.path.basename(texture_file)}")
-        
+        print(f"\n✓ Using texture image: {os.path.basename(texture_file)}")
         try:
-            # Load the image
             image = bpy.data.images.load(texture_file)
-            print(f"✓ Loaded image: {image.name}")
-            
-            # Get or create material
-            if obj.data.materials and len(obj.data.materials) > 0:
-                mat = obj.data.materials[0]
-                print(f"Using existing material: {mat.name}")
-            else:
-                mat = bpy.data.materials.new(name=f"{obj.name}_Material")
+            mat = obj.data.materials[0] if obj.data.materials else \
+                  bpy.data.materials.new(name=f"{obj.name}_Material")
+            if not obj.data.materials:
                 obj.data.materials.append(mat)
-                print(f"Created new material: {mat.name}")
-            
-            # Enable nodes for this material
+
             mat.use_nodes = True
-            
-            # Clear default nodes (optional, but cleaner)
             mat.node_tree.nodes.clear()
-            
-            # Create new node tree
             nodes = mat.node_tree.nodes
             links = mat.node_tree.links
-            
-            # Create nodes
-            tex_image_node = nodes.new(type='ShaderNodeTexImage')
-            tex_image_node.image = image
-            tex_image_node.label = "Image Texture"
-            
+
+            tex_node  = nodes.new(type='ShaderNodeTexImage');      tex_node.image = image
             bsdf_node = nodes.new(type='ShaderNodeBsdfPrincipled')
-            bsdf_node.label = "Principled BSDF"
-            
-            output_node = nodes.new(type='ShaderNodeOutputMaterial')
-            output_node.label = "Material Output"
-            
-            # Connect nodes: Image -> BSDF -> Output
-            links.new(tex_image_node.outputs['Color'], bsdf_node.inputs['Base Color'])
-            links.new(bsdf_node.outputs['BSDF'], output_node.inputs['Surface'])
-            
-            print(f"✓ Connected texture to material node tree")
-            
-            # Make sure the material is assigned to all faces
-            if obj.data.materials:
-                for face in obj.data.polygons:
-                    face.material_index = 0
-            
-            print(f"✓ Applied texture to all faces")
-            print(f"✓ Texture setup complete!")
-            
+            out_node  = nodes.new(type='ShaderNodeOutputMaterial')
+
+            links.new(tex_node.outputs['Color'], bsdf_node.inputs['Base Color'])
+            links.new(bsdf_node.outputs['BSDF'], out_node.inputs['Surface'])
+
+            for face in obj.data.polygons:
+                face.material_index = 0
+
+            print("✓ Texture image applied successfully")
         except Exception as e:
-            print(f"⚠ Warning: Could not apply texture: {e}")
-            import traceback
-            traceback.print_exc()
+            print(f"⚠ Could not apply texture image: {e}")
+            import traceback; traceback.print_exc()
     else:
-        print(f"⚠ No texture files found in directory: {obj_dir}")
-        print(f"Available files: {os.listdir(obj_dir)[:10]}")
-    
+        print(f"⚠ No colour data found in: {obj_dir}")
+        print(f"  Available files: {os.listdir(obj_dir)[:10]}")
+
     return obj
+
 
 def scale_object(obj, scale_factor):
     """
@@ -1180,23 +1352,25 @@ def align_objects_to_origin(obj):
 
 def setup_viewport_for_textures():
     """
-    Configure viewport shading to display textures and materials properly.
+    Configure viewport shading to display vertex colors with flat/unlit
+    appearance matching MeshLab:
+      - Material Preview mode
+      - Scene lights OFF (so the Emission shader is the only light source)
+      - World lighting OFF
     """
     try:
-        # Set viewport shading to Material Preview mode
         for area in bpy.context.screen.areas:
             if area.type == 'VIEW_3D':
                 for space in area.spaces:
                     if space.type == 'VIEW_3D':
-                        # Set to Material Preview shading (view_type = 'MATERIAL')
                         space.shading.type = 'MATERIAL'
-                        # Enable ambient occlusion for better visibility
-                        space.shading.use_scene_lights = True
-                        print("✓ Set viewport to Material Preview mode")
+                        # Disable scene/world lighting so Emission shows raw color
+                        space.shading.use_scene_lights = False
+                        space.shading.use_scene_world  = False
+                        print("✓ Set viewport to Material Preview (flat/unlit – matches MeshLab)")
                         break
     except Exception as e:
         print(f"Note: Could not set viewport shading: {e}")
-        print("You can manually set it by pressing 'Z' and selecting 'Material Preview'")
 
 
 # ============= Main Execution Code for Blender =============
