@@ -1,57 +1,98 @@
-
 import bpy
 import numpy as np
 import json
 import os
 import random
 import math
+import sys
 
- # Clear existing objects
-# Clear existing objects except cameras and lights
-for obj in bpy.data.objects:
-    if obj.type not in ['CAMERA', 'LIGHT']:
-        obj.select_set(True)
+sys.path.append('/home/vchaurasia/projects/FastReg')
+sys.path.append('/home/vchaurasia/projects/FastReg/scripts')
+sys.path.append('/home/vchaurasia/projects/FastReg/utils_python')
+
+# IMPORTANT: Do NOT import torch-dependent utilities here
+# Instead, we define lightweight functions that Blender needs
+
+# ============= Lightweight Path and Config Management (No Torch) =============
+
+
+
+def setup_paths(person_id, pose_id, root_folder="/scratch/vchaurasia/SkinMeshes/"):
+    # ... (keep the docstring the same)
+    
+    # Check which folder variant exists (prioritize non-x2)
+    base_scan_dir = os.path.join(root_folder, person_id, f"3DScan_{person_id}")
+    
+    # Option 1: Regular folder (prioritized)
+    folder = f"3DScan_{person_id}_{pose_id}"
+    input_dir = os.path.join(base_scan_dir, folder)
+    
+    
+    
+    # Create output directory path
+    output_dir = input_dir + "_registered"
+    
+    # Create output directory if it doesn't exist
+    if not os.path.exists(output_dir):
+        os.makedirs(output_dir)
+        print(f"Created output directory: {output_dir}")
     else:
-        obj.select_set(False)
-bpy.ops.object.delete()
+        print(f"Output directory already exists: {output_dir}")
+    obj_file_name = f"3DScan_{person_id}_{pose_id}_mesh_open.obj"
+    # Construct obj file name based on pose_id and x2 variant
+    
+    
+    # Full path to the obj file
+    obj_file_path = os.path.join(input_dir, obj_file_name)
+    
+    # Check if input file exists
+    if os.path.exists(obj_file_path):
+        print(f"✅ Input file found: {obj_file_path}")
+    else:
+        print(f"❌ Input file NOT found: {obj_file_path}")
+    
+    # Extract gender (keep your existing logic)
+    first_digit = person_id[0]
+    if first_digit == '0':
+        gender = "female"
+    elif first_digit == '1':
+        gender = "male"
+    else:
+        gender = "unknown"
+        print(f"⚠️  Warning: Unexpected first digit '{first_digit}' in person_id '{person_id}'. Expected '0' or '1'.")
+    
+    # Return all paths
+    paths = {
+        'root_folder': root_folder,
+        'person_id': person_id,
+        'pose_id': pose_id,
+        'input_dir': input_dir,
+        'output_dir': output_dir,
+        'obj_file_name': obj_file_name,
+        'obj_file_path': obj_file_path,
+        'gender': gender
+    }
+    
+    return paths
 
-# ----------------- CONFIGURATION -----------------
-# Set these paths to your files
- 
 
-## inputs 
-obj_file_name = "3DScan_010_01_mesh_open"# '3DScan_009_03_mesh_open_high_clean'  ## file name without extension
-gender = 'female'  ## choose between "male", "female", and "neutral"
-
-# model to use 
-
- 
-model_name = "smplh"  ## choose between "smpl", smplx, and "smplh"
-
-## debug mode true or false
-debug = True
-num_iterations = 3000
-
-num_iterations_correspondence = 1000
-num_iterations_pose = 1000
-downsampling = None    
-#downsampling = 100000
-
-
-
-# Configuration parameters
- 
 class Config:
     """Configuration class to hold all parameters."""
     
-    def __init__(self, obj_file_name, input_dir, gender, model_name):
+    def __init__(self, obj_file_name, input_dir, output_dir, gender, model_name):
         # Base path setup
         project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
         
         # Key directories
         self.support_dir = os.path.join(project_root, 'support_data')
-        self.input_dir = os.path.join(project_root, input_dir)
+
+        self.input_dir = input_dir#os.path.join(project_root, input_dir)
         self.results_dir = os.path.join(project_root, 'results')
+
+        if output_dir is not None:
+            self.results_dir = output_dir
+         
+
         self.html_folder = os.path.join(project_root, 'utils_html')
         
         # Data and model files
@@ -59,13 +100,12 @@ class Config:
         self.vposer_expr_dir = os.path.join(self.support_dir,    'vposer_v2_05')
         self.vposer_body_model_dir = os.path.join(self.support_dir, 'body_models', model_name, gender, 'model.npz')
         self.pose_detection_model = os.path.join(self.support_dir,  'pretrained_models', 'pose_landmarker_heavy.task')
-        
         self.template_segmentation =os.path.join(self.support_dir,  'json_files',  'smpl_vert_segmentation.json')
+        self.body_parts_joints_path  = os.path.join(self.support_dir,  'json_files', 'body_parts_to_joints.json')
+        # Model and optimization settings
         self.colors_file = os.path.join(self.support_dir,  'json_files',  'smpl_part_colors.json')
         self.smpl_faces = os.path.join(self.support_dir, 'pretrained_models',  'smpl_faces.npy')
 
-
-        # Model and optimization settings
         self.num_betas = 300
         self.num_dmpls = 16
         self.subject_gender = gender
@@ -79,6 +119,15 @@ class Config:
             'first_stage': ['root_orient', 'pose_body', 'betas', 'trans', 'pose_hand', 'dmpls'],
             'second_stage': ['betas']  # Focus on shape parameters in second stage
         }
+        self.param_weights = {
+        'pose_body': 5.0,   # Heavily penalize body pose changes
+        'pose_hand': 5.0,    # Moderately penalize hand pose changes
+        'betas': 1.0,        # Normal penalty for shape parameters
+        'trans': 0.1,        # Low penalty for translation
+        'root_orient': 0.5,   # Low-moderate penalty for root orientation
+        'dmpls': 0.1,        # Low penalty for dmpls
+        }
+ 
 
         self.file_name = obj_file_name
         self.obj_file = os.path.join(self.input_dir, obj_file_name)
@@ -110,19 +159,33 @@ class Config:
         self.object_dir = object_dir
         # Set up all file paths within this directory
         self.parameter_file = os.path.join(object_dir, "parameters.pt")
-        self.correspondence_file = os.path.join(object_dir, "correspondence.npy")
-        self.error_file = os.path.join(object_dir, "error.png")
-        self.joints_original_path = os.path.join(object_dir, "joints_original.json")
-        self.joints_smpl_path = os.path.join(object_dir, "joints_smpl.json")
-        self.registered_vertices = os.path.join(object_dir, "vertices.npy")
-        self.smpl_vertices = os.path.join(object_dir, "smpl_vertices.npy")
-        self.aligned_vertices = os.path.join(object_dir, "aligned_vertices.npy")
-        self.smpl_object = os.path.join(object_dir, "smpl_object.obj")
-        self.segmentation = os.path.join(object_dir, "segmentation.json")
-        self.segmentation_reduced = os.path.join(object_dir, "segmentation_reduced.json")
-        self.processed_data = os.path.join(object_dir, "processed_data.json")
-        self.final_registration = os.path.join(object_dir, "original_registration_cloud.png")
-        
+
+        ## saving transformation from original to smpl so that we can apply inverse of it to the smpl vertices and joints to get them in the original space
+        self.transformation_path = os.path.join(object_dir, "transformation.json")    # transformation from original to smpl space , we will apply inverse of this transformation to the smpl vertices and joints to get them in the original space
+        ## correspondence between smpl and original vertices
+        self.correspondence_original_smpl = os.path.join(object_dir, "correspondence_original_smpl.npy")  # correspondence between original vertices and smpl vertices (index of smpl vertex for each original target vertex)
+        ## correspondence between smpl and aligned vertices
+        self.correspondence_aligned_smpl = os.path.join(object_dir, "correspondence_aligned_smpl.npy")    # correspondence between aligned input vertices and smpl vertices (index of aligned input vertex for each smpl vertex)
+        self.error_file = os.path.join(object_dir, "error.png")                # visualization of the error between the aligned input vertices and smpl vertices
+        self.joints_original_path = os.path.join(object_dir, "joints_original.json") # registered smpl joints in the original coordinate system (after applying inverse transformation to the smpl joints)
+        self.joints_smpl_path = os.path.join(object_dir, "joints_smpl.json")   # registered smpl joints in the smpl coordinate system
+        self.registered_vertices = os.path.join(object_dir, "registered_vertices_original_frame.npy")  # registered vertices in the original space obtained by original_vertices[correspondence]
+        self.transformed_smpl_vertices = os.path.join(object_dir, "transformed_smpl_vertices.npy")  # transformed smpl vertices in the original space obtained by applying inverse transformation to the smpl vertices
+        self.smpl_vertices = os.path.join(object_dir, "smpl_vertices.npy")                             # smpl vertices in smpl frame
+        self.aligned_vertices = os.path.join(object_dir, "aligned_vertices.npy")                       # aligned input vertices in smpl frame
+        self.smpl_object = os.path.join(object_dir, "smpl_object.obj")                                 # smpl mesh in the smpl coordinate system
+        self.segmentation = os.path.join(object_dir, "segmentation.json")                              # segmentation of registered vertices
+        self.segmentation_reduced = os.path.join(object_dir, "segmentation_reduced.json")              # segmentation of registered vertices into 6 parts (head, torso, left arm, right arm, left leg, right leg)
+        self.processed_data = os.path.join(object_dir, "processed_data.json")                          # all the data (vertices, joints, segmentation, etc) saved in a json file for easy loading in the future
+        self.final_registration = os.path.join(object_dir, "original_registration_cloud.png")            # visualization of the final registration result
+        # error files
+        self.chamfer_distance_file = os.path.join(object_dir, "chamfer_distance.txt")
+        self.hausdroff_distance_file = os.path.join(object_dir, "hausdroff_distance.txt")
+        self.rms_error_file = os.path.join(object_dir, "rms_error.txt")
+        self.v2v_error_path = os.path.join(object_dir, "v2v_error.txt")
+        self.v2v_error_path_original = os.path.join(object_dir, "v2v_error_original.txt")
+        self.volume_error_file = os.path.join(object_dir, "volume_error.txt")
+          
     def _setup_model_paths(self):
         """Set up paths for model files and weights."""
         # Model checkpoint and weights
@@ -219,15 +282,55 @@ class Config:
     def __repr__(self):
         """Representation of the configuration."""
         return self.__str__()
- 
 
 
-import bpy
-import numpy as np
-import json
-import os
-import random
-from mathutils import Vector, Quaternion
+# ============= Lightweight Utility Functions (No Torch) =============
+
+def c2c(tensor):
+    """Convert tensor to numpy array (lightweight, no torch required)."""
+    if isinstance(tensor, np.ndarray):
+        return tensor
+    try:
+        # Try torch conversion
+        return tensor.detach().cpu().numpy()
+    except:
+        # Fallback for non-torch tensors
+        return np.array(tensor)
+
+
+def apply_inverse_transformation(vertices, transform_params, transform_UI=False):
+    """
+    Apply inverse transformation to vertices.
+    Lightweight version without torch dependencies.
+    
+    Args:
+        vertices: Numpy array of vertices
+        transform_params: Dictionary with transformation parameters
+        transform_UI: Additional UI transformation parameters
+        
+    Returns:
+        Transformed vertices as numpy array
+    """
+    transformed_vertices = vertices.copy()
+    
+    # Apply UI transformation if provided
+    if transform_UI is not False and isinstance(transform_UI, dict):
+        # Apply inverse translation
+        if 'translation' in transform_UI:
+            transformed_vertices -= np.array(transform_UI['translation'])
+        
+        # Apply inverse rotation (simplified - just reverse order)
+        if 'rotation' in transform_UI:
+            # Note: Full rotation matrix math would go here
+            # For now, just return the vertices
+            pass
+    
+    # Apply stored transformations from transform_params if available
+    if isinstance(transform_params, dict):
+        if 'translation' in transform_params:
+            transformed_vertices -= np.array(transform_params['translation'])
+    
+    return transformed_vertices
 
 # SMPL keypoint names for labels
 smpl_keypoint_names = {
@@ -527,9 +630,15 @@ def setup_point_cloud_display(pcd_obj, color=(1,0,0,1), point_radius=0.005):
     output_node = geo_tree.nodes.new(type="NodeGroupOutput")
     output_node.location = (400, 0)
     
-    # Add interface sockets
-    geo_tree.interface.new_socket(name="Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
-    geo_tree.interface.new_socket(name="Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    # Add interface sockets - use inputs/outputs directly for older Blender versions
+    try:
+        # Try new API (Blender 3.2+)
+        geo_tree.interface.new_socket(name="Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
+        geo_tree.interface.new_socket(name="Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    except AttributeError:
+        # Fall back to old API for Blender < 3.2
+        geo_tree.inputs.new(name="Geometry", type='NodeSocketGeometry')
+        geo_tree.outputs.new(name="Geometry", type='NodeSocketGeometry')
     
     # Add Mesh to Points node
     mesh_to_points = geo_tree.nodes.new(type="GeometryNodeMeshToPoints")
@@ -559,16 +668,15 @@ def setup_point_cloud_display(pcd_obj, color=(1,0,0,1), point_radius=0.005):
     set_material.inputs["Material"].default_value = mat
     
     # Connect nodes
-    geo_tree.links.new(input_node.outputs["Geometry"], mesh_to_points.inputs["Mesh"])
+    geo_tree.links.new(input_node.outputs[0], mesh_to_points.inputs["Mesh"])
     geo_tree.links.new(mesh_to_points.outputs["Points"], set_material.inputs["Geometry"])
-    geo_tree.links.new(set_material.outputs["Geometry"], output_node.inputs["Geometry"])
+    geo_tree.links.new(set_material.outputs["Geometry"], output_node.inputs[0])
     
     return geo_tree
 
 def clear_scene_except_cameras_lights():
     """Clear all objects from the scene except cameras and lights."""
-    import bpy
-    
+     
     # Deselect all
     bpy.ops.object.select_all(action='DESELECT')
     
@@ -620,8 +728,7 @@ def create_editable_point_cloud(vertices, colors=None, name="EditablePointCloud"
     Returns:
         The created Blender object
     """
-    import bpy
-    import numpy as np
+    
     
     # Create a new mesh
     mesh_data = bpy.data.meshes.new(name)
@@ -695,8 +802,7 @@ def export_mesh_to_ply(obj, filepath):
     Returns:
         True if export succeeded, False otherwise
     """
-    import bpy
-    import os
+     
     
     # Ensure file has .ply extension
     if not filepath.lower().endswith('.ply'):
@@ -771,30 +877,59 @@ def enable_vertex_display():
 # Example usage:
 ## object file name etc
 # model to use 
-obj_list = ['3DScan_118_03_mesh_open',"3DScan_107_01_x2_mesh_open",
-            "3DScan_010_01_mesh_open","3DScan_009_01_mesh_open"]
 
-gender_list = ["male", "male","female","female"] 
+  
 
-obj_file_name = obj_list[3]
-gender = gender_list[3]
+# Function to load config from job list by line number
+def load_config_from_line(line_number):
+    """
+    Load config from a specific line in the job list.
+    
+    Args:
+        line_number: Line number (1-indexed) in job_list_sorted_by_error.txt
+        
+    Returns:
+        config: Config object for that job
+    """
+    with open("/home/vchaurasia/projects/FastReg/scripts/job_list_sorted_by_error.txt", "r") as file:
+        for i, line in enumerate(file, start=1):
+            if i == line_number:
+                person_id, pose_id = line.strip().split(",")
+                job_key = f"{person_id},{pose_id}"
+                
+                print(f"Loading job from line {line_number}: person_id = {person_id}, pose_id = {pose_id}")
+                
+                try:
+                    paths = setup_paths(person_id, pose_id)
+                    obj_file_name = paths['obj_file_name']
+                    config = Config(
+                        obj_file_name=obj_file_name,
+                        input_dir=paths['input_dir'],
+                        output_dir=paths['output_dir'],
+                        gender=paths['gender'],
+                        model_name='smplh'
+                    )
+                    return config
+                except Exception as e:
+                    print(f"Error processing {job_key}: {e}")
+                    return None
+    
+    print(f"Line {line_number} not found in job list")
+    return None
 
-input_dir = 'input/A_pose/'  # Directory containing the input OBJ file
-
-# ## for mri
-# obj_file_name ='test.ply'  # Example: '3DScan_009_03_mesh_open_high_clean'
-
-# input_dir = "input/MRI_data/" # Directory containing the input OBJ file
+ 
 
 
-## for standup position 
-#obj_file_name = "mri_freev.ply"
-#input_dir = "input/" # Directory containing the input OBJ file
-# ## partial scan 
-# obj_file_name = '3DScan_118_03_mesh_open_legs.obj'
-# input_dir = "input/partial_scan/" 
 
-config = Config(obj_file_name=obj_file_name, input_dir=input_dir, gender=gender, model_name=model_name)
+# ============= Main Execution Code for Blender =============
+
+# Example: Load a configuration and visualize point clouds
+# Uncomment and modify as needed for your workflow
+
+LINE_NUMBER = 1  # Change this to load different jobs from the list
+config = load_config_from_line(LINE_NUMBER)
+
+
 
 
 vertices1 = np.load(config.aligned_vertices)

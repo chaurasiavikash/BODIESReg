@@ -242,11 +242,11 @@ def compare_error_frames(error_original_frame, config=None, job_name=""):
     return stats
 
 # Load config from line number (change this to desired line)
-LINE_NUMBER =1# Change this to the line number you want to process
+LINE_NUMBER =52# Change this to the line number you want to process
 config = load_config_from_line(LINE_NUMBER)
 
 
-
+#best cases for four categories, 167, 165, 55, 52
 # specifiy the path of the input mesh 
  
 def main():
@@ -306,7 +306,7 @@ def main():
     
     smpl_transformed_vertices = smpl_transformed_vertices - smpl_transformed_vertices[0] + original_registered_vertices[0]  ## this is the original registered centroid which is the same as the original centroid. We want to align the centroids of the smpl transformed vertices and the original registered vertices, so we will shift the smpl transformed vertices by the difference between the two centroids.
 
-
+    save_vertices_numpy(smpl_transformed_vertices, config.transformed_smpl_vertices)
     visualize_two_point_clouds_stable(original_registered_vertices, smpl_transformed_vertices,m = 20, shift_distance=0)
 
 
