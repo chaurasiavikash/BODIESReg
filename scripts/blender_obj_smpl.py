@@ -1016,63 +1016,103 @@ def extract_vertex_colors_from_obj_file(filepath):
     return vertex_colors
 
 
+def get_vertex_colors_in_memory(input_obj_path):
+    """
+    Extract vertex colors from an OBJ file using Open3D and return them
+    in-memory as a list of [R, G, B] floats in 0-1 range.
+    Preserves the exact same logic as the JSON-based workflow.
+
+    Args:
+        input_obj_path (str): Path to the input OBJ file
+    Returns:
+        list of [R, G, B] floats, or [] on failure
+    """
+    if not os.path.isfile(input_obj_path):
+        print(f"Error: Input file not found: {input_obj_path}")
+        return []
+
+    try:
+        print(f"Loading mesh: {input_obj_path}")
+        mesh = o3d.io.read_triangle_mesh(input_obj_path)
+
+        if not mesh.has_vertex_colors():
+            print("Mesh does not have vertex colors. Trying manual OBJ parsing …")
+            colors = extract_vertex_colors_from_obj(input_obj_path)
+            if not colors:
+                print("Could not extract vertex colors.")
+                return []
+            return colors  # already a list of [R, G, B]
+        else:
+            print(f"Mesh has {len(mesh.vertices)} vertices with colors")
+            return np.asarray(mesh.vertex_colors).tolist()  # list of [R, G, B]
+
+    except Exception as e:
+        print(f"Error extracting vertex colors: {e}")
+        return []
+
+
+def get_vertex_colors_in_memory(input_obj_path):
+    """
+    Extract vertex colors from an OBJ file and return them as a list – no
+    file is written to disk.  Uses the same logic as extract_vertex_colors:
+      1. Open3D (preferred)
+      2. Manual 'v x y z r g b' line parsing (fallback)
+
+    Args:
+        input_obj_path: Absolute path to the OBJ file
+    Returns:
+        List of [R, G, B] floats in 0-1 range, or [] on failure
+    """
+    if not os.path.isfile(input_obj_path):
+        print(f"Error: Input file not found: {input_obj_path}")
+        return []
+    try:
+        print(f"Loading mesh for in-memory color extraction: {input_obj_path}")
+        mesh = o3d.io.read_triangle_mesh(input_obj_path)
+        if mesh.has_vertex_colors():
+            print(f"  Open3D: {len(mesh.vertices)} vertices with colors")
+            return np.asarray(mesh.vertex_colors).tolist()
+        else:
+            print("  Open3D: no vertex colors – falling back to manual OBJ parse")
+    except Exception as e:
+        print(f"  Open3D failed ({e}) – falling back to manual OBJ parse")
+
+    colors = extract_vertex_colors_from_obj(input_obj_path)
+    if colors:
+        print(f"  Manual parse: {len(colors)} vertex colors found")
+    else:
+        print("  Manual parse: no vertex colors found")
+    return colors
+
+
 def extract_vertex_colors(input_obj_path, output_color_path=None):
     """
     Extract vertex colors from an OBJ file using Open3D and save them to a file.
-    
+    (Kept for backward-compatibility; prefer get_vertex_colors_in_memory().)
+
     Args:
         input_obj_path (str): Path to the input OBJ file
         output_color_path (str, optional): Path to save the color data
-            If None, uses the same name as the input file with .colors.json extension
-            
     Returns:
         bool: True if successful, False otherwise
     """
-    # Check if the file exists
     if not os.path.isfile(input_obj_path):
         print(f"Error: Input file not found: {input_obj_path}")
         return False
-    
-    # Set default output path if not provided
+
     if output_color_path is None:
         output_dir = os.path.dirname(input_obj_path)
         base_name = os.path.splitext(os.path.basename(input_obj_path))[0]
         output_color_path = os.path.join(output_dir, f"{base_name}.colors.json")
-    
-    try:
-        # Load the mesh with Open3D
-        print(f"Loading mesh: {input_obj_path}")
-        mesh = o3d.io.read_triangle_mesh(input_obj_path)
-        
-        # Check if the mesh has vertex colors
-        if not mesh.has_vertex_colors():
-            print(f"Mesh does not have vertex colors. Will try to extract them another way.")
-            
-            # Try to read vertex colors directly from the OBJ file
-            # This is a fallback in case Open3D doesn't detect the colors
-            colors = extract_vertex_colors_from_obj(input_obj_path)
-            
-            if colors is None or len(colors) == 0:
-                print("Could not extract vertex colors.")
-                return False
-                
-            # Convert the colors to numpy array for saving
-            color_array = np.array(colors)
-        else:
-            # Get vertex colors as a numpy array
-            print(f"Mesh has {len(mesh.vertices)} vertices with colors")
-            color_array = np.asarray(mesh.vertex_colors)
-        
-        # Save the color data to a file
-        print(f"Saving vertex colors to: {output_color_path}")
-        save_colors_to_file(output_color_path, color_array)
-        
-        print(f"Successfully extracted and saved vertex colors.")
-        return True
-        
-    except Exception as e:
-        print(f"Error extracting vertex colors: {e}")
+
+    colors = get_vertex_colors_in_memory(input_obj_path)
+    if not colors:
         return False
+
+    print(f"Saving vertex colors to: {output_color_path}")
+    save_colors_to_file(output_color_path, np.array(colors))
+    print("Successfully extracted and saved vertex colors.")
+    return True
 
 def extract_vertex_colors_from_obj(obj_file_path):
     """
@@ -1282,8 +1322,10 @@ def set_up_material_for_vertex_colors(obj):
 def load_obj_with_textures(filepath):
     """
     Load an OBJ file and apply colour data in this priority order:
-      1. Vertex colours from a matching <basename>_colors.json file
+      1. Vertex colours extracted in-memory (Open3D / manual parse)
       2. Texture image from the same directory (fallback)
+
+    No intermediate JSON file is written or read.
 
     Args:
         filepath: Absolute path to the OBJ file
@@ -1303,15 +1345,17 @@ def load_obj_with_textures(filepath):
         return None
 
     obj = imported_objects[0]
-    
 
-    # ── 1. Try vertex colours from JSON ─────────────────────────────────────
-    
-    extract_vertex_colors(config.obj_file, config.original_colors)
-    color_file = config.original_colors
-    if os.path.exists(color_file):
-        print(f"\n✓ Found vertex-color file: {os.path.basename(color_file)}")
-        ok = apply_vertex_colors_directly(obj, color_file)
+    # Derive directory / basename early – used by both colour paths and the
+    # texture-image fallback.
+    obj_dir      = os.path.dirname(os.path.abspath(filepath))
+    obj_basename = os.path.splitext(os.path.basename(filepath))[0]
+
+    # ── 1. Try vertex colours (in-memory, no JSON round-trip) ───────────────
+    colors = get_vertex_colors_in_memory(filepath)
+    if colors:
+        print(f"✓ Extracted {len(colors)} vertex colours in-memory")
+        ok = apply_vertex_colors_from_list(obj, colors)
         if ok:
             set_up_material_for_vertex_colors(obj)
             print("✓ Vertex colours applied successfully")
@@ -1319,23 +1363,9 @@ def load_obj_with_textures(filepath):
         else:
             print("⚠ Vertex-colour application failed – falling back to texture image")
     else:
-        print(f"  No _colors.json found ({os.path.basename(color_file)}), trying inline OBJ vertex colors …")
+        print("  No vertex colours found in OBJ – searching for texture images …")
 
-        # ── 2. Try inline vertex colors (v x y z r g b) inside the OBJ ─────
-        inline_colors = extract_vertex_colors_from_obj_file(filepath)
-        if inline_colors:
-            print(f"✓ Found {len(inline_colors)} inline vertex colors in OBJ")
-            ok = apply_vertex_colors_from_list(obj, inline_colors)
-            if ok:
-                set_up_material_for_vertex_colors(obj)
-                print("✓ Inline OBJ vertex colours applied successfully")
-                return obj
-            else:
-                print("⚠ Inline vertex-colour application failed – falling back to texture image")
-        else:
-            print("  No inline vertex colors found in OBJ (no 'v x y z r g b' lines), searching for texture images …")
-
-    # ── 3. Fallback: texture image ───────────────────────────────────────────
+    # ── 2. Fallback: texture image ───────────────────────────────────────────
     import glob
     texture_patterns = [
         f"{obj_basename}*.jpg", f"{obj_basename}*.png",
@@ -1487,7 +1517,8 @@ def setup_viewport_for_textures():
 # Delete the default cube
 delete_cube()
 
-LINE_NUMBER = 167  # Change this to load different jobs from the list
+LINE_NUMBER = 55# Change this to load different jobs from the list 
+#best cases for four categories, 167, 165, 55, 52
 config = load_config_from_line(LINE_NUMBER)
 
 # Load and scale the OBJ file with textures FIRST (to get its orientation)
