@@ -58,7 +58,7 @@ def main():
     body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
     
 
-    #bm, body_params, smpl_vertices0 = load_MRI_parameters(config)
+    bm, body_params, smpl_vertices0 = load_MRI_parameters(config)
 
     # body_params = torch.load(config.parameter_file)
     # body_output = bm(**body_params)

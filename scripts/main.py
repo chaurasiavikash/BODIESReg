@@ -265,7 +265,7 @@ def main(config):
 ### main function completed, now we define the input output dirs and file names etc and call the main funciton 
 
 input_dir = "/home/vikash/Documents/FastReg/input/A_pose/"
-obj_file_name = 's02_Grab_1_person0_frame0.ply'
+#obj_file_name = 's02_Grab_1_person0_frame0.ply'
 
 obj_file_name = '3DScan_009_01_mesh_open_low.obj'
 output_dir = "~/Desktop/"
@@ -283,7 +283,7 @@ model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
  
 
 # Debug mode and iteration settings
-verbose = 0  # Set to True for verbose output, False for silent
+verbose = 1  # Set to True for verbose output, False for silent
 num_iterations = 1000  # Number of registration iterations
 
 # Downsampling settings for point cloud optimization
