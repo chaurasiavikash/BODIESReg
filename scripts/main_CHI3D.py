@@ -5,7 +5,7 @@ import sys
 #sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'utils_python')))
 
 
-from utils_python.utils_main import *
+from utils_python.utils_main_backup import *
 from utils_python.utils_pose_correction import *
 #from utils_python.utils_slrum import *
  
@@ -20,6 +20,7 @@ OBJ_FILE_LIST       = '/home/vikash/Documents/imar_project/obj_file_list.txt'
 PROCESSED_FILES_LOG = '/home/vikash/Documents/imar_project/processed_files.txt'
 GENDER              = 'neutral'   # change to 'male' / 'female' if needed
 BATCH_SIZE          = 50          # number of files to process per run
+num_iterations      = 4000        # optimisation iterations per file
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Global config placeholder – will be set per file inside the batch loop
@@ -36,6 +37,7 @@ config = None
  
 def main():
     # Load model
+    verbose = False
     bm, faces = load_body_model(config)
     
 
@@ -50,10 +52,10 @@ def main():
     #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
 
     print("template prepared")
-    ### downsampling the original mesh if requested 
-    if(downsampling is not None):
-        downsample_mesh(config.obj_file,downsampling,config.downsampled_file)
-        config.obj_file = config.downsampled_file
+    # ### downsampling the original mesh if requested 
+    # if(downsampling is not None):
+    #     downsample_mesh(config.obj_file,downsampling,config.downsampled_file)
+    #     config.obj_file = config.downsampled_file
 
 
     ### 2. Align the input mesh to the template mesh  
@@ -277,7 +279,7 @@ def main():
 
     ## new target vertices
     original_target_vertices = original_vertices[correspondence]
-    smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=True)
+    smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=False)
                     
     print("Correspondence saved as correspondence.npy")
     # Evaluate quality
@@ -310,8 +312,9 @@ def main():
  
 
    
-if __name__ == "__main__":
-    main()
+# main() is called per-file by the batch loop below – do not call it directly here.
+# if __name__ == "__main__":
+#     main()
 
 
 
@@ -340,7 +343,11 @@ def aggressive_gpu_cleanup():
 # Load the full file list
 try:
     with open(OBJ_FILE_LIST, 'r') as f:
-        all_files = [line.strip() for line in f if line.strip()]
+        # Ensure every entry has the .obj extension
+        all_files = [
+            (line.strip() if line.strip().endswith('.obj') else line.strip() + '.obj')
+            for line in f if line.strip()
+        ]
     print(f"Total files in master list : {len(all_files)}")
 except FileNotFoundError:
     print(f"Error: {OBJ_FILE_LIST} not found")
@@ -363,7 +370,7 @@ print(f"Remaining         : {remaining}")
 
 if remaining == 0:
     print("✅ All files have been processed. Nothing to do.")
-    exit(0)
+    sys.exit(99)   # exit code 99 = sentinel "all done" for the shell runner
 
 # Take the next BATCH_SIZE files
 batch_files = unused_files[:BATCH_SIZE]
@@ -409,6 +416,10 @@ for i, obj_file_name in enumerate(batch_files, 1):
         processing_time = file_end_time - file_start_time
         successful_files.append(obj_file_name)
 
+        # ── Write to log immediately so progress survives interruptions ──
+        with open(PROCESSED_FILES_LOG, 'a') as _log:
+            _log.write(obj_file_name + '\n')
+
         print(f"✓ SUCCESS: {obj_file_name} (took {processing_time:.1f}s)")
 
         # Time estimation
@@ -448,13 +459,7 @@ for i, obj_file_name in enumerate(batch_files, 1):
 
         time.sleep(0.5)
 
-# ── Append successful files to the persistent processed-files log ─────────────
-if successful_files:
-    with open(PROCESSED_FILES_LOG, 'a') as f:
-        for file_name in successful_files:
-            f.write(file_name + '\n')
-    print(f"\n📝 Appended {len(successful_files)} file(s) to {PROCESSED_FILES_LOG}")
-
+# ── End of batch ─────────────────────────────────────────────────────────────
 print("\n" + "="*60)
 print("🎉 BATCH PROCESSING COMPLETE!")
 print("="*60)

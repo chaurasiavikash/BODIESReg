@@ -24,15 +24,23 @@ def load_body_model_for_vposer(config, comp_device):
     """
     # Construct paths to model files
     bm_fname = osp.join(config.support_dir, f'body_models/{config.model_name}/{config.subject_gender}/model.npz')
-    dmpl_fname = osp.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
-    
-    # Load body model
-    body_model = BodyModel(
-        bm_fname=bm_fname, 
-        num_betas=10, 
-        num_dmpls=8, 
-        dmpl_fname=dmpl_fname
-    ).to(comp_device)
+
+    # DMPLs are only supported by SMPL/SMPLH – skip for smplx
+    if config.model_name == 'smplx':
+        body_model = BodyModel(
+            bm_fname=bm_fname,
+            num_betas=16,
+            num_dmpls=None,
+            dmpl_fname=None
+        ).to(comp_device)
+    else:
+        dmpl_fname = osp.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
+        body_model = BodyModel(
+            bm_fname=bm_fname, 
+            num_betas=10, 
+            num_dmpls=8, 
+            dmpl_fname=dmpl_fname
+        ).to(comp_device)
     
      
     
@@ -61,9 +69,11 @@ def load_amass_parameters_for_vposer(config,  comp_device):
         'pose_body': torch.Tensor(bdata['poses'][0:1, 3:66]).to(comp_device),          # Body joint rotations
         'pose_hand': torch.Tensor(bdata['poses'][0:1, 66:]).to(comp_device),           # Hand joint rotations
         'trans': torch.Tensor(bdata['trans'][0:1]).to(comp_device),                    # Global body translation
-        'betas': torch.Tensor(bdata['betas'][:10]).unsqueeze(0).to(comp_device),  # Body shape parameters
-        'dmpls': torch.Tensor(bdata['dmpls'][0:1, :16]).to(comp_device)  # Soft tissue dynamics
+        'betas': torch.Tensor(bdata['betas'][:16]).unsqueeze(0).to(comp_device),  # Body shape parameters
     }
+    # DMPLs only for SMPL/SMPLH – smplx doesn't support them
+    if config.model_name != 'smplx' and 'dmpls' in bdata:
+        body_params['dmpls'] = torch.Tensor(bdata['dmpls'][0:1, :16]).to(comp_device)  # Soft tissue dynamics
     
      
     

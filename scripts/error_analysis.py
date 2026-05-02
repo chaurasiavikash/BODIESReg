@@ -1,98 +1,105 @@
 import os
 import sys
 import numpy as np
+import csv
 
-sys.path.append('/home/vchaurasia/projects/FastReg')
-sys.path.append('/home/vchaurasia/projects/FastReg/scripts')
-sys.path.append('/home/vchaurasia/projects/FastReg/utils_python')
+from utils_python.utils_main_backup import *
 
-from utils_python.utils_main import *
-from utils_python.utils_pose_correction import *
-from utils_python.utils_slrum import *
+# ── Paths (mirror main_CHI3D.py) ─────────────────────────────────────────────
+INPUT_DIR           = '/home/vikash/Documents/imar_project/colored_meshes_obj'
+OUTPUT_DIR          = '/home/vikash/Documents/imar_project/colored_meshes_obj_registered'
+PROCESSED_FILES_LOG = '/home/vikash/Documents/imar_project/processed_files.txt'
+GENDER              = 'neutral'
+MODEL_NAME          = 'smplx'
 
-# Store results with job key and error statistics
+# Output files saved alongside the processed log
+IMAR_DIR                  = os.path.dirname(PROCESSED_FILES_LOG)
+SORTED_LIST_PATH          = os.path.join(IMAR_DIR, 'processed_files_sorted_by_error.txt')
+ERROR_REPORT_PATH         = os.path.join(IMAR_DIR, 'error_analysis_report.csv')
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Load the processed file list ─────────────────────────────────────────────
+if not os.path.exists(PROCESSED_FILES_LOG):
+    print(f"ERROR: Processed files log not found: {PROCESSED_FILES_LOG}")
+    sys.exit(1)
+
+with open(PROCESSED_FILES_LOG, 'r') as f:
+    processed_files = [line.strip() for line in f if line.strip()]
+
+print(f"Files to analyse: {len(processed_files)}")
+
+# ── Compute per-file errors ───────────────────────────────────────────────────
 results = []
 
-# Process all jobs in the list
-with open("./scripts/job_list.txt", "r") as file:
-    for line in file:
-        person_id, pose_id = line.strip().split(",")
-        job_key = f"{person_id},{pose_id}"
+for obj_file_name in processed_files:
+    print(f"  Processing: {obj_file_name}", end=' ... ')
 
-        print(f"Processing job: person_id = {person_id}, pose_id = {pose_id}")
+    try:
+        config = Config(
+            obj_file_name=obj_file_name,
+            input_dir=INPUT_DIR,
+            output_dir=OUTPUT_DIR,
+            gender=GENDER,
+            model_name=MODEL_NAME
+        )
 
-        try:
-            paths = setup_paths(person_id, pose_id)
-            obj_file_name = paths['obj_file_name']
-            config = Config(
-                obj_file_name=obj_file_name,
-                input_dir=paths['input_dir'],
-                output_dir=paths['output_dir'],
-                gender=paths['gender'],
-                model_name='smplh'
-            )
+        # Load pre-computed v2v error (saved by the pipeline)
+        per_vertex_error = 1000*np.loadtxt(config.v2v_error_path_original)  # [N] per-vertex errors
 
-            # Load error data
-            v2v_error = np.loadtxt(config.v2v_error_path_original)    # error in the original frame
-            
-            # Compute statistics
-            mean_error = np.mean(v2v_error)
-            std_error = np.std(v2v_error)
-            max_error = np.max(v2v_error)
-            min_error = np.min(v2v_error)
-            
-            results.append({
-                'job_key': job_key,
-                'mean_error': mean_error,
-                'std_error': std_error,
-                'max_error': max_error,
-                'min_error': min_error
-            })
-            
-            print(f"  Mean error: {mean_error:.6f}, Std: {std_error:.6f}, Max: {max_error:.6f}")
+        mean_error = float(np.mean(per_vertex_error))
+        std_error  = float(np.std(per_vertex_error))
+        max_error  = float(np.max(per_vertex_error))
+        min_error  = float(np.min(per_vertex_error))
 
-        except Exception as e:
-            print(f"Error processing {job_key}: {e}")
+        results.append({
+            'file':       obj_file_name,
+            'mean_error': mean_error,
+            'std_error':  std_error,
+            'max_error':  max_error,
+            'min_error':  min_error,
+        })
+        print(f"mean={mean_error:.5f}  std={std_error:.5f}  max={max_error:.5f}")
 
-# Sort results by max error (descending order)
-results_sorted = sorted(results, key=lambda x: x['max_error'], reverse=True)
+    except Exception as e:
+        print(f"SKIPPED ({e})")
 
-# Save sorted job list
-with open("./scripts/job_list_sorted_by_error.txt", "w") as f:
-    for result in results_sorted:
-        f.write(f"{result['job_key']}\n")
+print(f"\nSuccessfully analysed: {len(results)}/{len(processed_files)} files")
 
-# Print summary statistics
-print("\n" + "="*80)
-print("SUMMARY STATISTICS")
-print("="*80)
+# ── Sort by mean error (descending – worst first) ────────────────────────────
+results_sorted = sorted(results, key=lambda x: x['mean_error'], reverse=True)
 
-all_mean_errors = [r['mean_error'] for r in results_sorted]
-all_std_errors = [r['std_error'] for r in results_sorted]
-all_max_errors = [r['max_error'] for r in results_sorted]
+# ── Save sorted file list ────────────────────────────────────────────────────
+with open(SORTED_LIST_PATH, 'w') as f:
+    for r in results_sorted:
+        f.write(r['file'] + '\n')
+print(f"Sorted file list  → {SORTED_LIST_PATH}")
 
-print(f"Overall mean error (across all jobs): {np.mean(all_mean_errors):.6f}")
-print(f"Overall std of mean errors: {np.std(all_mean_errors):.6f}")
-print(f"Min mean error: {np.min(all_mean_errors):.6f}")
-print(f"Max mean error: {np.max(all_mean_errors):.6f}")
-
-print(f"\nTop 10 jobs with highest mean errors:")
-print("-" * 80)
-for i, result in enumerate(results_sorted[:10]):
-    print(f"{i+1}. {result['job_key']}: mean={result['mean_error']:.6f}, std={result['std_error']:.6f}, max={result['max_error']:.6f}")
-
-print(f"\nTop 10 jobs with lowest mean errors:")
-print("-" * 80)
-for i, result in enumerate(results_sorted[-10:]):
-    print(f"{i+1}. {result['job_key']}: mean={result['mean_error']:.6f}, std={result['std_error']:.6f}, max={result['max_error']:.6f}")
-
-# Save detailed report to CSV
-import csv
-with open("./scripts/error_analysis_report.csv", "w", newline="") as f:
-    writer = csv.DictWriter(f, fieldnames=['job_key', 'mean_error', 'std_error', 'max_error', 'min_error'])
+# ── Save CSV report ──────────────────────────────────────────────────────────
+with open(ERROR_REPORT_PATH, 'w', newline='') as f:
+    writer = csv.DictWriter(f, fieldnames=['file', 'mean_error', 'std_error', 'max_error', 'min_error'])
     writer.writeheader()
-    for result in results_sorted:
-        writer.writerow(result)
+    writer.writerows(results_sorted)
+print(f"CSV error report  → {ERROR_REPORT_PATH}")
 
-print(f"\nDetailed report saved to ./scripts/error_analysis_report.csv")
-print(f"Sorted job list saved to ./scripts/job_list_sorted_by_error.txt")
+# ── Summary statistics ───────────────────────────────────────────────────────
+all_mean = [r['mean_error'] for r in results_sorted]
+all_max  = [r['max_error']  for r in results_sorted]
+
+print("\n" + "="*70)
+print("SUMMARY STATISTICS")
+print("="*70)
+print(f"Files analysed           : {len(results)}")
+print(f"Overall mean error       : {np.mean(all_mean):.6f}")
+print(f"Std of mean errors       : {np.std(all_mean):.6f}")
+print(f"Best  (lowest mean)      : {np.min(all_mean):.6f}")
+print(f"Worst (highest mean)     : {np.max(all_mean):.6f}")
+
+print(f"\nTop 10 worst registrations (highest mean error):")
+print("-" * 70)
+for i, r in enumerate(results_sorted[:10], 1):
+    print(f"  {i:2d}. {r['file']:50s}  mean={r['mean_error']:.5f}  max={r['max_error']:.5f}")
+
+print(f"\nTop 10 best registrations (lowest mean error):")
+print("-" * 70)
+for i, r in enumerate(results_sorted[-10:][::-1], 1):
+    print(f"  {i:2d}. {r['file']:50s}  mean={r['mean_error']:.5f}  max={r['max_error']:.5f}")

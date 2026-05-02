@@ -140,8 +140,9 @@ class Config:
         self.colors_file = os.path.join(self.support_dir,  'json_files',  'smpl_part_colors.json')
         self.smpl_faces = os.path.join(self.support_dir, 'pretrained_models',  'smpl_faces.npy')
 
-        self.num_betas = 300
-        self.num_dmpls = 16
+        self.num_betas = 16  # AMASS stores 16 betas; use as-is (no padding)
+        # DMPLs are only supported by SMPL/SMPLH – disable for smplx
+        self.num_dmpls = None if model_name == 'smplx' else 16
         self.subject_gender = gender
         self.model_name = model_name
         self.learning_rate = 0.01
@@ -149,8 +150,12 @@ class Config:
             'first_stage': 3000,
             'second_stage': 10000
         }
+        # Build the optimisation parameter list: exclude 'dmpls' for smplx
+        _first_stage_params = ['root_orient', 'pose_body', 'betas', 'trans', 'pose_hand']
+        if model_name != 'smplx':
+            _first_stage_params.append('dmpls')
         self.to_optimize = {
-            'first_stage': ['root_orient', 'pose_body', 'betas', 'trans', 'pose_hand', 'dmpls'],
+            'first_stage': _first_stage_params,
             'second_stage': ['betas']  # Focus on shape parameters in second stage
         }
         self.param_weights = {
@@ -158,8 +163,7 @@ class Config:
         'pose_hand': 5.0,    # Moderately penalize hand pose changes
         'betas': 1.0,        # Normal penalty for shape parameters
         'trans': 0.1,        # Low penalty for translation
-        'root_orient': 0.5,   # Low-moderate penalty for root orientation
-        'dmpls': 0.1,        # Low penalty for dmpls
+        'root_orient': 0.5,  # Low-moderate penalty for root orientation
         }
  
 
@@ -332,20 +336,40 @@ def load_body_model(config):
     """
     # Construct paths to model files
     bm_fname = osp.join(config.support_dir, f'body_models/{config.model_name}/{config.subject_gender}/model.npz')
-    dmpl_fname = osp.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
-    
-    # Load body model
-    body_model = BodyModel(
-        bm_fname=bm_fname, 
-        num_betas=config.num_betas, 
-        num_dmpls=config.num_dmpls, 
-        dmpl_fname=dmpl_fname
-    ).to(comp_device)
+
+    # DMPLs are only supported by SMPL/SMPLH – skip entirely for smplx
+    if config.model_name == 'smplx':
+        body_model = BodyModel(
+            bm_fname=bm_fname,
+            num_betas=config.num_betas,
+            num_dmpls=None,
+            dmpl_fname=None
+        ).to(comp_device)
+    else:
+        dmpl_fname = osp.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
+        body_model = BodyModel(
+            bm_fname=bm_fname,
+            num_betas=config.num_betas,
+            num_dmpls=config.num_dmpls,
+            dmpl_fname=dmpl_fname
+        ).to(comp_device)
     
     # Extract face indices for mesh creation
     faces = c2c(body_model.f)
     
     return body_model, faces
+
+
+def _load_betas(amass_betas, num_betas, device):
+    """
+    Load betas from AMASS data, zero-padding or truncating to match num_betas.
+    AMASS typically stores 16 betas; SMPLX models may expect up to 300.
+    """
+    amass_betas = np.array(amass_betas)
+    n_avail = len(amass_betas)
+    padded = np.zeros(num_betas, dtype=np.float32)
+    padded[:min(n_avail, num_betas)] = amass_betas[:min(n_avail, num_betas)]
+    return torch.Tensor(padded).unsqueeze(0).to(device)
 
 
 def load_amass_parameters(config, bm):
@@ -372,8 +396,10 @@ def load_amass_parameters(config, bm):
         'pose_hand': torch.Tensor(bdata['poses'][0:1, 66:]).to(comp_device),           # Hand joint rotations
         'trans': torch.Tensor(bdata['trans'][0:1]).to(comp_device),                    # Global body translation
         'betas': torch.Tensor(bdata['betas'][:config.num_betas]).unsqueeze(0).to(comp_device),  # Body shape parameters
-        'dmpls': torch.Tensor(bdata['dmpls'][0:1, :config.num_dmpls]).to(comp_device)  # Soft tissue dynamics
     }
+    # DMPLs only for SMPL/SMPLH – smplx doesn't support them
+    if config.model_name != 'smplx' and 'dmpls' in bdata:
+        body_params['dmpls'] = torch.Tensor(bdata['dmpls'][0:1, :config.num_dmpls]).to(comp_device)
     
     # Generate the body model output
     body_output = bm(**body_params)
@@ -3992,28 +4018,72 @@ def create_projection_image(vertices, colors, plane, output_path, resolution=800
     
     # Choose rendering method based on whether faces are provided
     if faces is not None:
-        # Use face-based rendering for dense meshes
+        # ── Determine the depth axis (axis pointing toward the viewer) ──────
+        # For each projection plane the "into screen" axis is the one not in the plane
+        depth_axis_map = {'xy': 2, 'xz': 1, 'yz': 0, 'zy': 0}
+        depth_idx = depth_axis_map.get(plane, 1)
+
+        # ── Compute face normals for back-face culling ───────────────────────
+        v0 = vertices[faces[:, 0]]
+        v1 = vertices[faces[:, 1]]
+        v2 = vertices[faces[:, 2]]
+        edge1 = v1 - v0
+        edge2 = v2 - v0
+        normals = np.cross(edge1, edge2)            # unnormalised normals (Mx3)
+
+        # The viewing direction is along the negative depth axis
+        # (camera is at +inf looking toward -inf, so view dir = -depth_axis)
+        # A face is front-facing when its normal component along the view dir > 0
+        # i.e. normal[depth_idx] < 0  (normal points toward the camera)
+        # We accept both signs to avoid discarding thin/flat meshes –
+        # instead we just use depth sorting (painter's algorithm).
+        # However we DO cull faces whose normal is exactly perpendicular
+        # (degenerate / zero-area faces).
+        normal_magnitudes = np.linalg.norm(normals, axis=1)
+        valid_mask = normal_magnitudes > 1e-10        # discard degenerate faces
+        valid_faces  = faces[valid_mask]
+        valid_normals = normals[valid_mask]
+        valid_normal_magnitudes = normal_magnitudes[valid_mask]
+
+        # Back-face culling: keep only faces whose normal has a component
+        # pointing toward the viewer along the depth axis.
+        view_component = valid_normals[:, depth_idx]
+        # For the XZ / XY planes the camera looks along -Y / -Z respectively.
+        # The sign convention: normals pointing toward camera → discard the others.
+        # We keep faces where |view_component| > 0 (i.e. not edge-on) and the
+        # face is on the near side (view_component has the "toward viewer" sign).
+        # To be robust, keep all faces but sort back→front so near ones win.
+        front_mask = view_component != 0             # exclude exactly edge-on
+        culled_faces = valid_faces[front_mask]
+        culled_normals = valid_normals[front_mask]
+        culled_view_component = view_component[front_mask]
+
+        # Optional stricter culling: only faces whose normal points toward camera
+        # Uncomment the following two lines if you want hard back-face culling:
+        # facing_mask = culled_view_component < 0
+        # culled_faces = culled_faces[facing_mask]
+
+        # ── Painter's algorithm: sort faces back-to-front ────────────────────
+        face_centroids_depth = np.mean(vertices[culled_faces][:, :, depth_idx], axis=1)
+        # Sort from far to near (camera is at +inf → farthest has largest depth value)
+        sort_order = np.argsort(-face_centroids_depth)   # descending depth = back first
+        sorted_faces = culled_faces[sort_order]
+
+        # ── Build polygons and colours ────────────────────────────────────────
         polygons = []
         face_colors = []
-        
-        for face in faces:
-            # Get the vertices of this face
+
+        for face in sorted_faces:
             face_vertices = projected_vertices[face]
-            
-            # Calculate face color as average of vertex colors
             face_color = np.mean(colors[face], axis=0)
-            
-            # Add the polygon and its color
             polygons.append(face_vertices)
             face_colors.append(face_color)
-        
+
         # Create a PolyCollection for efficient rendering
-        poly_collection = PolyCollection(polygons, 
-                                       facecolors=face_colors, 
-                                       edgecolors='none',
-                                       alpha=1.0)
-        
-        # Add the collection to the plot
+        poly_collection = PolyCollection(polygons,
+                                         facecolors=face_colors,
+                                         edgecolors='none',
+                                         alpha=1.0)
         ax.add_collection(poly_collection)
     else:
         # Use scatter plot for sparse meshes or when faces are not available
