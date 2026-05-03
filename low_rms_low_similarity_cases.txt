@@ -1,0 +1,6 @@
+# Cases with low RMS error but low similarity score
+# These demonstrate the limitation of RMS-only evaluation
+# RMS threshold: <= 8.03 mm
+# Similarity threshold: <= 0.600
+# Format: filename, rms_error_mm, similarity_score
+--------------------------------------------------------------------------------

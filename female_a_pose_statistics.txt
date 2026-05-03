@@ -1,0 +1,10 @@
+# Statistics for female_a_pose
+# Sample size: 28
+# Metric Value
+mean 38.321409
+std 9.671311
+median 38.527107
+min 23.855387
+max 59.542799
+mean_plus_std 47.992721
+mean_minus_std 28.650098

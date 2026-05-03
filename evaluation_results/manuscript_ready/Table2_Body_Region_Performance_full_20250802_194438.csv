@@ -1,0 +1,6 @@
+Body_Region,Mean_Error,Std_Error,Parts_Count,Total_Samples,Success_Rate_15mm,Success_Rate_20mm
+Core,0.030607,0.004483,4,2576,0.1%,11.5%
+Upper Body,0.020152,0.003936,8,5152,19.2%,51.9%
+Hands,0.015590,0.003692,4,2576,47.7%,87.4%
+Lower Body,0.029017,0.006805,4,2576,0.9%,1.5%
+Feet,0.030384,0.008960,4,2576,8.0%,25.7%

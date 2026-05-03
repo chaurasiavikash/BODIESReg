@@ -1,0 +1,16 @@
+% Pooled Statistics Table for LaTeX
+\begin{table*}
+\centering
+\caption{Registration Accuracy: Pooled Statistics Across All Vertices}
+\label{tab:pooled_registration_accuracy}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Class} & \textbf{Samples} & \textbf{Mean (mm)} & \textbf{Std (mm)} & \textbf{Median (mm)} & \textbf{Max (mm)} & \textbf{95\% (mm)} & \textbf{CV (\%)} \\
+\midrule
+Male A Pose & 29 & 9.05 & 4.14 & 8.58 & 41.18 & 16.33 & 45.7 \\
+Male Sit Pose & 29 & 8.76 & 4.05 & 8.30 & 63.21 & 15.74 & 46.2 \\
+Female A Pose & 28 & 10.11 & 4.75 & 9.56 & 59.54 & 18.15 & 47.0 \\
+Female Sit Pose & 26 & 9.31 & 4.32 & 8.78 & 61.06 & 16.88 & 46.4 \\
+\bottomrule
+\end{tabular}
+\end{table*}
