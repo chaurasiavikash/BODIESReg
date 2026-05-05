@@ -22,6 +22,16 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"   # one level up from scripts/
 # Always run from the project root so utils_python is importable
 cd "$PROJECT_ROOT"
 
+# ── Lockfile: prevent two instances running simultaneously ────────────────────
+LOCKFILE="/tmp/fastreg_batch_runner.lock"
+if [ -e "$LOCKFILE" ] && kill -0 "$(cat $LOCKFILE)" 2>/dev/null; then
+    echo "ERROR: Another instance is already running (PID $(cat $LOCKFILE)). Aborting."
+    exit 1
+fi
+echo $$ > "$LOCKFILE"
+trap "rm -f $LOCKFILE" EXIT   # remove lock on exit (clean or crash)
+# ─────────────────────────────────────────────────────────────────────────────
+
 CONDA_ENV="FastReg"
 CONDA_BIN="/opt/anaconda3/bin/conda"
 PYTHON_CMD="$CONDA_BIN run --no-capture-output -n $CONDA_ENV python -m scripts.main_CHI3D"
