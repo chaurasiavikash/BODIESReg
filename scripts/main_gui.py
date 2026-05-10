@@ -6,49 +6,69 @@ from utils_python.utils_pose_editor import *
 from utils_python.utils_vertex_selection import *
 
 
- 
+# ── IMAR / BODIES dataset paths ────────────────────────────────────────────────
+INPUT_DIR           = '/home/vikash/Documents/imar_project/colored_meshes_obj'
+OUTPUT_DIR          = '/home/vikash/Documents/imar_project/colored_meshes_obj_registered_manual'
+PROCESSED_FILES_LOG = '/home/vikash/Documents/imar_project/processed_files.txt'
+GENDER              = 'neutral'
+MODEL_NAME          = 'smplx'
+
+IMAR_DIR         = os.path.dirname(PROCESSED_FILES_LOG)
+SORTED_LIST_PATH = os.path.join(IMAR_DIR, 'processed_files_sorted_by_error.txt')
+
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+def load_config_from_line(line_number):
+    """
+    Load config from a specific line in processed_files_sorted_by_error.txt.
+    Each line is an OBJ file name (with or without .obj extension).
+
+    Args:
+        line_number: Line number (1-indexed) in processed_files_sorted_by_error.txt
+
+    Returns:
+        config: Config object for that job, or None on failure
+    """
+    if not os.path.exists(SORTED_LIST_PATH):
+        print(f"ERROR: sorted list not found: {SORTED_LIST_PATH}")
+        return None
+
+    with open(SORTED_LIST_PATH, "r") as f:
+        for i, line in enumerate(f, start=1):
+            if i == line_number:
+                obj_file_name = line.strip()
+                if not obj_file_name.endswith('.obj'):
+                    obj_file_name += '.obj'
+
+                print(f"Loading job from line {line_number}: {obj_file_name}")
+
+                try:
+                    cfg = Config(
+                        obj_file_name=obj_file_name,
+                        input_dir=INPUT_DIR,
+                        output_dir=OUTPUT_DIR,
+                        gender=GENDER,
+                        model_name=MODEL_NAME
+                    )
+                    return cfg
+                except Exception as e:
+                    print(f"Error creating config for {obj_file_name}: {e}")
+                    return None
+
+    print(f"Line {line_number} not found in {SORTED_LIST_PATH}")
+    return None
+
 
 # ----------------------
 # User Inputs
 # ----------------------
-# model to use 
-obj_list = ['3DScan_118_01_mesh_open',"3DScan_107_01_x2_mesh_open",
-            "3DScan_010_01_mesh_open","3DScan_009_01_mesh_open"]
+LINE_NUMBER = 20  # 1-indexed line in processed_files_sorted_by_error.txt
 
-gender_list = ["male", "male","female","female"] 
-
-# Specify the input OBJ file (without extension) located in the support_data directory
-obj_file_name ='mri_freev.ply'  # Example: '3DScan_009_03_mesh_open_high_clean'
-
-
-input_dir = 'input/sit_pose'  # Directory containing the input OBJ file# Specify the gender for the body model
-
-
-gender = 'male'  # Options: 'male', 'female', 'neutral'
-
-obj_list = ['3DScan_118_03_mesh_open.obj',"3DScan_107_03_x2_mesh_open.obj",
-            "3DScan_010_03_mesh_open.obj","3DScan_009_03_mesh_open.obj"]
-
-gender_list = ["male", "male","female","female"] 
-
-obj_file_name = obj_list[3]  # Select the first object from the list
-gender = gender_list[3]  # Select the corresponding
-        
-#obj_file_name = "pilot_3DScan.obj"
-#input_dir = "input/pilot_3DScan"
-# gender = 'female'
-
-# obj_file_name = '3DScan_118_01_mesh_open.obj'
-# input_dir = 'input/A_pose/'  # Directory containing the input OBJ file
-
-input_dir = "/scratch/vchaurasia/SkinMeshes/023/3DScan_023/3DScan_023_01/"
-output_dir = None#'/home/vikash/Desktop'
- 
-obj_file_name  = "3DScan_023_01_mesh_open.obj"
-gender = 'female'
+config = load_config_from_line(LINE_NUMBER)
 
 # Specify the body model to use
-model_name = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
+model_name = MODEL_NAME  # Options: 'smpl', 'smplx', 'smplh'
 
 
 
@@ -58,12 +78,6 @@ num_iterations = 3000  # Number of registration iterations
 
 # Downsampling settings for point cloud optimization
 downsampling =None#100000  # Target number of points after downsampling (None for no downsampling)
-
-# ----------------------
-# Configuration Setup
-# ----------------------
-# Initialize configuration with user inputs
-config = Config(obj_file_name=obj_file_name, input_dir=input_dir, output_dir = output_dir,gender=gender, model_name=model_name)
 
 # specifiy the path of the input mesh 
  
@@ -283,21 +297,24 @@ def main():
 
     ## new target vertices
     original_target_vertices = original_vertices[correspondence]
-
-     
-
     smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config,  transformation_UI=transformation_UI, verbose=verbose)
-  
- 
-
+                    
     print("Correspondence saved as correspondence.npy")
-   
+    # Evaluate quality
+    # distances = evaluate_correspondence_quality(
+    #     smpl_vertices, 
+    #     aligned_input_vertices, 
+    #     correspondence
+    # )
+    
+    # Visualize quality
     visualize_correspondence_quality(
         smpl_vertices, 
         dense_aligned_input_vertices, 
         correspondence,
         output_path=config.error_file, verbose = verbose
     )
+
  
    
 if __name__ == "__main__":

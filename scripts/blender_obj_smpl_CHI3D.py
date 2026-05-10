@@ -781,9 +781,7 @@ def create_editable_point_cloud(vertices, colors=None, name="EditablePointCloud"
                     else:
                         color_layer.data[i].color = col
     
-    # ----- Material (Principled BSDF) -----
-    # A proper shader material is required for the object to appear in renders.
-    # The vertex-color / diffuse_color path above only affects the viewport.
+    # ----- Material (flat Emission – lighting-independent, matches viewport colour) -----
     render_mat = bpy.data.materials.new(name=f"{name}_RenderMaterial")
     render_mat.use_nodes = True
     render_mat.node_tree.nodes.clear()
@@ -791,9 +789,9 @@ def create_editable_point_cloud(vertices, colors=None, name="EditablePointCloud"
     nodes = render_mat.node_tree.nodes
     links = render_mat.node_tree.links
 
-    bsdf = nodes.new(type='ShaderNodeBsdfPrincipled')
-    out  = nodes.new(type='ShaderNodeOutputMaterial')
-    links.new(bsdf.outputs['BSDF'], out.inputs['Surface'])
+    emission = nodes.new(type='ShaderNodeEmission')
+    out      = nodes.new(type='ShaderNodeOutputMaterial')
+    links.new(emission.outputs['Emission'], out.inputs['Surface'])
 
     # Determine the display colour from what was passed in
     if colors is not None:
@@ -806,8 +804,9 @@ def create_editable_point_cloud(vertices, colors=None, name="EditablePointCloud"
     else:
         base_col = (0.0, 0.0, 1.0)                  # default blue
 
-    bsdf.inputs['Base Color'].default_value = (*base_col, 1.0)
-    bsdf.inputs['Roughness'].default_value  = 0.6
+    emission.inputs['Color'].default_value    = (*base_col, 1.0)
+    emission.inputs['Strength'].default_value = 1.0
+    render_mat.blend_method = 'OPAQUE'
 
     obj.data.materials.append(render_mat)
 
@@ -833,7 +832,7 @@ def create_editable_point_cloud(vertices, colors=None, name="EditablePointCloud"
     n_ico  = gt.nodes.new(type="GeometryNodeMeshIcoSphere");    n_ico.location = (-200, -150)
     n_mat  = gt.nodes.new(type="GeometryNodeSetMaterial");      n_mat.location = (300, 0)
 
-    n_ico.inputs["Radius"].default_value     = 0.004   # point display radius – adjust as needed
+    n_ico.inputs["Radius"].default_value     = POINT_CLOUD_RADIUS   # ← set at top of main block
     n_ico.inputs["Subdivisions"].default_value = 1
     n_mat.inputs["Material"].default_value   = render_mat
 
@@ -1528,11 +1527,16 @@ def setup_viewport_for_textures():
 # Delete the default cube
 delete_cube()
 
-LINE_NUMBER  = 1           # 1-indexed line in processed_files_sorted_by_error.txt
-DISPLAY_MODE = 'wireframe' # 'pointcloud'  →  sphere-instanced point clouds
-                            # 'solid'        →  solid mesh objects with flat colour
-                            # 'wireframe'    →  wireframe-only (see through, great for pose)
-WIREFRAME_THICKNESS = 0.03  # tube thickness for wireframe edges (metres)
+LINE_NUMBER  = 20        # 1-indexed line in processed_files_sorted_by_error.txt
+
+# ── Display mode – set independently for scan and registered SMPL ─────────────
+# Each can be: 'pointcloud' | 'solid' | 'wireframe'
+DISPLAY_MODE_SCAN = 'solid'       # raw body scan
+DISPLAY_MODE_SMPL = 'solid'   # registered SMPL-X mesh
+
+WIREFRAME_THICKNESS  = 1.5    # edge line width in pixels (use_pixel_size=True → all edges visible)
+POINT_CLOUD_RADIUS   = 0.003  # icosphere radius for point cloud display (scene units / metres)
+SMPL_ALPHA           = 0.45   # transparency of the registered SMPL mesh (0=invisible, 1=fully solid)
 
 config = load_config_from_line(LINE_NUMBER)
 
@@ -1590,7 +1594,9 @@ def create_solid_mesh(vertices, faces, color_rgba, name):
     emission.inputs['Color'].default_value    = color_rgba
     emission.inputs['Strength'].default_value = 1.0
     links.new(emission.outputs['Emission'], out.inputs['Surface'])
-    mat.blend_method = 'OPAQUE'
+    # Use BLEND transparency when alpha < 1, otherwise stay fully opaque
+    mat.blend_method         = 'BLEND' if color_rgba[3] < 1.0 else 'OPAQUE'
+    mat.use_backface_culling = False
     obj.data.materials.append(mat)
 
     obj.hide_viewport = False
@@ -1601,79 +1607,128 @@ def create_solid_mesh(vertices, faces, color_rgba, name):
 # ── Helper: create a wireframe mesh (see-through, great for pose clarity) ────
 def enable_freestyle_edges(line_thickness=1.5, line_color=(0.0, 0.0, 0.0, 1.0)):
     """
-    Enable Freestyle rendering so that marked edges appear as lines in the final render.
-    Call this once after all wireframe mesh objects have been created.
-
-    line_thickness : stroke width in pixels
-    line_color     : (r, g, b, a) for the edge lines
+    Configure Freestyle on the 'solid' scene/view-layer.
+    The 'pointCloud' scene/view-layer has Freestyle disabled in the .blend file,
+    so point clouds are never processed by edge detection.
     """
-    scene      = bpy.context.scene
+    scene = bpy.data.scenes.get('solid') or bpy.context.scene
     scene.render.use_freestyle = True
 
-    view_layer = scene.view_layers[0]
-    view_layer.use_freestyle = True
+    vl = scene.view_layers.get('solid') or scene.view_layers[0]
+    vl.use_freestyle = True
 
-    freestyle = view_layer.freestyle_settings
+    freestyle = vl.freestyle_settings
     freestyle.use_smoothness = True
 
-    # Use the default line set (always present)
     line_set = freestyle.linesets[0]
     line_set.linestyle.thickness = line_thickness
     line_set.linestyle.color     = line_color[:3]
     line_set.linestyle.alpha     = line_color[3]
 
     line_set.select_silhouette = True
-    line_set.select_edge_mark  = True   # our marked edges
+    line_set.select_edge_mark  = True
     line_set.select_crease     = True
     line_set.select_border     = False
     line_set.select_contour    = True
+    line_set.select_by_collection = False   # no collection filter needed — wrong scene objects won't be there at all
 
-    print(f"✓ Freestyle enabled: thickness={line_thickness}, color={line_color}")
+    print(f"✓ Freestyle configured on scene='solid': thickness={line_thickness}, color={line_color}")
 
 
-def create_wireframe_mesh(vertices, faces, color_rgba, name, thickness=0.003):
+def assign_object_to_scene(obj, scene_name):
     """
-    Create a solid mesh with every edge marked for Freestyle rendering.
-    The mesh surface is rendered in `color_rgba` (flat Emission) and
-    Freestyle draws edge lines on top.  Call enable_freestyle_edges()
-    once after all objects are created to activate the line rendering.
+    Move an object so it lives ONLY in the named scene's master collection.
+    It is unlinked from every other scene it may currently be in.
+
+    In Blender, objects created via bpy.context.collection.objects.link() land
+    in the active scene.  This function relocates them without touching mesh data.
+    """
+    target_scene = bpy.data.scenes.get(scene_name)
+    if target_scene is None:
+        print(f"⚠  Scene '{scene_name}' not found – object '{obj.name}' left in current scene")
+        return
+
+    # Link into target scene (safe to call even if already there)
+    if obj.name not in target_scene.collection.objects:
+        target_scene.collection.objects.link(obj)
+
+    # Unlink from every OTHER scene
+    for scene in bpy.data.scenes:
+        if scene.name == scene_name:
+            continue
+        if obj.name in scene.collection.objects:
+            scene.collection.objects.unlink(obj)
+
+    print(f"✓ '{obj.name}' assigned to scene '{scene_name}'")
+
+
+def create_wireframe_mesh(vertices, faces, color_rgba, name, thickness=0.005):
+    """
+    Create a see-through wireframe mesh using Blender's ShaderNodeWireframe.
+
+    The Wireframe shader node outputs 1.0 on edge pixels and 0.0 on face interior
+    pixels, letting us mix a coloured Emission (edges) with a Transparent BSDF
+    (face interiors).  Result: only the edges are visible in BOTH the viewport
+    (Material Preview) AND the final render (EEVEE / Cycles).
 
     vertices  : numpy (N,3)
     faces     : list of index lists (triangles or quads)
-    color_rgba: (r,g,b,a) 0-1 floats  — mesh face colour
-    thickness : kept for API compatibility, not used by Freestyle
+    color_rgba: (r,g,b,a) — edge colour
+    thickness : wire width in scene units (fed to the Wireframe node)
     """
-    # ── Solid mesh with face topology ────────────────────────────────────────
+    # ── Solid mesh (faces needed so the Wireframe node has edges to work with) ─
     mesh_data = bpy.data.meshes.new(name)
     mesh_data.from_pydata(vertices.tolist(), [], faces)
     mesh_data.update()
-
-    # Mark every edge so Freestyle draws them all
-    for edge in mesh_data.edges:
-        edge.use_freestyle_mark = True
 
     obj = bpy.data.objects.new(name, mesh_data)
     bpy.context.collection.objects.link(obj)
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
 
-    # ── Flat Emission material (face colour, lighting-independent) ────────────
+    # ── Wireframe shader material ─────────────────────────────────────────────
     mat = bpy.data.materials.new(name=f"{name}_Mat")
     mat.use_nodes = True
     mat.node_tree.nodes.clear()
     nodes = mat.node_tree.nodes
     links = mat.node_tree.links
-    emission = nodes.new('ShaderNodeEmission')
-    out      = nodes.new('ShaderNodeOutputMaterial')
-    emission.inputs['Color'].default_value    = color_rgba
-    emission.inputs['Strength'].default_value = 1.0
-    links.new(emission.outputs['Emission'], out.inputs['Surface'])
-    mat.blend_method = 'OPAQUE'
+
+    # Transparent for face interiors
+    n_transp  = nodes.new('ShaderNodeBsdfTransparent')
+    n_transp.location = (-200, -100)
+
+    # Emission for edge lines
+    n_emit    = nodes.new('ShaderNodeEmission')
+    n_emit.location = (-200, 100)
+    n_emit.inputs['Color'].default_value    = color_rgba
+    n_emit.inputs['Strength'].default_value = 1.0
+
+    # Wireframe node: outputs 1 on edges, 0 on face interiors
+    n_wire    = nodes.new('ShaderNodeWireframe')
+    n_wire.location = (-400, 0)
+    n_wire.inputs['Size'].default_value = 1.5   # width in pixels — shows ALL edges
+    n_wire.use_pixel_size = True                # pixel mode → every edge visible at any zoom
+
+    # Mix: 0 → transparent, 1 → emission
+    n_mix     = nodes.new('ShaderNodeMixShader')
+    n_mix.location = (100, 0)
+
+    n_out     = nodes.new('ShaderNodeOutputMaterial')
+    n_out.location = (350, 0)
+
+    links.new(n_wire.outputs['Fac'],         n_mix.inputs['Fac'])
+    links.new(n_transp.outputs['BSDF'],      n_mix.inputs[1])
+    links.new(n_emit.outputs['Emission'],    n_mix.inputs[2])
+    links.new(n_mix.outputs['Shader'],       n_out.inputs['Surface'])
+
+    # BLEND so the transparent parts actually show through
+    mat.blend_method     = 'BLEND'
+    mat.use_backface_culling = False
     obj.data.materials.append(mat)
 
     obj.hide_viewport = False
     obj.hide_render   = False
-    print(f"✓ Created Freestyle wireframe mesh '{name}': {len(vertices)} verts, {len(faces)} faces")
+    print(f"✓ Created shader wireframe '{name}': {len(vertices)} verts, {len(faces)} faces, size={thickness}")
     return obj
 
 # ── Load data and apply shared centring ──────────────────────────────────────
@@ -1690,47 +1745,45 @@ if os.path.exists(scan_obj_path):
         registered_vertices = np.load(config.transformed_smpl_vertices) - shared_centroid
         print(f"✓ Centred both datasets (offset: {shared_centroid})")
 
-        if DISPLAY_MODE == 'solid':
-            # ── Scan: solid mesh (blue) ───────────────────────────────────────
-            scan_blender_obj = create_solid_mesh(
-                scan_vertices, scan_faces,
-                color_rgba=(0.05, 0.25, 0.85, 1.0),   # blue
-                name="Scan_Mesh"
-            )
-            # ── Registered SMPL: same face topology as the scan ──────────────
-            registered_blender_obj = create_solid_mesh(
-                registered_vertices, scan_faces,
-                color_rgba=(0.85, 0.1, 0.05, 1.0),  # red
-                name="Registered_SMPL_Mesh"
-            )
-        elif DISPLAY_MODE == 'wireframe':
-            # ── Scan: wireframe (blue) – see-through ─────────────────────────
-            scan_blender_obj = create_wireframe_mesh(
-                scan_vertices, scan_faces,
-                color_rgba=(0.05, 0.35, 0.95, 1.0),   # blue
-                name="Scan_Wireframe",
-                thickness=WIREFRAME_THICKNESS
-            )
-            # ── Registered SMPL: wireframe (red) – see-through ───────────────
-            registered_blender_obj = create_wireframe_mesh(
-                registered_vertices, scan_faces,
-                color_rgba=(0.95, 0.15, 0.05, 1.0),   # red
-                name="Registered_SMPL_Wireframe",
-                thickness=WIREFRAME_THICKNESS
-            )
-            # Enable Freestyle so marked edges render as lines
-            enable_freestyle_edges(line_thickness=1.2, line_color=(0.0, 0.0, 0.0, 1.0))
-        else:  # 'pointcloud'
-            # ── Scan: point cloud (blue) ──────────────────────────────────────
-            scan_colors = np.ones((len(scan_vertices), 4)) * np.array([0, 0, 1, 1])
-            scan_blender_obj = create_editable_point_cloud(
-                scan_vertices, scan_colors, name="Scan_PointCloud"
-            )
-            # ── Registered SMPL: point cloud (red) ───────────────────────────
-            reg_colors = np.ones((len(registered_vertices), 4)) * np.array([1, 0, 0, 1])
-            registered_blender_obj = create_editable_point_cloud(
-                registered_vertices, reg_colors, name="Registered_SMPL_PointCloud"
-            )
+        def _create_object(vertices, faces, mode, color_rgba, name):
+            """Dispatch to the right creator based on mode string."""
+            if mode == 'solid':
+                return create_solid_mesh(vertices, faces, color_rgba, name)
+            elif mode == 'wireframe':
+                return create_wireframe_mesh(vertices, faces, color_rgba, name,
+                                             thickness=WIREFRAME_THICKNESS)
+            else:  # 'pointcloud'
+                colors = np.ones((len(vertices), 4)) * np.array(color_rgba)
+                return create_editable_point_cloud(vertices, colors, name=name)
+
+        def _scene_for_mode(mode):
+            """Solid/wireframe objects belong to the 'solid' scene;
+               point clouds belong to the 'pointCloud' scene."""
+            return 'solid' if mode in ('solid', 'wireframe') else 'pointCloud'
+
+        # ── Scan (blue) ───────────────────────────────────────────────────────
+        scan_blender_obj = _create_object(
+            scan_vertices, scan_faces,
+            mode       = DISPLAY_MODE_SCAN,
+            color_rgba = (0.0, 0.0, 1.0, 1.0),
+            name       = f"Scan_{DISPLAY_MODE_SCAN.capitalize()}"
+        )
+        assign_object_to_scene(scan_blender_obj, _scene_for_mode(DISPLAY_MODE_SCAN))
+
+        # ── Registered SMPL (red) ─────────────────────────────────────────────
+        registered_blender_obj = _create_object(
+            registered_vertices, scan_faces,
+            mode       = DISPLAY_MODE_SMPL,
+            color_rgba = (0.85, 0.10, 0.05, SMPL_ALPHA),
+            name       = f"Registered_{DISPLAY_MODE_SMPL.capitalize()}"
+        )
+        assign_object_to_scene(registered_blender_obj, _scene_for_mode(DISPLAY_MODE_SMPL))
+
+        # ── Freestyle – only on the 'solid' scene/view-layer ─────────────────
+        # Point clouds live in 'pointCloud' scene which has Freestyle disabled
+        # in the .blend file, so edge detection never touches them.
+        if DISPLAY_MODE_SCAN in ('solid', 'wireframe') or DISPLAY_MODE_SMPL in ('solid', 'wireframe'):
+            enable_freestyle_edges(line_thickness=1.5, line_color=(0.0, 0.0, 0.0, 1.0))
     else:
         print("✗ No vertices loaded from scan OBJ")
 else:
@@ -1745,7 +1798,7 @@ else:
 # Setup viewport shading
 setup_viewport_for_textures()
 print("\n" + "="*80)
-print(f"BLENDER SCENE SETUP COMPLETE!  [mode={DISPLAY_MODE}]")
+print(f"BLENDER SCENE SETUP COMPLETE!  [scan={DISPLAY_MODE_SCAN}  |  smpl={DISPLAY_MODE_SMPL}]")
 print("  Blue = raw scan  |  Red = registered SMPL")
 print("="*80)
 
