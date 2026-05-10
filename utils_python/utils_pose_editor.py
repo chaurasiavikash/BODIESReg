@@ -963,8 +963,47 @@ class InteractiveJointEditor:
         self.extract_points()
         self.plot_data()
         ## for plotting boundaries 
-     
-    def plot_data(self ):
+
+    def _compute_axis_limits(self, margin_x=0.15, margin_y=0.15, margin_z=0.15):
+        """
+        Compute axis limits that contain both the point cloud and all joint positions.
+        Returns (xmin, xmax, ymin, ymax, zmin, zmax) with margin applied.
+        """
+        all_pts = []
+
+        # Include point cloud
+        if self.point_cloud_vertices is not None and len(self.point_cloud_vertices) > 0:
+            all_pts.append(self.point_cloud_vertices)
+
+        # Include joint positions
+        if len(self.points_array) > 0:
+            all_pts.append(self.points_array)
+
+        if not all_pts:
+            return -1.5, 0.5, -1.5, 0.5, -0.1, 2.0  # safe fallback
+
+        combined = np.vstack(all_pts)
+        xmin, ymin, zmin = combined.min(axis=0) - np.array([margin_x, margin_y, margin_z])
+        xmax, ymax, zmax = combined.max(axis=0) + np.array([margin_x, margin_y, margin_z])
+        return xmin, xmax, ymin, ymax, zmin, zmax
+
+    def _apply_axis_limits(self):
+        """Apply dynamically computed axis limits to all three views."""
+        xmin, xmax, ymin, ymax, zmin, zmax = self._compute_axis_limits()
+
+        self.ax_3d.set_xlim(xmin, xmax)
+        self.ax_3d.set_ylim(ymin, ymax)
+        self.ax_3d.set_zlim(zmin, zmax)
+
+        # XZ view: x on horizontal, z on vertical
+        self.ax_xz.set_xlim(xmin, xmax)
+        self.ax_xz.set_ylim(zmin, zmax)
+
+        # YZ view: y on horizontal, z on vertical
+        self.ax_yz.set_xlim(ymin, ymax)
+        self.ax_yz.set_ylim(zmin, zmax)
+
+    def plot_data(self):
         """Plot all data on the figure"""
         self.clear_axes()
         
@@ -1167,53 +1206,7 @@ class InteractiveJointEditor:
         
         # Set the limits for better visualization
         if len(self.points_array) > 0:
-            # Calculate the global min and max for better comparison
-            x_min, x_max = np.min(self.points_array[:, 0]), np.max(self.points_array[:, 0])
-            y_min, y_max = np.min(self.points_array[:, 1]), np.max(self.points_array[:, 1])
-            z_min, z_max = np.min(self.points_array[:, 2]), np.max(self.points_array[:, 2])
-            
-            # # Add margins for better visualization
-            margin_x = 0.05
-            margin_y = 0.30
-            margin_z = 0.1
-            
-            x_min -= margin_x
-            x_max += margin_x
-            y_min -= margin_y
-            y_max += margin_y
-            z_min -= margin_z
-            z_max += margin_z
-            
-             
-
-            xmin_lim = -1.5
-            xmax_lim = 0
-            ymin_lim = -1.4
-            ymax_lim = 0
-            zmin_lim = -.05
-            zmax_lim = 2
-
-            # xmin_lim = x_min
-            # xmax_lim = x_max
-            # ymin_lim = y_min
-            # ymax_lim = y_max
-            # zmin_lim = z_min
-            # zmax_lim = z_max
-
-
-            # Set limits for 3D view
-            self.ax_3d.set_xlim(xmin_lim, xmax_lim)
-            self.ax_3d.set_ylim(ymin_lim, ymax_lim)
-            self.ax_3d.set_zlim(zmin_lim, zmax_lim)
-            
-            # Set limits for projections
-            xFactor = 1    # Relaxing factor
-            yFactor = 1
-
-            self.ax_xz.set_xlim(xmin_lim, xmax_lim)
-            self.ax_xz.set_ylim(zmin_lim, zmax_lim)
-            self.ax_yz.set_xlim(ymin_lim, ymax_lim)
-            self.ax_yz.set_ylim(zmin_lim, zmax_lim)
+            self._apply_axis_limits()
         
         # Add finer grid to projections
         self.ax_xz.grid(True, linestyle='--', alpha=0.5, which='both')
@@ -1689,21 +1682,7 @@ class InteractiveJointEditor:
 
         # Set the limits
         if len(self.points_array) > 0:
-            xmin_lim = -1.5
-            xmax_lim = 0
-            ymin_lim = -1.4
-            ymax_lim = 0
-            zmin_lim = -.05
-            zmax_lim = 2
-
-            self.ax_3d.set_xlim(xmin_lim, xmax_lim)
-            self.ax_3d.set_ylim(ymin_lim, ymax_lim)
-            self.ax_3d.set_zlim(zmin_lim, zmax_lim)
-
-            self.ax_xz.set_xlim(xmin_lim, xmax_lim)
-            self.ax_xz.set_ylim(zmin_lim, zmax_lim)
-            self.ax_yz.set_xlim(ymin_lim, ymax_lim)
-            self.ax_yz.set_ylim(zmin_lim, zmax_lim)
+            self._apply_axis_limits()
 
         # Add background images if available
         self.update_background_images()

@@ -2166,12 +2166,15 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
     print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
     
     # Step 2: Downsample ONCE for alignment calculation (if needed)
-    if input_count > target_count:
+    # Only downsample if the mesh is significantly larger than the target count (>15000 vertices).
+    # Meshes close to the target count (e.g. ~10k-15k) are used as-is to preserve resolution.
+    if input_count > target_count and input_count > 15000:
         print("Downsampling for alignment calculation...")
         downsampled_for_alignment = downsample_original_vertices(
             original_vertices, config, input_count, target_count
         )
     else:
+        print(f"Skipping downsampling (input_count={input_count} not significantly above target={target_count})")
         downsampled_for_alignment = original_vertices.copy()
     
     # Step 3: Calculate alignment parameters using downsampled data
@@ -2221,14 +2224,18 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
     copy_mesh_properties(original_mesh, transformed_mesh, original_colors)
     
     # Step 7: Final downsample of transformed mesh to get aligned vertices
+    # Only downsample if the mesh is significantly larger than the target count (>15000 vertices).
     print("Final downsampling of transformed mesh...")
 
     num_original_vertices = len(transformed_vertices)   ## number of vertices in the original mesh
-    
-     
-    aligned_vertices = downsample_original_vertices(
-        transformed_mesh, config, num_original_vertices, target_count
-    )
+
+    if num_original_vertices > target_count and num_original_vertices > 15000:
+        aligned_vertices = downsample_original_vertices(
+            transformed_mesh, config, num_original_vertices, target_count
+        )
+    else:
+        print(f"Skipping final downsampling (input_count={num_original_vertices} not significantly above target={target_count})")
+        aligned_vertices = np.asarray(transformed_mesh.vertices)
     
     ## if the original mesh is too dense, we dont need faces for creating solid images. so we will pass none in that case 
     if  num_original_vertices > 30000:

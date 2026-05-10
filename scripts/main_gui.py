@@ -103,20 +103,9 @@ def main():
     print("################################")
     print('Step 2.  Aligning the input mesh to the template mesh')
     print("################################") 
-    aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = \
-            load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
+    aligned_input_vertices, original_vertices, _, transformed_mesh,original_faces, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
  
- 
-    optimized_params = body_params
-    body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
-    smpl_vertices = optimized_mesh.vertices
-
-     
+  
 
 
     ### 3. Apply the transformation to the mesh using the UI
@@ -137,7 +126,8 @@ def main():
     print("################################")
     print('Step   4.  Pose editing ')
     print("################################") 
- 
+
+    body_output = bm(**body_params)   
     smpl_landmarks = create_smpl_dictionary(body_output)
 
     edited_landmarks = edit_smpl_joints(
@@ -157,7 +147,7 @@ def main():
     optimized_params = run_with_memory_cleanup(
                         estimate_pose_and_update_body_params_LBFGS,
                             edited_landmarks,
-                            optimized_params,
+                            body_params,
                             config,
                             device=comp_device
                         )
