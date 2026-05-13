@@ -3,7 +3,7 @@ import sys
 import numpy as np
 import csv
 
-from utils_python.utils_main_backup import *
+from utils_python.utils_main import *
 
 # ── Paths (mirror main_CHI3D.py) ─────────────────────────────────────────────
 INPUT_DIR           = '/home/vikash/Documents/imar_project/colored_meshes_obj'

@@ -63,7 +63,7 @@ def load_config_from_line(line_number):
 # ----------------------
 # User Inputs
 # ----------------------
-LINE_NUMBER = 20  # 1-indexed line in processed_files_sorted_by_error.txt
+LINE_NUMBER = 477 # 1-indexed line in processed_files_sorted_by_error.txt
 
 config = load_config_from_line(LINE_NUMBER)
 
@@ -91,6 +91,9 @@ def main():
     print('Step 1.  loading parameters')
     print("################################")
     body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
+
+    # load custom parameters
+    #body_params, _, smpl_vertices0 = load_custom_pose_parameters(config, bm)
 
     #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
     ### downsampling the original mesh if requested 

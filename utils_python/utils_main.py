@@ -359,6 +359,44 @@ def load_body_model(config):
     
     return body_model, faces
 
+def load_custom_model(config):
+    """
+    Load the SMPL+H body model with DMPL parameters.
+    
+    Args:
+        config: Configuration object with paths and parameters
+        
+    Returns:
+        body_model: The loaded body model
+        faces: Face indices for the model mesh
+    """
+    # Construct paths to model files
+    bm_fname = osp.join(config.support_dir, f'body_models/{config.model_name}/{config.subject_gender}/model.npz')
+
+    # DMPLs are only supported by SMPL/SMPLH – skip entirely for smplx
+    if config.model_name == 'smplx':
+        body_model = BodyModel(
+            bm_fname=bm_fname,
+            num_betas=config.num_betas,
+            num_dmpls=None,
+            dmpl_fname=None
+        ).to(comp_device)
+    else:
+        dmpl_fname = osp.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
+        body_model = BodyModel(
+            bm_fname=bm_fname,
+            num_betas=config.num_betas,
+            num_dmpls=config.num_dmpls,
+            dmpl_fname=dmpl_fname
+        ).to(comp_device)
+    
+    # Extract face indices for mesh creation
+    faces = c2c(body_model.f)
+    
+    optimized_params = torch.load(config.parameter_file)
+
+    return body_model, faces
+
 
 def _load_betas(amass_betas, num_betas, device):
     """
@@ -419,6 +457,66 @@ def load_amass_parameters(config, bm):
     
     return body_params, body_mesh, vertices
 
+
+def load_custom_pose_parameters(config, bm):
+    """
+    Load motion parameters from AMASS dataset for a single frame (index 0).
+    
+    Args:
+        config: Configuration object
+        bm: Body model
+        
+    Returns:
+        body_params: Dictionary of body parameters for frame 0
+        body_mesh: Mesh for frame 0
+        vertices: Vertices of frame 0
+    """
+    # Load AMASS motion data
+    bdata = np.load(config.amass_npz_fname)
+    print(f"AMASS data keys: {list(bdata.keys())}")
+    
+    # Extract parameters for frame 0 only
+    body_params = {
+        'root_orient': torch.Tensor(bdata['poses'][0:1, :3]).to(comp_device),          # Global root orientation
+        'pose_body': torch.Tensor(bdata['poses'][0:1, 3:66]).to(comp_device),          # Body joint rotations
+        'pose_hand': torch.Tensor(bdata['poses'][0:1, 66:]).to(comp_device),           # Hand joint rotations
+        'trans': torch.Tensor(bdata['trans'][0:1]).to(comp_device),                    # Global body translation
+        'betas': torch.Tensor(bdata['betas'][:config.num_betas]).unsqueeze(0).to(comp_device),  # Body shape parameters
+    }
+    # DMPLs only for SMPL/SMPLH – smplx doesn't support them
+    if config.model_name != 'smplx' and 'dmpls' in bdata:
+        body_params['dmpls'] = torch.Tensor(bdata['dmpls'][0:1, :config.num_dmpls]).to(comp_device)
+    
+    # Generate the body model output
+
+    # load custom para
+    optimized_params = torch.load(config.parameter_file)   # loading custom parameter
+    
+    # dont copy shape parameters
+    copy_keys = ['root_orient', 'pose_body', 'pose_hand', 'trans'  ]
+    #reposed_params_2 = copy_params(params_1, params_2, copy_keys)
+
+    body_params['root_orient'] = optimized_params['root_orient']
+    body_params['pose_body'] = optimized_params['pose_body']
+    body_params['pose_hand'] = optimized_params['pose_hand']
+    body_params['trans'] = optimized_params['trans']
+
+    body_output = bm(**body_params)
+    
+    # Extract faces
+    faces = c2c(bm.f)
+    
+    # Create the mesh
+    body_mesh = trimesh.Trimesh(
+        vertices=c2c(body_output.v[0]), 
+        faces=faces, 
+        vertex_colors=np.tile(colors['grey'], (6890, 1))
+    )
+    
+    # Extract vertices
+    vertices = body_mesh.vertices
+    
+    return body_params, body_mesh, vertices
 
 def load_MRI_parameters(config):
     """

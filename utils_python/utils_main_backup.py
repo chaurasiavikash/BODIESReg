@@ -8185,8 +8185,10 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
 
 
         # error calculation in the original frame
-        v2v_error_original =  np.linalg.norm(original_target_vertices - transformed_smpl_vertices, axis=1) # error in mm
+        # NOTE: units match the vertex coordinate units (metres for CHI3D, mm for bodies dataset)
+        v2v_error_original =  np.linalg.norm(original_target_vertices - transformed_smpl_vertices, axis=1)
         ## smpl mesh height is 2 meters
+        #Z range: -0.2056 to 1.8400  → height = 2.0456
         with open(config.v2v_error_path_original, "w") as f:
             for error in v2v_error_original:
                 f.write(f"{error}\n")

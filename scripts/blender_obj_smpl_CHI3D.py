@@ -943,6 +943,7 @@ def enable_vertex_display():
 # ── IMAR / BODIES dataset paths (mirror main_CHI3D.py & error_analysis_CHI3D.py) ──
 INPUT_DIR           = '/home/vikash/Documents/imar_project/colored_meshes_obj'
 OUTPUT_DIR          = '/home/vikash/Documents/imar_project/colored_meshes_obj_registered'
+OUTPUT_DIR_MANUAL          = '/home/vikash/Documents/imar_project/colored_meshes_obj_registered_manual'
 PROCESSED_FILES_LOG = '/home/vikash/Documents/imar_project/processed_files.txt'
 GENDER              = 'neutral'
 MODEL_NAME          = 'smplx'
@@ -1527,16 +1528,26 @@ def setup_viewport_for_textures():
 # Delete the default cube
 delete_cube()
 
-LINE_NUMBER  = 20        # 1-indexed line in processed_files_sorted_by_error.txt
+LINE_NUMBER  = 508        # 1-indexed line in processed_files_sorted_by_error.txt
 
 # ── Display mode – set independently for scan and registered SMPL ─────────────
 # Each can be: 'pointcloud' | 'solid' | 'wireframe'
 DISPLAY_MODE_SCAN = 'solid'       # raw body scan
-DISPLAY_MODE_SMPL = 'solid'   # registered SMPL-X mesh
+DISPLAY_MODE_SMPL = 'solid'       # registered SMPL-X mesh (auto output)
 
 WIREFRAME_THICKNESS  = 1.5    # edge line width in pixels (use_pixel_size=True → all edges visible)
 POINT_CLOUD_RADIUS   = 0.003  # icosphere radius for point cloud display (scene units / metres)
 SMPL_ALPHA           = 0.45   # transparency of the registered SMPL mesh (0=invisible, 1=fully solid)
+SMPL_COLOR           = (0.85, 0.10, 0.05, SMPL_ALPHA)   # red  ← change RGB here
+
+# ── Optional: manual registration overlay ────────────────────────────────────
+# Set SHOW_MANUAL = True to also display the manually-registered SMPL from
+# OUTPUT_DIR_MANUAL.  The object will appear in green so it is easy to
+# distinguish from the automatic result (red).
+SHOW_MANUAL         = False      # ← flip to True to show manual result
+DISPLAY_MODE_MANUAL = 'solid'        # same options as DISPLAY_MODE_SMPL
+MANUAL_ALPHA        = 0.45           # transparency for the manual mesh
+MANUAL_COLOR        = (0.85, 0.10, 0.05, MANUAL_ALPHA)   # green
 
 config = load_config_from_line(LINE_NUMBER)
 
@@ -1774,15 +1785,43 @@ if os.path.exists(scan_obj_path):
         registered_blender_obj = _create_object(
             registered_vertices, scan_faces,
             mode       = DISPLAY_MODE_SMPL,
-            color_rgba = (0.85, 0.10, 0.05, SMPL_ALPHA),
+            color_rgba = SMPL_COLOR,
             name       = f"Registered_{DISPLAY_MODE_SMPL.capitalize()}"
         )
         assign_object_to_scene(registered_blender_obj, _scene_for_mode(DISPLAY_MODE_SMPL))
 
+        # ── Manual registration (green) – optional ────────────────────────────
+        if SHOW_MANUAL:
+            config_manual = Config(
+                obj_file_name = config.file_name,
+                input_dir     = INPUT_DIR,
+                output_dir    = OUTPUT_DIR_MANUAL,
+                gender        = GENDER,
+                model_name    = MODEL_NAME,
+            )
+            manual_npy = config_manual.transformed_smpl_vertices
+            if os.path.exists(manual_npy):
+                manual_vertices = np.load(manual_npy) - shared_centroid
+                manual_blender_obj = _create_object(
+                    manual_vertices, scan_faces,
+                    mode       = DISPLAY_MODE_MANUAL,
+                    color_rgba = MANUAL_COLOR,
+                    name       = f"Registered_Manual_{DISPLAY_MODE_MANUAL.capitalize()}"
+                )
+                assign_object_to_scene(manual_blender_obj, _scene_for_mode(DISPLAY_MODE_MANUAL))
+                print(f"✔ Manual registration loaded  [{DISPLAY_MODE_MANUAL}]  →  {manual_npy}")
+            else:
+                print(f"⚠ Manual registration not found, skipping: {manual_npy}")
+
         # ── Freestyle – only on the 'solid' scene/view-layer ─────────────────
         # Point clouds live in 'pointCloud' scene which has Freestyle disabled
         # in the .blend file, so edge detection never touches them.
-        if DISPLAY_MODE_SCAN in ('solid', 'wireframe') or DISPLAY_MODE_SMPL in ('solid', 'wireframe'):
+        needs_freestyle = (
+            DISPLAY_MODE_SCAN in ('solid', 'wireframe')
+            or DISPLAY_MODE_SMPL in ('solid', 'wireframe')
+            or (SHOW_MANUAL and DISPLAY_MODE_MANUAL in ('solid', 'wireframe'))
+        )
+        if needs_freestyle:
             enable_freestyle_edges(line_thickness=1.5, line_color=(0.0, 0.0, 0.0, 1.0))
     else:
         print("✗ No vertices loaded from scan OBJ")
@@ -1798,8 +1837,8 @@ else:
 # Setup viewport shading
 setup_viewport_for_textures()
 print("\n" + "="*80)
-print(f"BLENDER SCENE SETUP COMPLETE!  [scan={DISPLAY_MODE_SCAN}  |  smpl={DISPLAY_MODE_SMPL}]")
-print("  Blue = raw scan  |  Red = registered SMPL")
+print(f"BLENDER SCENE SETUP COMPLETE!  [scan={DISPLAY_MODE_SCAN}  |  smpl={DISPLAY_MODE_SMPL}  |  manual={'off' if not SHOW_MANUAL else DISPLAY_MODE_MANUAL}]")
+print("  Blue = raw scan  |  Red = registered SMPL (auto)  |  Green = registered SMPL (manual, if SHOW_MANUAL=True)")
 print("="*80)
 
 

@@ -16,12 +16,21 @@ GENDER               = 'neutral'
 MODEL_NAME           = 'smplx'
 
 IMAR_DIR             = os.path.dirname(PROCESSED_FILES_LOG)
-SEGMENT_CSV_PATH     = os.path.join(IMAR_DIR, 'segment_error_analysis.csv')
-LATEX_TABLE_PATH     = os.path.join(IMAR_DIR, 'segment_error_table.tex')
+
+# ── Segment selection ─────────────────────────────────────────────────────────
+# Set USE_ALL_SEGMENTS = True  → analyse every segment present in the JSON
+#                      = False → only analyse the curated anatomical list below
+USE_ALL_SEGMENTS = True
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Segment display names (skip eye-only segments for the table)
-SEGMENT_NAMES = {
+# Output filenames differ so the two modes don't overwrite each other
+_suffix           = 'all_segments' if USE_ALL_SEGMENTS else 'selected_segments'
+SEGMENT_CSV_PATH  = os.path.join(IMAR_DIR, f'segment_error_analysis_{_suffix}.csv')
+LATEX_TABLE_PATH  = os.path.join(IMAR_DIR, f'segment_error_table_{_suffix}.tex')
+
+# Curated segment display names used when USE_ALL_SEGMENTS = False
+# (skip eye/eyeball-only segments that are not meaningful for pose evaluation)
+SEGMENT_NAMES_SELECTED = {
     "head":             "Head",
     "neck":             "Neck",
     "leftShoulder":     "Left Shoulder",
@@ -53,6 +62,20 @@ with open(SEGMENTATION_JSON, 'r') as f:
     segmentation = json.load(f)
 print(f"Segmentation loaded: {len(segmentation)} segments")
 
+# Build the active segment map based on the mode flag
+if USE_ALL_SEGMENTS:
+    # Auto-generate display names from every key in the JSON by inserting
+    # spaces before capital letters  (e.g. "leftForeArm" → "Left Fore Arm")
+    import re
+    def _prettify(key):
+        spaced = re.sub(r'([A-Z])', r' \1', key).strip()
+        return spaced.capitalize() if len(spaced) > 1 else spaced
+    SEGMENT_NAMES = {k: _prettify(k) for k in sorted(segmentation.keys())}
+    print(f"Mode: ALL segments  ({len(SEGMENT_NAMES)} segments)")
+else:
+    SEGMENT_NAMES = SEGMENT_NAMES_SELECTED
+    print(f"Mode: SELECTED segments  ({len(SEGMENT_NAMES)} segments)")
+
 # ── Load processed file list ──────────────────────────────────────────────────
 if not os.path.exists(PROCESSED_FILES_LOG):
     print(f"ERROR: {PROCESSED_FILES_LOG} not found"); sys.exit(1)
@@ -77,8 +100,21 @@ for obj_file_name in processed_files:
             model_name=MODEL_NAME
         )
 
-        # Load pre-computed per-vertex v2v error (in metres → convert to mm)
-        error_array = 1000.0 * np.loadtxt(config.v2v_error_path_original)  # [N]
+        # Load pre-computed per-vertex v2v error and convert to mm.
+        # The SMPL template model has a canonical height of ~2.0456 m, but the
+        # average real human height is ~1.70 m.  All CHI3D meshes are generated
+        # from this fixed-scale template, so every distance is proportionally
+        # over-estimated by the factor (2.0456 / 1.70).  We correct for this by
+        # scaling the errors down to what they would be for a 1.70 m person,
+        # then convert metres → mm  (×1000).
+        SMPL_TEMPLATE_HEIGHT = 2.0456   # metres  (measured from smpl_vertices.npy)
+        AVERAGE_HUMAN_HEIGHT = 1.70     # metres  (average adult human)
+        HEIGHT_CORRECTION    = AVERAGE_HUMAN_HEIGHT / SMPL_TEMPLATE_HEIGHT  # ≈ 0.831
+
+        #error_array = 1000.0 * HEIGHT_CORRECTION * np.loadtxt(config.v2v_error_path_original)  # [N], mm
+
+        ## error in smpl frame
+        error_array = HEIGHT_CORRECTION * np.loadtxt(config.v2v_error_path)
 
         for seg_key, vertex_indices in segmentation.items():
             if seg_key in SEGMENT_NAMES:

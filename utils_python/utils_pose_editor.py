@@ -460,7 +460,7 @@ class InteractiveJointEditor:
         self.ax_3d.set_xlabel('X')
         self.ax_3d.set_ylabel('Y')
         self.ax_3d.set_zlabel('Z')
-        self.ax_3d.set_box_aspect([1, 1, 1])  # 1:1:1 aspect ratio
+        # box_aspect is set dynamically in _apply_axis_limits() based on data extents
         
         # ADD THIS BLOCK HERE - Apply modern styling
         self.apply_modern_styling()
@@ -988,13 +988,32 @@ class InteractiveJointEditor:
         return xmin, xmax, ymin, ymax, zmin, zmax
 
     def _apply_axis_limits(self):
-        """Apply dynamically computed axis limits to all three views."""
+        """Apply dynamically computed axis limits to all three views.
+
+        For the 3D view we set the box aspect proportional to the actual data
+        extents (e.g. a tall human body gets a tall box) so the body fills the
+        subplot cell instead of being squished into a tiny cube.
+        """
         xmin, xmax, ymin, ymax, zmin, zmax = self._compute_axis_limits()
 
+        x_span = xmax - xmin
+        y_span = ymax - ymin
+        z_span = zmax - zmin
+
+        # --- 3D limits: use tight data limits ---
         self.ax_3d.set_xlim(xmin, xmax)
         self.ax_3d.set_ylim(ymin, ymax)
         self.ax_3d.set_zlim(zmin, zmax)
 
+        # Shape the 3D box to match the data proportions so the body fills the
+        # subplot rather than being a tiny dot inside a large cube.
+        # Normalize so the largest span = 1; others scale accordingly.
+        max_span = max(x_span, y_span, z_span) or 1.0
+        self.ax_3d.set_box_aspect([x_span / max_span,
+                                   y_span / max_span,
+                                   z_span / max_span])
+
+        # --- 2D projection limits (tight to actual data) ---
         # XZ view: x on horizontal, z on vertical
         self.ax_xz.set_xlim(xmin, xmax)
         self.ax_xz.set_ylim(zmin, zmax)
