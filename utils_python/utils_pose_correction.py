@@ -62,6 +62,11 @@ def load_amass_parameters_for_vposer(config,  comp_device):
     # Load AMASS motion data
     bdata = np.load(config.amass_npz_fname)
     print(f"AMASS data keys: {list(bdata.keys())}")
+
+    # Load enough betas to cover any model; we'll truncate to the model's actual
+    # num_betas later.  SMPL/SMPLH use 10 shape betas, SMPL-X uses 16.
+    max_betas_in_file = bdata['betas'].shape[0]
+    betas_to_load = min(16, max_betas_in_file)
     
     # Extract parameters for frame 0 only
     body_params = {
@@ -69,11 +74,11 @@ def load_amass_parameters_for_vposer(config,  comp_device):
         'pose_body': torch.Tensor(bdata['poses'][0:1, 3:66]).to(comp_device),          # Body joint rotations
         'pose_hand': torch.Tensor(bdata['poses'][0:1, 66:]).to(comp_device),           # Hand joint rotations
         'trans': torch.Tensor(bdata['trans'][0:1]).to(comp_device),                    # Global body translation
-        'betas': torch.Tensor(bdata['betas'][:16]).unsqueeze(0).to(comp_device),  # Body shape parameters
+        'betas': torch.Tensor(bdata['betas'][:betas_to_load]).unsqueeze(0).to(comp_device),  # Body shape parameters
     }
     # DMPLs only for SMPL/SMPLH – smplx doesn't support them
     if config.model_name != 'smplx' and 'dmpls' in bdata:
-        body_params['dmpls'] = torch.Tensor(bdata['dmpls'][0:1, :16]).to(comp_device)  # Soft tissue dynamics
+        body_params['dmpls'] = torch.Tensor(bdata['dmpls'][0:1, :8]).to(comp_device)  # Soft tissue dynamics
     
      
     
@@ -174,11 +179,12 @@ def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, input_params, con
     # ------ 4. Set up the IK engine with the correct number of betas ------
     # Check the body model's properties
     temp_bm = bm_fname  # Already a BodyModel instance
-    num_betas = temp_bm.shapedirs.shape[-1]
+    num_betas = temp_bm.shapedirs.shape[-1]   # shape betas only (dmpls stored in dmpldirs separately)
 
-    # fixing the body parameters in body_pararms for compatibility
-
-    body_params['betas'] = body_params['betas'][:num_betas]
+    # Truncate betas to the number the body model actually uses.
+    # NOTE: must slice dim=1 (feature dim), NOT dim=0 (batch dim).
+    # Using [:num_betas] on a [1, N] tensor would slice the batch axis and do nothing!
+    body_params['betas'] = body_params['betas'][:, :num_betas]
     print(f"Model requires {num_betas} shape parameters (betas)")
     
     # Create the IK engine with minimal history storage

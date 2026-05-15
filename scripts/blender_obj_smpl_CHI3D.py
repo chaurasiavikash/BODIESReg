@@ -1528,7 +1528,7 @@ def setup_viewport_for_textures():
 # Delete the default cube
 delete_cube()
 
-LINE_NUMBER  = 508        # 1-indexed line in processed_files_sorted_by_error.txt
+LINE_NUMBER  = 320        # 1-indexed line in processed_files_sorted_by_error.txt
 
 # ── Display mode – set independently for scan and registered SMPL ─────────────
 # Each can be: 'pointcloud' | 'solid' | 'wireframe'

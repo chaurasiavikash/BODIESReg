@@ -5,7 +5,7 @@ import os
 import random
 import math
 import sys
-
+import open3d as o3d
 sys.path.append('/home/vchaurasia/projects/FastReg')
 sys.path.append('/home/vchaurasia/projects/FastReg/scripts')
 sys.path.append('/home/vchaurasia/projects/FastReg/utils_python')
@@ -185,6 +185,7 @@ class Config:
         self.v2v_error_path = os.path.join(object_dir, "v2v_error.txt")
         self.v2v_error_path_original = os.path.join(object_dir, "v2v_error_original.txt")
         self.volume_error_file = os.path.join(object_dir, "volume_error.txt")
+        self.original_colors = os.path.join(object_dir, "original_colors.json")  # vertex colors of the original mesh
           
     def _setup_model_paths(self):
         """Set up paths for model files and weights."""
@@ -780,14 +781,73 @@ def create_editable_point_cloud(vertices, colors=None, name="EditablePointCloud"
                     else:
                         color_layer.data[i].color = col
     
-    # Adjust display settings for better visualization
-    obj.display_type = 'WIRE'  # Show as wireframe in Object mode
-    
-    # Make point size more visible
-    # Note: To actually see points clearly, in viewport options enable "Vertices" under Overlays
-    obj.show_in_front = True
-    
-    print(f"Created editable point cloud with {len(vertices)} vertices")
+    # ----- Material (flat Emission – lighting-independent, matches viewport colour) -----
+    render_mat = bpy.data.materials.new(name=f"{name}_RenderMaterial")
+    render_mat.use_nodes = True
+    render_mat.node_tree.nodes.clear()
+
+    nodes = render_mat.node_tree.nodes
+    links = render_mat.node_tree.links
+
+    emission = nodes.new(type='ShaderNodeEmission')
+    out      = nodes.new(type='ShaderNodeOutputMaterial')
+    links.new(emission.outputs['Emission'], out.inputs['Surface'])
+
+    # Determine the display colour from what was passed in
+    if colors is not None:
+        if isinstance(colors, np.ndarray) and colors.ndim > 1 and len(colors) > 0:
+            base_col = tuple(colors[0][:3])          # first vertex colour
+        elif isinstance(colors, (tuple, list)):
+            base_col = tuple(colors[:3])
+        else:
+            base_col = (0.0, 0.0, 1.0)
+    else:
+        base_col = (0.0, 0.0, 1.0)                  # default blue
+
+    emission.inputs['Color'].default_value    = (*base_col, 1.0)
+    emission.inputs['Strength'].default_value = 1.0
+    render_mat.blend_method = 'OPAQUE'
+
+    obj.data.materials.append(render_mat)
+
+    # ----- Geometry Nodes – instance a small sphere at every vertex -----
+    # A mesh that has only vertices (no faces/edges) produces nothing in the
+    # renderer.  We use Geometry Nodes to place an icosphere at each vertex
+    # so the point cloud is visible both in the viewport and in renders.
+    gn_mod = obj.modifiers.new(name="GN_PointCloud", type='NODES')
+    gt = bpy.data.node_groups.new(name=f"{name}_GN", type='GeometryNodeTree')
+    gn_mod.node_group = gt
+    gt.nodes.clear()
+
+    try:
+        gt.interface.new_socket(name="Geometry", in_out='INPUT',  socket_type='NodeSocketGeometry')
+        gt.interface.new_socket(name="Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    except AttributeError:
+        gt.inputs.new( name="Geometry", type='NodeSocketGeometry')
+        gt.outputs.new(name="Geometry", type='NodeSocketGeometry')
+
+    n_in   = gt.nodes.new(type="NodeGroupInput");  n_in.location  = (-500, 0)
+    n_out  = gt.nodes.new(type="NodeGroupOutput"); n_out.location = ( 500, 0)
+    n_iop  = gt.nodes.new(type="GeometryNodeInstanceOnPoints"); n_iop.location = (100, 0)
+    n_ico  = gt.nodes.new(type="GeometryNodeMeshIcoSphere");    n_ico.location = (-200, -150)
+    n_mat  = gt.nodes.new(type="GeometryNodeSetMaterial");      n_mat.location = (300, 0)
+
+    n_ico.inputs["Radius"].default_value     = POINT_CLOUD_RADIUS   # ← set at top of main block
+    n_ico.inputs["Subdivisions"].default_value = 1
+    n_mat.inputs["Material"].default_value   = render_mat
+
+    gt.links.new(n_in.outputs[0],           n_iop.inputs["Points"])
+    gt.links.new(n_ico.outputs["Mesh"],     n_iop.inputs["Instance"])
+    gt.links.new(n_iop.outputs["Instances"],n_mat.inputs["Geometry"])
+    gt.links.new(n_mat.outputs["Geometry"], n_out.inputs[0])
+
+    # Make sure the object is fully visible
+    obj.hide_viewport = False
+    obj.hide_render   = False
+    obj.display_type  = 'SOLID'
+    obj.show_in_front = False
+
+    print(f"Created editable point cloud with {len(vertices)} vertices (render-ready)")
     return obj
 
 
@@ -879,199 +939,526 @@ def enable_vertex_display():
 # model to use 
 
   
+ 
+
+# ── Paths ─────────────────────────────────────────────────────────────────────
+INPUT_DIR           = '/home/vikash/Documents/FastReg/input/MRI_data'
+OUTPUT_DIR          = '/home/vikash/Documents/FastReg/results/MRI_data'
+PROCESSED_FILES_LOG  = '/home/vikash/Documents/FastReg/input/MRI_data/processed_files_sorted_by_error.txt'
+GENDER              = 'male'
+MODEL_NAME          = 'smplh' 
+SEGMENTATION_JSON   = '/home/vikash/Documents/FastReg/support_data/json_files/smpl_vert_segmentation.json'
+
+ 
+SORTED_LIST_PATH = PROCESSED_FILES_LOG
 
 # Function to load config from job list by line number
 def load_config_from_line(line_number):
     """
-    Load config from a specific line in the job list.
-    
+    Load config from a specific line in processed_files_sorted_by_error.txt.
+    Each line is an OBJ file name (with or without .obj extension).
+
     Args:
-        line_number: Line number (1-indexed) in job_list_sorted_by_error.txt
-        
+        line_number: Line number (1-indexed) in processed_files_sorted_by_error.txt
+
     Returns:
-        config: Config object for that job
+        config: Config object for that job, or None on failure
     """
-    with open("/home/vchaurasia/projects/FastReg/scripts/job_list_sorted_by_error.txt", "r") as file:
-        for i, line in enumerate(file, start=1):
+    if not os.path.exists(SORTED_LIST_PATH):
+        print(f"ERROR: sorted list not found: {SORTED_LIST_PATH}")
+        return None
+
+    with open(SORTED_LIST_PATH, "r") as f:
+        for i, line in enumerate(f, start=1):
             if i == line_number:
-                person_id, pose_id = line.strip().split(",")
-                job_key = f"{person_id},{pose_id}"
-                
-                print(f"Loading job from line {line_number}: person_id = {person_id}, pose_id = {pose_id}")
-                
+                obj_file_name = line.strip()
+                if not obj_file_name.endswith('.obj'):
+                    obj_file_name += '.obj'
+
+                print(f"Loading job from line {line_number}: {obj_file_name}")
+
                 try:
-                    paths = setup_paths(person_id, pose_id)
-                    obj_file_name = paths['obj_file_name']
                     config = Config(
                         obj_file_name=obj_file_name,
-                        input_dir=paths['input_dir'],
-                        output_dir=paths['output_dir'],
-                        gender=paths['gender'],
-                        model_name='smplh'
+                        input_dir=INPUT_DIR,
+                        output_dir=OUTPUT_DIR,
+                        gender=GENDER,
+                        model_name=MODEL_NAME
                     )
                     return config
                 except Exception as e:
-                    print(f"Error processing {job_key}: {e}")
+                    print(f"Error creating config for {obj_file_name}: {e}")
                     return None
-    
-    print(f"Line {line_number} not found in job list")
+
+    print(f"Line {line_number} not found in {SORTED_LIST_PATH}")
     return None
 
  
 
 
 
-def load_obj_with_textures(filepath):
+def extract_vertex_colors_from_obj_file(filepath):
     """
-    Load an OBJ file and attempt to apply textures from the same directory.
-    Handles cases where MTL file is missing by searching for texture files.
+    Parse vertex colors directly from an OBJ file that stores them inline
+    as  ``v x y z r g b``  (7 values per vertex line).
+
+    Colors are returned in 0-1 range.  Returns an empty list if no colored
+    vertices are found.
+
+    Args:
+        filepath: Absolute path to the OBJ file
+    Returns:
+        List of [R, G, B] floats in 0-1 range, one entry per vertex
+    """
+    vertex_colors = []
+    try:
+        with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
+            for line in f:
+                if not line.startswith('v '):
+                    continue
+                parts = line.split()
+                if len(parts) >= 7:          # v x y z r g b
+                    try:
+                        r, g, b = float(parts[4]), float(parts[5]), float(parts[6])
+                        # Normalise to 0-1 if values look like 0-255
+                        if r > 1.0 or g > 1.0 or b > 1.0:
+                            r, g, b = r / 255.0, g / 255.0, b / 255.0
+                        vertex_colors.append([r, g, b])
+                    except (ValueError, IndexError):
+                        continue
+    except Exception as e:
+        print(f"⚠ Error reading OBJ for vertex colors: {e}")
+    return vertex_colors
+
+
+def get_vertex_colors_in_memory(input_obj_path):
+    """
+    Extract vertex colors from an OBJ file using Open3D and return them
+    in-memory as a list of [R, G, B] floats in 0-1 range.
+    Preserves the exact same logic as the JSON-based workflow.
+
+    Args:
+        input_obj_path (str): Path to the input OBJ file
+    Returns:
+        list of [R, G, B] floats, or [] on failure
+    """
+    if not os.path.isfile(input_obj_path):
+        print(f"Error: Input file not found: {input_obj_path}")
+        return []
+
+    try:
+        print(f"Loading mesh: {input_obj_path}")
+        mesh = o3d.io.read_triangle_mesh(input_obj_path)
+
+        if not mesh.has_vertex_colors():
+            print("Mesh does not have vertex colors. Trying manual OBJ parsing …")
+            colors = extract_vertex_colors_from_obj(input_obj_path)
+            if not colors:
+                print("Could not extract vertex colors.")
+                return []
+            return colors  # already a list of [R, G, B]
+        else:
+            print(f"Mesh has {len(mesh.vertices)} vertices with colors")
+            return np.asarray(mesh.vertex_colors).tolist()  # list of [R, G, B]
+
+    except Exception as e:
+        print(f"Error extracting vertex colors: {e}")
+        return []
+
+
+def get_vertex_colors_in_memory(input_obj_path):
+    """
+    Extract vertex colors from an OBJ file and return them as a list – no
+    file is written to disk.  Uses the same logic as extract_vertex_colors:
+      1. Open3D (preferred)
+      2. Manual 'v x y z r g b' line parsing (fallback)
+
+    Args:
+        input_obj_path: Absolute path to the OBJ file
+    Returns:
+        List of [R, G, B] floats in 0-1 range, or [] on failure
+    """
+    if not os.path.isfile(input_obj_path):
+        print(f"Error: Input file not found: {input_obj_path}")
+        return []
+    try:
+        print(f"Loading mesh for in-memory color extraction: {input_obj_path}")
+        mesh = o3d.io.read_triangle_mesh(input_obj_path)
+        if mesh.has_vertex_colors():
+            print(f"  Open3D: {len(mesh.vertices)} vertices with colors")
+            return np.asarray(mesh.vertex_colors).tolist()
+        else:
+            print("  Open3D: no vertex colors – falling back to manual OBJ parse")
+    except Exception as e:
+        print(f"  Open3D failed ({e}) – falling back to manual OBJ parse")
+
+    colors = extract_vertex_colors_from_obj(input_obj_path)
+    if colors:
+        print(f"  Manual parse: {len(colors)} vertex colors found")
+    else:
+        print("  Manual parse: no vertex colors found")
+    return colors
+
+
+def extract_vertex_colors(input_obj_path, output_color_path=None):
+    """
+    Extract vertex colors from an OBJ file using Open3D and save them to a file.
+    (Kept for backward-compatibility; prefer get_vertex_colors_in_memory().)
+
+    Args:
+        input_obj_path (str): Path to the input OBJ file
+        output_color_path (str, optional): Path to save the color data
+    Returns:
+        bool: True if successful, False otherwise
+    """
+    if not os.path.isfile(input_obj_path):
+        print(f"Error: Input file not found: {input_obj_path}")
+        return False
+
+    if output_color_path is None:
+        output_dir = os.path.dirname(input_obj_path)
+        base_name = os.path.splitext(os.path.basename(input_obj_path))[0]
+        output_color_path = os.path.join(output_dir, f"{base_name}.colors.json")
+
+    colors = get_vertex_colors_in_memory(input_obj_path)
+    if not colors:
+        return False
+
+    print(f"Saving vertex colors to: {output_color_path}")
+    save_colors_to_file(output_color_path, np.array(colors))
+    print("Successfully extracted and saved vertex colors.")
+    return True
+
+def extract_vertex_colors_from_obj(obj_file_path):
+    """
+    Manually extract vertex colors from an OBJ file.
+    This is a fallback method if Open3D doesn't detect colors.
+    """
+    vertex_colors = []
+    
+    try:
+        with open(obj_file_path, 'r', encoding='utf-8', errors='ignore') as f:
+            for line in f:
+                line = line.strip()
+                if not line.startswith('v '):
+                    continue
+                
+                parts = line.split()
+                if len(parts) >= 7:  # v x y z r g b
+                    try:
+                        r, g, b = float(parts[4]), float(parts[5]), float(parts[6])
+                        # Normalize to 0-1 range if needed
+                        if r > 1 or g > 1 or b > 1:
+                            r, g, b = r/255, g/255, b/255
+                        vertex_colors.append([r, g, b])
+                    except (ValueError, IndexError):
+                        continue
+    
+    except Exception as e:
+        print(f"Error manually extracting vertex colors: {e}")
+    
+    return vertex_colors
+
+def save_colors_to_file(output_path, color_array):
+    """
+    Save color data to a file in JSON format.
     
     Args:
-        filepath: Path to the OBJ file
-        
+        output_path (str): Path to save the data
+        color_array (numpy.ndarray): Array of color values
+    """
+    # Convert to standard Python list for JSON serialization
+    color_list = color_array.tolist()
+    
+    # Save to a JSON file
+    with open(output_path, 'w') as f:
+        json.dump({
+            'num_vertices': len(color_list),
+            'colors': color_list
+        }, f)
+
+
+def apply_vertex_colors_from_list(obj, colors):
+    """
+    Apply a list of [R, G, B] (or [R, G, B, A]) colors directly to a mesh
+    object using bmesh, without requiring a JSON file on disk.
+
+    Args:
+        obj:    Blender mesh object
+        colors: List of [R, G, B] or [R, G, B, A] floats in 0-1 range
     Returns:
-        The loaded Blender object
+        True on success, False on failure
+    """
+    import bmesh
+    if not colors:
+        return False
+    try:
+        mesh = obj.data
+        if not mesh.vertex_colors:
+            mesh.vertex_colors.new(name="Col")
+        color_layer_name = mesh.vertex_colors[0].name
+
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+
+        if color_layer_name not in bm.loops.layers.color:
+            col_attr = bm.loops.layers.color.new(color_layer_name)
+        else:
+            col_attr = bm.loops.layers.color[color_layer_name]
+
+        for face in bm.faces:
+            for loop in face.loops:
+                vi = loop.vert.index
+                if vi < len(colors):
+                    c = colors[vi]
+                    loop[col_attr] = (c[0], c[1], c[2], c[3] if len(c) == 4 else 1.0)
+
+        bm.to_mesh(mesh)
+        bm.free()
+        mesh.update()
+        print(f"✓ Vertex colors applied to {obj.name} ({len(colors)} colors)")
+        return True
+    except Exception as e:
+        print(f"⚠ Error applying vertex colors from list: {e}")
+        import traceback; traceback.print_exc()
+        return False
+
+
+def apply_vertex_colors_directly(obj, color_file_path):
+    """
+    Apply vertex colors to a mesh object from a JSON color file.
+    Uses bmesh for precise per-vertex color assignment.
+
+    Args:
+        obj: Blender mesh object
+        color_file_path: Path to JSON file with a 'colors' key containing
+                         a list of [R, G, B] or [R, G, B, A] values per vertex
+    Returns:
+        True on success, False on failure
+    """
+    import bmesh
+
+    if not os.path.exists(color_file_path):
+        print(f"⚠ Color file not found: {color_file_path}")
+        return False
+
+    try:
+        with open(color_file_path, 'r') as f:
+            color_data = json.load(f)
+        colors = color_data.get('colors', [])
+        print(f"Loaded {len(colors)} vertex colors from {color_file_path}")
+
+        mesh = obj.data
+
+        # Ensure a vertex-color layer exists
+        if not mesh.vertex_colors:
+            mesh.vertex_colors.new(name="Col")
+        color_layer_name = mesh.vertex_colors[0].name
+
+        # Use bmesh for per-loop assignment
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+
+        if color_layer_name not in bm.loops.layers.color:
+            col_attr = bm.loops.layers.color.new(color_layer_name)
+        else:
+            col_attr = bm.loops.layers.color[color_layer_name]
+
+        for face in bm.faces:
+            for loop in face.loops:
+                vi = loop.vert.index
+                if vi < len(colors):
+                    c = colors[vi]
+                    loop[col_attr] = (c[0], c[1], c[2], c[3] if len(c) == 4 else 1.0)
+
+        bm.to_mesh(mesh)
+        bm.free()
+        mesh.update()
+        print(f"✓ Vertex colors applied to {obj.name}")
+        return True
+
+    except Exception as e:
+        print(f"⚠ Error applying vertex colors: {e}")
+        import traceback
+        traceback.print_exc()
+        return False
+
+
+def set_up_material_for_vertex_colors(obj):
+    """
+    Set up an Emission-based material that displays vertex colors exactly as
+    stored – no lighting, no gamma shift – matching MeshLab's appearance.
+
+    Node graph:
+        VertexColor  →  [Gamma γ=2.2 correction]  →  Emission  →  Material Output
+
+    The Gamma node converts the sRGB-stored vertex colors to linear space so
+    that Blender's renderer reproduces the exact RGB values you see in MeshLab.
+
+    Args:
+        obj: Blender mesh object
+    Returns:
+        The created/modified material
+    """
+    if not obj.data.materials:
+        mat = bpy.data.materials.new(name=f"VertexColor_{obj.name}")
+        obj.data.materials.append(mat)
+    else:
+        mat = obj.data.materials[0]
+
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    nodes.clear()
+
+    color_layer_name = obj.data.vertex_colors[0].name if obj.data.vertex_colors else "Col"
+
+    # ── Nodes ────────────────────────────────────────────────────────────────
+    out        = nodes.new(type='ShaderNodeOutputMaterial'); out.location        = ( 600,  0)
+    emission   = nodes.new(type='ShaderNodeEmission');       emission.location   = ( 300,  0)
+    gamma      = nodes.new(type='ShaderNodeGamma');          gamma.location      = (   0,  0)
+    vert_color = nodes.new(type='ShaderNodeVertexColor');    vert_color.location = (-350,  0)
+
+    vert_color.layer_name = color_layer_name
+    gamma.inputs["Gamma"].default_value = 2.2   # sRGB → linear (matches MeshLab view)
+    emission.inputs["Strength"].default_value = 1.0
+
+    # ── Links ────────────────────────────────────────────────────────────────
+    links.new(vert_color.outputs["Color"], gamma.inputs["Color"])
+    links.new(gamma.outputs["Color"],      emission.inputs["Color"])
+    links.new(emission.outputs["Emission"], out.inputs["Surface"])
+
+    mat.blend_method = 'OPAQUE'
+    mat.use_backface_culling = False
+    print(f"✓ Vertex-color (Emission/flat) material set up: {mat.name}")
+    return mat
+
+
+def load_obj_with_textures(filepath):
+    """
+    Load an OBJ file and apply colour data in this priority order:
+      1. Vertex colours extracted in-memory (Open3D / manual parse)
+      2. Texture image from the same directory (fallback)
+
+    No intermediate JSON file is written or read.
+
+    Args:
+        filepath: Absolute path to the OBJ file
+    Returns:
+        The loaded Blender object, or None on failure
     """
     if not os.path.exists(filepath):
         print(f"Error: File not found: {filepath}")
         return None
-    
+
     print(f"Loading OBJ file: {filepath}")
-    
-    # Import the OBJ file with automatic material linking disabled
-    # so we can manually apply textures
     bpy.ops.import_scene.obj(filepath=filepath, use_smooth_groups=True)
-    
-    # Get the imported object(s)
+
     imported_objects = bpy.context.selected_objects
-    
     if not imported_objects:
         print("Error: No objects were imported")
         return None
-    
-    # Usually there's one main object, but we'll handle multiple
+
     obj = imported_objects[0]
-    print(f"Loaded object: {obj.name} with {len(obj.data.vertices)} vertices")
-    
-    # Try to load textures from the same directory
-    obj_dir = os.path.dirname(filepath)
+
+    # Derive directory / basename early – used by both colour paths and the
+    # texture-image fallback.
+    obj_dir      = os.path.dirname(os.path.abspath(filepath))
     obj_basename = os.path.splitext(os.path.basename(filepath))[0]
-    
-    print(f"\nSearching for textures in: {obj_dir}")
-    print(f"Object base name: {obj_basename}")
-    
-    # Look for common texture files with same base name
-    texture_patterns = [
-        f"{obj_basename}*.jpg",
-        f"{obj_basename}*.png",
-        f"{obj_basename}*.jpeg",
-        f"{obj_basename}*.bmp",
-        "*.jpg",
-        "*.png",
-        "*.jpeg",
-        "*.bmp",
-    ]
-    
+
+    # ── 1. Try vertex colours (in-memory, no JSON round-trip) ───────────────
+    colors = get_vertex_colors_in_memory(filepath)
+    if colors:
+        print(f"✓ Extracted {len(colors)} vertex colours in-memory")
+        ok = apply_vertex_colors_from_list(obj, colors)
+        if ok:
+            set_up_material_for_vertex_colors(obj)
+            print("✓ Vertex colours applied successfully")
+            return obj
+        else:
+            print("⚠ Vertex-colour application failed – falling back to texture image")
+    else:
+        print("  No vertex colours found in OBJ – searching for texture images …")
+
+    # ── 2. Fallback: texture image ───────────────────────────────────────────
     import glob
+    texture_patterns = [
+        f"{obj_basename}*.jpg", f"{obj_basename}*.png",
+        f"{obj_basename}*.jpeg", f"{obj_basename}*.bmp",
+        "*.jpg", "*.png", "*.jpeg", "*.bmp",
+    ]
     found_textures = []
-    
     for pattern in texture_patterns:
         matches = glob.glob(os.path.join(obj_dir, pattern))
         found_textures.extend(matches)
         if matches:
-            print(f"Found textures matching '{pattern}': {[os.path.basename(m) for m in matches]}")
-    
-    # Remove duplicates
+            print(f"  Found: {[os.path.basename(m) for m in matches]}")
     found_textures = list(set(found_textures))
-    
+
     if found_textures:
-        print(f"\n✓ Found {len(found_textures)} texture file(s)")
         texture_file = found_textures[0]
-        print(f"Using texture: {os.path.basename(texture_file)}")
-        
+        print(f"\n✓ Using texture image: {os.path.basename(texture_file)}")
         try:
-            # Load the image
             image = bpy.data.images.load(texture_file)
-            print(f"✓ Loaded image: {image.name}")
-            
-            # Get or create material
-            if obj.data.materials and len(obj.data.materials) > 0:
-                mat = obj.data.materials[0]
-                print(f"Using existing material: {mat.name}")
-            else:
-                mat = bpy.data.materials.new(name=f"{obj.name}_Material")
+            mat = obj.data.materials[0] if obj.data.materials else \
+                  bpy.data.materials.new(name=f"{obj.name}_Material")
+            if not obj.data.materials:
                 obj.data.materials.append(mat)
-                print(f"Created new material: {mat.name}")
-            
-            # Enable nodes for this material
+
             mat.use_nodes = True
-            
-            # Clear default nodes (optional, but cleaner)
             mat.node_tree.nodes.clear()
-            
-            # Create new node tree
             nodes = mat.node_tree.nodes
             links = mat.node_tree.links
-            
-            # Create nodes
-            tex_image_node = nodes.new(type='ShaderNodeTexImage')
-            tex_image_node.image = image
-            tex_image_node.label = "Image Texture"
-            
+
+            tex_node  = nodes.new(type='ShaderNodeTexImage');      tex_node.image = image
             bsdf_node = nodes.new(type='ShaderNodeBsdfPrincipled')
-            bsdf_node.label = "Principled BSDF"
-            
-            output_node = nodes.new(type='ShaderNodeOutputMaterial')
-            output_node.label = "Material Output"
-            
-            # Connect nodes: Image -> BSDF -> Output
-            links.new(tex_image_node.outputs['Color'], bsdf_node.inputs['Base Color'])
-            links.new(bsdf_node.outputs['BSDF'], output_node.inputs['Surface'])
-            
-            print(f"✓ Connected texture to material node tree")
-            
-            # Make sure the material is assigned to all faces
-            if obj.data.materials:
-                for face in obj.data.polygons:
-                    face.material_index = 0
-            
-            print(f"✓ Applied texture to all faces")
-            print(f"✓ Texture setup complete!")
-            
+            out_node  = nodes.new(type='ShaderNodeOutputMaterial')
+
+            links.new(tex_node.outputs['Color'], bsdf_node.inputs['Base Color'])
+            links.new(bsdf_node.outputs['BSDF'], out_node.inputs['Surface'])
+
+            for face in obj.data.polygons:
+                face.material_index = 0
+
+            print("✓ Texture image applied successfully")
         except Exception as e:
-            print(f"⚠ Warning: Could not apply texture: {e}")
-            import traceback
-            traceback.print_exc()
+            print(f"⚠ Could not apply texture image: {e}")
+            import traceback; traceback.print_exc()
     else:
-        print(f"⚠ No texture files found in directory: {obj_dir}")
-        print(f"Available files: {os.listdir(obj_dir)[:10]}")
-    
+        print(f"⚠ No colour data found in: {obj_dir}")
+        print(f"  Available files: {os.listdir(obj_dir)[:10]}")
+
     return obj
+
 
 def scale_object(obj, scale_factor):
     """
-    Scale an object by a given factor and APPLY the scale to the mesh data.
-    
+    Scale an object by baking the scale factor directly into mesh vertex
+    coordinates. This keeps obj.scale at (1, 1, 1) so that:
+      - vertex.co  always reflects the true scaled position
+      - matrix_world @ vertex.co  is always correct
+    Using bpy.ops.object.transform_apply() is avoided here because it
+    requires a specific operator context and can silently fail.
+
     Args:
         obj: Blender object to scale
-        scale_factor: Scale factor (e.g., 0.005)
+        scale_factor: Uniform scale factor (e.g., 0.005)
     """
     if obj is None:
         return
-    
-    # Set the scale on the object
-    obj.scale = (scale_factor, scale_factor, scale_factor)
-    
-    # IMPORTANT: Apply the scale to the mesh data itself
-    # This updates the vertex coordinates to reflect the scaling
-    bpy.context.view_layer.objects.active = obj
-    obj.select_set(True)
-    bpy.ops.object.transform_apply(scale=True)
-    
-    # Reset the object scale to 1.0 (it's now baked into the mesh)
+
+    for v in obj.data.vertices:
+        v.co.x *= scale_factor
+        v.co.y *= scale_factor
+        v.co.z *= scale_factor
+
+    obj.data.update()
+
+    # Ensure the object-level scale is (1,1,1) so matrix_world contains no
+    # hidden multiplier that would make vertex.co look wrong in world space.
     obj.scale = (1.0, 1.0, 1.0)
-    
-    print(f"Scaled {obj.name} by factor {scale_factor} (applied to mesh data)")
+
+    print(f"✓ Scaled {obj.name} by {scale_factor} (baked into vertex data, obj.scale=(1,1,1))")
 
 def scale_vertices(vertices, scale_factor):
     """
@@ -1116,148 +1503,478 @@ def align_objects_to_origin(obj):
 
 def setup_viewport_for_textures():
     """
-    Configure viewport shading to display textures and materials properly.
+    Configure viewport shading to display vertex colors with flat/unlit
+    appearance matching MeshLab:
+      - Material Preview mode
+      - Scene lights OFF (so the Emission shader is the only light source)
+      - World lighting OFF
     """
     try:
-        # Set viewport shading to Material Preview mode
         for area in bpy.context.screen.areas:
             if area.type == 'VIEW_3D':
                 for space in area.spaces:
                     if space.type == 'VIEW_3D':
-                        # Set to Material Preview shading (view_type = 'MATERIAL')
                         space.shading.type = 'MATERIAL'
-                        # Enable ambient occlusion for better visibility
-                        space.shading.use_scene_lights = True
-                        print("✓ Set viewport to Material Preview mode")
+                        # Disable scene/world lighting so Emission shows raw color
+                        space.shading.use_scene_lights = False
+                        space.shading.use_scene_world  = False
+                        print("✓ Set viewport to Material Preview (flat/unlit – matches MeshLab)")
                         break
     except Exception as e:
         print(f"Note: Could not set viewport shading: {e}")
-        print("You can manually set it by pressing 'Z' and selecting 'Material Preview'")
 
 
 # ============= Main Execution Code for Blender =============
 
-# Example: Load a configuration and visualize point clouds
-# Uncomment and modify as needed for your workflow
-
 # Delete the default cube
 delete_cube()
 
-LINE_NUMBER = 167  # Change this to load different jobs from the list
+LINE_NUMBER  = 1        # 1-indexed line in processed_files_sorted_by_error.txt
+
+# ── Display mode – set independently for scan and registered SMPL ─────────────
+# Each can be: 'pointcloud' | 'solid' | 'wireframe'
+DISPLAY_MODE_SCAN = 'solid'       # raw body scan
+DISPLAY_MODE_SMPL = 'solid'       # registered SMPL-X mesh (auto output)
+
+WIREFRAME_THICKNESS  = 1.5    # edge line width in pixels (use_pixel_size=True → all edges visible)
+POINT_CLOUD_RADIUS   = 0.003  # icosphere radius for point cloud display (scene units / metres)
+SMPL_ALPHA           = 0.45   # transparency of the registered SMPL mesh (0=invisible, 1=fully solid)
+SMPL_COLOR           = (0.85, 0.10, 0.05, SMPL_ALPHA)   # red  ← change RGB here
+
+# ── Optional: manual registration overlay ────────────────────────────────────
+# Set SHOW_MANUAL = True to also display the manually-registered SMPL from
+# OUTPUT_DIR_MANUAL.  The object will appear in green so it is easy to
+# distinguish from the automatic result (red).
+SHOW_MANUAL         = False      # ← flip to True to show manual result
+DISPLAY_MODE_MANUAL = 'solid'        # same options as DISPLAY_MODE_SMPL
+MANUAL_ALPHA        = 0.45           # transparency for the manual mesh
+MANUAL_COLOR        = (0.85, 0.10, 0.05, MANUAL_ALPHA)   # green
+
 config = load_config_from_line(LINE_NUMBER)
 
-# Load and scale the OBJ file with textures FIRST
-obj_file_path = config.obj_file  # Full path to the OBJ file
-obj = None
-if os.path.exists(obj_file_path):
-    obj = load_obj_with_textures(obj_file_path)
-    if obj is not None:
-        # Make sure object is visible in viewport
-        obj.hide_viewport = False
-        obj.hide_render = False
-        
-        print(f"✓ Loaded OBJ file: {obj.name}")
+# ── Helper: read OBJ vertices AND faces ──────────────────────────────────────
+def load_obj_vertices_and_faces(filepath):
+    """
+    Parse an OBJ file and return (vertices, faces) as numpy arrays.
+    Faces are zero-indexed triangles / quads (mixed ok).
+    Returns (None, None) on failure.
+    """
+    verts, faces = [], []
+    try:
+        with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
+            for line in f:
+                if line.startswith('v '):
+                    parts = line.split()
+                    verts.append([float(parts[1]), float(parts[2]), float(parts[3])])
+                elif line.startswith('f '):
+                    parts = line.split()[1:]
+                    # OBJ indices are 1-based; strip uv/normal suffixes (e.g. "4/1/2" → 4)
+                    idx = [int(p.split('/')[0]) - 1 for p in parts]
+                    faces.append(idx)
+        print(f"✓ Parsed {len(verts)} verts, {len(faces)} faces from {os.path.basename(filepath)}")
+    except Exception as e:
+        print(f"✗ Could not parse OBJ: {e}")
+        return None, None
+    v = np.array(verts, dtype=np.float32) if verts else None
+    return v, faces
+
+# ── Helper: create a solid flat-shaded mesh object ───────────────────────────
+def create_solid_mesh(vertices, faces, color_rgba, name):
+    """
+    Create a solid Blender mesh with a flat Emission material (no lighting).
+    vertices : numpy (N,3)
+    faces    : list of index lists (triangles or quads)
+    color_rgba : (r,g,b,a) 0-1 floats
+    """
+    mesh_data = bpy.data.meshes.new(name)
+    mesh_data.from_pydata(vertices.tolist(), [], faces)
+    mesh_data.update()
+
+    obj = bpy.data.objects.new(name, mesh_data)
+    bpy.context.collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+
+    # Flat Emission material so colour is independent of scene lighting
+    mat = bpy.data.materials.new(name=f"{name}_Mat")
+    mat.use_nodes = True
+    mat.node_tree.nodes.clear()
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    emission = nodes.new('ShaderNodeEmission')
+    out      = nodes.new('ShaderNodeOutputMaterial')
+    emission.inputs['Color'].default_value    = color_rgba
+    emission.inputs['Strength'].default_value = 1.0
+    links.new(emission.outputs['Emission'], out.inputs['Surface'])
+    # Use BLEND transparency when alpha < 1, otherwise stay fully opaque
+    mat.blend_method         = 'BLEND' if color_rgba[3] < 1.0 else 'OPAQUE'
+    mat.use_backface_culling = False
+    obj.data.materials.append(mat)
+
+    obj.hide_viewport = False
+    obj.hide_render   = False
+    print(f"✓ Created solid mesh '{name}': {len(vertices)} verts, {len(faces)} faces")
+    return obj
+
+# ── Helper: create a wireframe mesh (see-through, great for pose clarity) ────
+def enable_freestyle_edges(line_thickness=1.5, line_color=(0.0, 0.0, 0.0, 1.0)):
+    """
+    Configure Freestyle on the 'solid' scene/view-layer.
+    The 'pointCloud' scene/view-layer has Freestyle disabled in the .blend file,
+    so point clouds are never processed by edge detection.
+    """
+    scene = bpy.data.scenes.get('solid') or bpy.context.scene
+    scene.render.use_freestyle = True
+
+    vl = scene.view_layers.get('solid') or scene.view_layers[0]
+    vl.use_freestyle = True
+
+    freestyle = vl.freestyle_settings
+    freestyle.use_smoothness = True
+
+    line_set = freestyle.linesets[0]
+    line_set.linestyle.thickness = line_thickness
+    line_set.linestyle.color     = line_color[:3]
+    line_set.linestyle.alpha     = line_color[3]
+
+    line_set.select_silhouette = True
+    line_set.select_edge_mark  = True
+    line_set.select_crease     = True
+    line_set.select_border     = False
+    line_set.select_contour    = True
+    line_set.select_by_collection = False   # no collection filter needed — wrong scene objects won't be there at all
+
+    print(f"✓ Freestyle configured on scene='solid': thickness={line_thickness}, color={line_color}")
+
+
+def assign_object_to_scene(obj, scene_name):
+    """
+    Move an object so it lives ONLY in the named scene's master collection.
+    It is unlinked from every other scene it may currently be in.
+
+    In Blender, objects created via bpy.context.collection.objects.link() land
+    in the active scene.  This function relocates them without touching mesh data.
+    """
+    target_scene = bpy.data.scenes.get(scene_name)
+    if target_scene is None:
+        print(f"⚠  Scene '{scene_name}' not found – object '{obj.name}' left in current scene")
+        return
+
+    # Link into target scene (safe to call even if already there)
+    if obj.name not in target_scene.collection.objects:
+        target_scene.collection.objects.link(obj)
+
+    # Unlink from every OTHER scene
+    for scene in bpy.data.scenes:
+        if scene.name == scene_name:
+            continue
+        if obj.name in scene.collection.objects:
+            scene.collection.objects.unlink(obj)
+
+    print(f"✓ '{obj.name}' assigned to scene '{scene_name}'")
+
+
+def create_wireframe_mesh(vertices, faces, color_rgba, name, thickness=0.005):
+    """
+    Create a see-through wireframe mesh using Blender's ShaderNodeWireframe.
+
+    The Wireframe shader node outputs 1.0 on edge pixels and 0.0 on face interior
+    pixels, letting us mix a coloured Emission (edges) with a Transparent BSDF
+    (face interiors).  Result: only the edges are visible in BOTH the viewport
+    (Material Preview) AND the final render (EEVEE / Cycles).
+
+    vertices  : numpy (N,3)
+    faces     : list of index lists (triangles or quads)
+    color_rgba: (r,g,b,a) — edge colour
+    thickness : wire width in scene units (fed to the Wireframe node)
+    """
+    # ── Solid mesh (faces needed so the Wireframe node has edges to work with) ─
+    mesh_data = bpy.data.meshes.new(name)
+    mesh_data.from_pydata(vertices.tolist(), [], faces)
+    mesh_data.update()
+
+    obj = bpy.data.objects.new(name, mesh_data)
+    bpy.context.collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+
+    # ── Wireframe shader material ─────────────────────────────────────────────
+    mat = bpy.data.materials.new(name=f"{name}_Mat")
+    mat.use_nodes = True
+    mat.node_tree.nodes.clear()
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+
+    # Transparent for face interiors
+    n_transp  = nodes.new('ShaderNodeBsdfTransparent')
+    n_transp.location = (-200, -100)
+
+    # Emission for edge lines
+    n_emit    = nodes.new('ShaderNodeEmission')
+    n_emit.location = (-200, 100)
+    n_emit.inputs['Color'].default_value    = color_rgba
+    n_emit.inputs['Strength'].default_value = 1.0
+
+    # Wireframe node: outputs 1 on edges, 0 on face interiors
+    n_wire    = nodes.new('ShaderNodeWireframe')
+    n_wire.location = (-400, 0)
+    n_wire.inputs['Size'].default_value = 1.5   # width in pixels — shows ALL edges
+    n_wire.use_pixel_size = True                # pixel mode → every edge visible at any zoom
+
+    # Mix: 0 → transparent, 1 → emission
+    n_mix     = nodes.new('ShaderNodeMixShader')
+    n_mix.location = (100, 0)
+
+    n_out     = nodes.new('ShaderNodeOutputMaterial')
+    n_out.location = (350, 0)
+
+    links.new(n_wire.outputs['Fac'],         n_mix.inputs['Fac'])
+    links.new(n_transp.outputs['BSDF'],      n_mix.inputs[1])
+    links.new(n_emit.outputs['Emission'],    n_mix.inputs[2])
+    links.new(n_mix.outputs['Shader'],       n_out.inputs['Surface'])
+
+    # BLEND so the transparent parts actually show through
+    mat.blend_method     = 'BLEND'
+    mat.use_backface_culling = False
+    obj.data.materials.append(mat)
+
+    obj.hide_viewport = False
+    obj.hide_render   = False
+    print(f"✓ Created shader wireframe '{name}': {len(vertices)} verts, {len(faces)} faces, size={thickness}")
+    return obj
+
+# ── Load data and apply shared centring ──────────────────────────────────────
+scan_obj_path = config.obj_file
+scan_blender_obj      = None
+registered_blender_obj = None
+
+if os.path.exists(scan_obj_path):
+    scan_vertices, scan_faces = load_obj_vertices_and_faces(scan_obj_path)
+    if scan_vertices is not None:
+        # Centre both datasets using the scan centroid so alignment is preserved
+        shared_centroid     = scan_vertices.mean(axis=0)
+        scan_vertices       = scan_vertices - shared_centroid
+        registered_vertices = np.load(config.transformed_smpl_vertices) - shared_centroid
+        print(f"✓ Centred both datasets (offset: {shared_centroid})")
+
+        def _create_object(vertices, faces, mode, color_rgba, name):
+            """Dispatch to the right creator based on mode string."""
+            if mode == 'solid':
+                return create_solid_mesh(vertices, faces, color_rgba, name)
+            elif mode == 'wireframe':
+                return create_wireframe_mesh(vertices, faces, color_rgba, name,
+                                             thickness=WIREFRAME_THICKNESS)
+            else:  # 'pointcloud'
+                colors = np.ones((len(vertices), 4)) * np.array(color_rgba)
+                return create_editable_point_cloud(vertices, colors, name=name)
+
+        def _scene_for_mode(mode):
+            """Solid/wireframe objects belong to the 'solid' scene;
+               point clouds belong to the 'pointCloud' scene."""
+            return 'solid' if mode in ('solid', 'wireframe') else 'pointCloud'
+
+        # ── Scan (blue) ───────────────────────────────────────────────────────
+        scan_blender_obj = _create_object(
+            scan_vertices, scan_faces,
+            mode       = DISPLAY_MODE_SCAN,
+            color_rgba = (0.0, 0.0, 1.0, 1.0),
+            name       = f"Scan_{DISPLAY_MODE_SCAN.capitalize()}"
+        )
+        assign_object_to_scene(scan_blender_obj, _scene_for_mode(DISPLAY_MODE_SCAN))
+
+        # ── Registered SMPL (red) ─────────────────────────────────────────────
+        registered_blender_obj = _create_object(
+            registered_vertices, scan_faces,
+            mode       = DISPLAY_MODE_SMPL,
+            color_rgba = SMPL_COLOR,
+            name       = f"Registered_{DISPLAY_MODE_SMPL.capitalize()}"
+        )
+        assign_object_to_scene(registered_blender_obj, _scene_for_mode(DISPLAY_MODE_SMPL))
+
+        # ── Manual registration (green) – optional ────────────────────────────
+        if SHOW_MANUAL:
+            config_manual = Config(
+                obj_file_name = config.file_name,
+                input_dir     = INPUT_DIR,
+                output_dir    = OUTPUT_DIR_MANUAL,
+                gender        = GENDER,
+                model_name    = MODEL_NAME,
+            )
+            manual_npy = config_manual.transformed_smpl_vertices
+            if os.path.exists(manual_npy):
+                manual_vertices = np.load(manual_npy) - shared_centroid
+                manual_blender_obj = _create_object(
+                    manual_vertices, scan_faces,
+                    mode       = DISPLAY_MODE_MANUAL,
+                    color_rgba = MANUAL_COLOR,
+                    name       = f"Registered_Manual_{DISPLAY_MODE_MANUAL.capitalize()}"
+                )
+                assign_object_to_scene(manual_blender_obj, _scene_for_mode(DISPLAY_MODE_MANUAL))
+                print(f"✔ Manual registration loaded  [{DISPLAY_MODE_MANUAL}]  →  {manual_npy}")
+            else:
+                print(f"⚠ Manual registration not found, skipping: {manual_npy}")
+
+        # ── Freestyle – only on the 'solid' scene/view-layer ─────────────────
+        # Point clouds live in 'pointCloud' scene which has Freestyle disabled
+        # in the .blend file, so edge detection never touches them.
+        needs_freestyle = (
+            DISPLAY_MODE_SCAN in ('solid', 'wireframe')
+            or DISPLAY_MODE_SMPL in ('solid', 'wireframe')
+            or (SHOW_MANUAL and DISPLAY_MODE_MANUAL in ('solid', 'wireframe'))
+        )
+        if needs_freestyle:
+            enable_freestyle_edges(line_thickness=1.5, line_color=(0.0, 0.0, 0.0, 1.0))
+    else:
+        print("✗ No vertices loaded from scan OBJ")
 else:
-    print(f"✗ OBJ file not found: {obj_file_path}")
+    print(f"✗ Scan OBJ file not found: {scan_obj_path}")
+    # Still show the registered cloud even without the scan
+    registered_vertices = np.load(config.transformed_smpl_vertices)
+    reg_colors = np.ones((len(registered_vertices), 4)) * np.array([1, 0, 0, 1])
+    registered_blender_obj = create_editable_point_cloud(
+        registered_vertices, reg_colors, name="Registered_SMPL_PointCloud"
+    )
 
-# Load vertices and create point cloud
-vertices1 = np.load(config.transformed_smpl_vertices)
-colors1 = np.ones((len(vertices1), 4)) * np.array([0, 0, 1, .7])  # Blue for transformed SMPL vertices
-
-# Create point cloud (without scaling the array)
-pcd_obj = create_editable_point_cloud(vertices1, colors1, name="EditableCloud_Scaled")
-
-# NOW: Process both objects - move to origin and scale
-# ===================================================
-# STEP 1: Move OBJ centroid to origin and scale
-if obj is not None:
-    align_objects_to_origin(obj)
-    scale_factor = 0.005
-    scale_object(obj, scale_factor)
-    print(f"✓ Aligned and scaled OBJ file")
-
-# STEP 2: Move point cloud centroid to origin and scale
-scale_factor = 0.005
-
-# Debug: Check vertex 0 position before alignment
-print(f"\nDEBUG - Point cloud BEFORE alignment:")
-print(f"  Vertex 0 coordinate: {pcd_obj.data.vertices[0].co}")
-print(f"  Centroid of all vertices: {np.mean([v.co for v in pcd_obj.data.vertices], axis=0)}")
-
-align_objects_to_origin(pcd_obj)
-
-print(f"DEBUG - Point cloud AFTER align_to_origin:")
-print(f"  Object location: {pcd_obj.location}")
-print(f"  Vertex 0 coordinate: {pcd_obj.data.vertices[0].co}")
-
-scale_object(pcd_obj, scale_factor)
-
-print(f"DEBUG - Point cloud AFTER scale:")
-print(f"  Object scale: {pcd_obj.scale}")
-print(f"  Object location: {pcd_obj.location}")
-print(f"  Vertex 0 coordinate: {pcd_obj.data.vertices[0].co}")
-
-print(f"✓ Aligned and scaled point cloud")
-
-# STEP 3: Rotate point cloud to match OBJ orientation
-if obj is not None:
-    pcd_obj.rotation_euler = obj.rotation_euler
-    print(f"✓ Rotated point cloud to match {obj.name} orientation")
-
-# FINAL STEP: Align vertex 0 of point cloud to corresponding vertex in OBJ
-# (using the SCALED and MOVED versions)
-print("\n" + "="*80)
-print("VERTEX ALIGNMENT (FINAL STEP)")
-print("="*80)
-
-# Load correspondence mapping
-correspondence = np.load(config.correspondence_original_smpl)  # Shape: (num_vertices,)
-print(f"Loaded correspondence with shape: {correspondence.shape}")
-
-# Get the vertex index in OBJ that corresponds to vertex 0 of the point cloud
-obj_vertex_idx = int(correspondence[0])
-print(f"Point cloud vertex 0 corresponds to OBJ vertex: {obj_vertex_idx}")
-
-# Import mathutils Vector for coordinate transformations
-from mathutils import Vector
-
-# Get world position of that vertex in the SCALED and MOVED OBJ mesh
-# The matrix_world already includes scale, so just use the local vertex coordinate
-obj_local_pos = Vector(obj.data.vertices[obj_vertex_idx].co)
-obj_vertex_world_pos = obj.matrix_world @ obj_local_pos
-print(f"OBJ vertex {obj_vertex_idx} world position (after scaling/moving): {obj_vertex_world_pos}")
-print(f"  OBJ object scale: {obj.scale}")
-print(f"  OBJ object location: {obj.location}")
-
-# Get world position of vertex 0 in the SCALED and MOVED point cloud mesh
-# The matrix_world already includes scale, so just use the local vertex coordinate
-pcd_local_pos = Vector(pcd_obj.data.vertices[0].co)
-pcd_vertex_0_world_pos = pcd_obj.matrix_world @ pcd_local_pos
-print(f"Point cloud vertex 0 world position (after scaling/moving): {pcd_vertex_0_world_pos}")
-print(f"  Point cloud object scale: {pcd_obj.scale}")
-print(f"  Point cloud object location: {pcd_obj.location}")
-print(f"  Point cloud vertex 0 local coordinate: {pcd_local_pos}")
-
-# Calculate the offset needed to align them
-offset = obj_vertex_world_pos - pcd_vertex_0_world_pos
-print(f"Offset to apply: {offset}")
-
-# Apply the offset to move the point cloud
-pcd_obj.location = pcd_obj.location + offset
-print(f"✓ Moved point cloud to align vertex 0 with corresponding OBJ vertex")
-print(f"  New point cloud location: {pcd_obj.location}")
-
-print("\n✓✓✓ Both objects are now:")
-print("  - Scaled by 0.005")
-print("  - Rotated to match")
-print("  - Vertex 0 aligned using correspondence")
-print("  - At matching positions")
-print(f"\nOBJ file: {obj.name if obj else 'Not loaded'}")
-print(f"Point cloud: {pcd_obj.name}")
-
-# Setup viewport for texture display
-print("\nConfiguring viewport for texture display...")
+# Setup viewport shading
 setup_viewport_for_textures()
 print("\n" + "="*80)
-print("BLENDER SCENE SETUP COMPLETE!")
+print(f"BLENDER SCENE SETUP COMPLETE!  [scan={DISPLAY_MODE_SCAN}  |  smpl={DISPLAY_MODE_SMPL}  |  manual={'off' if not SHOW_MANUAL else DISPLAY_MODE_MANUAL}]")
+print("  Blue = raw scan  |  Red = registered SMPL (auto)  |  Green = registered SMPL (manual, if SHOW_MANUAL=True)")
 print("="*80)
+
+
+# ============= Head / Segment Removal =============
+
+def remove_segments_from_scan(scan_obj, registered_pcd, config,
+                               segments_to_remove=None, expand_margin=0.0):
+    """
+    Remove body segments from the raw scan mesh.
+
+    Coordinate-frame strategy
+    -------------------------
+    After all transformations both objects share the same rotation R and
+    scan_obj sits exactly at world origin (location = 0, scale = 1).  So
+    scan_obj local space == world space.
+
+    registered_pcd has the same rotation R and a small location offset L.
+    Therefore, for any vertex v expressed in registered_pcd local coords:
+
+        scan_local(v)  =  v.co  +  R⁻¹ @ L
+
+    We read SMPL head vertex coords directly from registered_pcd.data.vertices
+    (they are already in the correctly centered local frame) and shift them by
+    R⁻¹ @ L to land in scan_obj local space.
+
+    The spatial filter on the 1M-vertex scan uses numpy vectorised ops via
+    foreach_get (no Python loop over scan vertices).
+
+    Args:
+        scan_obj          : Blender mesh object (the raw coloured scan).
+        registered_pcd    : Blender object for the SMPL-registered point cloud
+                            (must already be scaled / aligned).
+        config            : Config object (provides template_segmentation path).
+        segments_to_remove: list of segmentation keys to remove.
+                            Defaults to ['head'] (neck is intentionally excluded).
+        expand_margin     : float – padding (in scan local units) added to every
+                            side of the bounding box.
+
+    Returns:
+        int – number of scan vertices removed.
+    """
+    import bmesh
+
+    if segments_to_remove is None:
+        segments_to_remove = ['head']
+
+    print(f"\nRemoving segments {segments_to_remove} from '{scan_obj.name}' …")
+
+    # ── 1. Load segmentation ─────────────────────────────────────────────────
+    with open(config.template_segmentation, 'r') as f:
+        segmentation = json.load(f)
+
+    # ── 2. Collect target SMPL vertex indices ────────────────────────────────
+    smpl_target_indices = []
+    for seg_key in segments_to_remove:
+        if seg_key in segmentation:
+            smpl_target_indices.extend(segmentation[seg_key])
+            print(f"  '{seg_key}': {len(segmentation[seg_key])} SMPL vertices")
+        else:
+            print(f"  ⚠ Segment '{seg_key}' not found in segmentation – skipping")
+
+    if not smpl_target_indices:
+        print("  ⚠ No SMPL vertices found – aborting")
+        return 0
+
+    n_smpl = len(registered_pcd.data.vertices)
+    smpl_target_indices = [i for i in set(smpl_target_indices) if i < n_smpl]
+    print(f"  Total SMPL vertices in target segments: {len(smpl_target_indices)}")
+
+    # ── 3. Convert SMPL head vertices to scan_obj local space ────────────────
+    # scan_obj is at world origin (location=0, scale=1) so scan local == world.
+    # registered_pcd has same rotation R and location offset L.
+    # scan_local(v) = v.co  +  R⁻¹ @ L
+    R_inv  = scan_obj.rotation_euler.to_matrix().inverted()
+    L_reg  = registered_pcd.location
+    offset = np.array(R_inv @ L_reg, dtype=np.float64)   # small value, e.g. (-0.18, 0.04, 0.84)
+
+    head_smpl_scan_local = (
+        np.array([registered_pcd.data.vertices[i].co for i in smpl_target_indices],
+                 dtype=np.float64)
+        + offset
+    )
+
+    bb_min = head_smpl_scan_local.min(axis=0) - expand_margin
+    bb_max = head_smpl_scan_local.max(axis=0) + expand_margin
+
+    # Expand X bounds by 1.5× and Z bounds by 1.01× around their midpoints
+    # to robustly catch hair/bun geometry.
+    x_mid = (bb_min[0] + bb_max[0]) / 2.0
+    x_half = (bb_max[0] - bb_min[0]) / 2.0 * 1.5
+    bb_min[0] = x_mid - x_half
+    bb_max[0] = x_mid + x_half
+
+    z_mid = (bb_min[2] + bb_max[2]) / 2.0
+    z_half = (bb_max[2] - bb_min[2]) / 2.0 * 1.01
+    bb_min[2] = z_mid - z_half
+    bb_max[2] = z_mid + z_half
+
+    print(f"  Bounding box (scan local space, from {len(smpl_target_indices)} SMPL vertices):")
+    print(f"    min = [{bb_min[0]:.4f}, {bb_min[1]:.4f}, {bb_min[2]:.4f}]")
+    print(f"    max = [{bb_max[0]:.4f}, {bb_max[1]:.4f}, {bb_max[2]:.4f}]")
+
+    # ── 4. Bulk-read all scan vertex coords (no Python loop) ─────────────────
+    mesh   = scan_obj.data
+    n_scan = len(mesh.vertices)
+    flat   = np.empty(n_scan * 3, dtype=np.float32)
+    mesh.vertices.foreach_get('co', flat)
+    scan_coords = flat.reshape(n_scan, 3).astype(np.float64)
+
+    # ── 5. Vectorised bbox test ───────────────────────────────────────────────
+    inside_mask = (
+        (scan_coords[:, 0] >= bb_min[0]) & (scan_coords[:, 0] <= bb_max[0]) &
+        (scan_coords[:, 1] >= bb_min[1]) & (scan_coords[:, 1] <= bb_max[1]) &
+        (scan_coords[:, 2] >= bb_min[2]) & (scan_coords[:, 2] <= bb_max[2])
+    )
+    indices_to_remove = np.where(inside_mask)[0].tolist()
+    print(f"  Scan vertices inside bounding box (to delete): {len(indices_to_remove)}")
+
+    if not indices_to_remove:
+        print("  ⚠ Nothing to delete.")
+        print(f"    Scan coord sample: {scan_coords[0]} … {scan_coords[-1]}")
+        print(f"    SMPL head bbox   : {bb_min} → {bb_max}")
+        return 0
+
+    # ── 6. Delete via bmesh ───────────────────────────────────────────────────
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bm.verts.ensure_lookup_table()
+    verts_to_delete = [bm.verts[i] for i in indices_to_remove if i < len(bm.verts)]
+    bmesh.ops.delete(bm, geom=verts_to_delete, context='VERTS')
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+    print(f"  ✓ Removed {len(indices_to_remove)} vertices (+ incident faces/edges)")
+    return len(indices_to_remove)
+
+# Head removal is disabled – use remove_segments_from_scan() manually if needed.
