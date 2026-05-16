@@ -248,6 +248,12 @@ class InteractiveJointEditor:
         self.figsize = figsize
         self.xz_image_path = xz_image_path
         self.yz_image_path = yz_image_path
+
+        # ── Point-cloud lateral colour scheme (change here to update everywhere) ──
+        # x < x_centroid  →  PC_COLOR_NEG  (teal-cyan)
+        # x ≥ x_centroid  →  PC_COLOR_POS  (warm brown)
+        self.PC_COLOR_NEG = '#1AAFBC'
+        self.PC_COLOR_POS = '#80634C'
         
         # Image properties
         self.xz_image = None
@@ -1026,55 +1032,36 @@ class InteractiveJointEditor:
         """Plot all data on the figure"""
         self.clear_axes()
         
-        # Plot point cloud
+        # Plot point cloud — colour by sign of (x - x_centroid) so the split
+        # always divides the body into its two lateral halves regardless of where
+        # the scan sits in world space.
+        #   x < x_centroid  →  #1AAFBC  teal-cyan
+        #   x ≥ x_centroid  →  #80634C  warm brown
         if self.point_cloud_vertices is not None and len(self.point_cloud_vertices) > 0:
-            # 3D view
-            self.ax_3d.scatter(
-                self.point_cloud_vertices[:, 0],
-                self.point_cloud_vertices[:, 1],
-                self.point_cloud_vertices[:, 2],
-                c='lightgray', alpha=0.7, s=1, label='Point Cloud'
-            )
-            
-            # XZ projection
-            self.ax_xz.scatter(
-                self.point_cloud_vertices[:, 0],
-                self.point_cloud_vertices[:, 2],
-                c='lightgray', alpha=0.7, s=1, label='Point Cloud'
-            )
-            
-            # YZ projection
-            self.ax_yz.scatter(
-                self.point_cloud_vertices[:, 1],
-                self.point_cloud_vertices[:, 2],
-                c='lightgray', alpha=0.7, s=1, label='Point Cloud'
-            )
-            # # If boundary plotting is requested
-            # plot_boundary = True
-            # # If boundary plotting is requested
-            # if plot_boundary:
-            #     from scipy.spatial import ConvexHull 
-            #     # XZ projection boundary using convex hull (more reliable)
-            #     try:
-            #         xz_points = np.column_stack((self.point_cloud_vertices[:, 0], 
-            #                                      self.point_cloud_vertices[:, 2]))
-            #         hull = ConvexHull(xz_points)
-            #         hull_vertices = np.append(hull.vertices, hull.vertices[0])  # Close the loop
-            #         self.ax_xz.plot(xz_points[hull_vertices, 0], xz_points[hull_vertices, 1], 
-            #                        'r-', linewidth=1.5, alpha=0.8)
-            #     except Exception as e:
-            #         print(f"Could not compute XZ boundary: {e}")
+            x_centroid = self.point_cloud_vertices[:, 0].mean()
+            neg_mask = self.point_cloud_vertices[:, 0] < x_centroid
+            pos_mask = ~neg_mask
 
-            #     # YZ projection boundary using convex hull
-            #     try:
-            #         yz_points = np.column_stack((self.point_cloud_vertices[:, 1], 
-            #                                      self.point_cloud_vertices[:, 2]))
-            #         hull = ConvexHull(yz_points)
-            #         hull_vertices = np.append(hull.vertices, hull.vertices[0])  # Close the loop
-            #         self.ax_yz.plot(yz_points[hull_vertices, 0], yz_points[hull_vertices, 1], 
-            #                        'r-', linewidth=1.5, alpha=0.8)
-            #     except Exception as e:
-            #         print(f"Could not compute YZ boundary: {e}")
+            for _mask, _col in [(neg_mask, self.PC_COLOR_NEG), (pos_mask, self.PC_COLOR_POS)]:
+                if not _mask.any():
+                    continue
+                pts = self.point_cloud_vertices[_mask]
+
+                # 3D view
+                self.ax_3d.scatter(
+                    pts[:, 0], pts[:, 1], pts[:, 2],
+                    color=_col, alpha=0.7, s=2
+                )
+                # XZ projection
+                self.ax_xz.scatter(
+                    pts[:, 0], pts[:, 2],
+                    color=_col, alpha=0.7, s=2
+                )
+                # YZ projection
+                self.ax_yz.scatter(
+                    pts[:, 1], pts[:, 2],
+                    color=_col, alpha=0.7, s=2
+                )
 
         # Draw connections based on the kinematic tree
         for child_idx in range(len(self.kinematic_tree)):
@@ -1555,29 +1542,24 @@ class InteractiveJointEditor:
         # Clear all axes and redraw everything
         self.clear_axes()
 
-        # Plot point cloud first (if it exists)
+        # Plot point cloud — same centroid-relative x colour scheme as plot_data()
+        #   x < x_centroid  →  self.PC_COLOR_NEG  (teal-cyan)
+        #   x ≥ x_centroid  →  self.PC_COLOR_POS  (warm brown)
         if self.point_cloud_vertices is not None and len(self.point_cloud_vertices) > 0:
-            # 3D view
-            self.ax_3d.scatter(
-                self.point_cloud_vertices[:, 0],
-                self.point_cloud_vertices[:, 1],
-                self.point_cloud_vertices[:, 2],
-                c='lightgray', alpha=0.7, s=1, label='Point Cloud'
-            )
+            x_centroid = self.point_cloud_vertices[:, 0].mean()
+            neg_mask = self.point_cloud_vertices[:, 0] < x_centroid
+            pos_mask = ~neg_mask
 
-            # XZ projection
-            self.ax_xz.scatter(
-                self.point_cloud_vertices[:, 0],
-                self.point_cloud_vertices[:, 2],
-                c='lightgray', alpha=0.7, s=1, label='Point Cloud'
-            )
-
-            # YZ projection
-            self.ax_yz.scatter(
-                self.point_cloud_vertices[:, 1],
-                self.point_cloud_vertices[:, 2],
-                c='lightgray', alpha=0.7, s=1, label='Point Cloud'
-            )
+            for _mask, _col in [(neg_mask, self.PC_COLOR_NEG), (pos_mask, self.PC_COLOR_POS)]:
+                if not _mask.any():
+                    continue
+                pts = self.point_cloud_vertices[_mask]
+                self.ax_3d.scatter(pts[:, 0], pts[:, 1], pts[:, 2],
+                                   color=_col, alpha=0.7, s=2)
+                self.ax_xz.scatter(pts[:, 0], pts[:, 2],
+                                   color=_col, alpha=0.7, s=2)
+                self.ax_yz.scatter(pts[:, 1], pts[:, 2],
+                                   color=_col, alpha=0.7, s=2)
 
         # Redraw all connections
         for child_idx in range(len(self.kinematic_tree)):

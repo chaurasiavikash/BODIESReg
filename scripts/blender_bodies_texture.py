@@ -28,7 +28,7 @@ GENDER              = 'male'
 MODEL_NAME          = 'smplh'
 SCALE_FACTOR        = 0.005   # mm → m
 
-LINE_NUMBER         = 5       # ← change this to pick a different subject
+LINE_NUMBER         = 1       # ← change this to pick a different subject
 # ───
 
 
