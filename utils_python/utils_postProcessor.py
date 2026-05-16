@@ -430,12 +430,14 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
 
     if debug:
         try:
-            _, to_cm = detect_unit_and_conversion(joints_data)
-            area_cm2 = round(area * (to_cm ** 2), 4)
+            joints_arr = np.array([joints_data.get(n, [0, 0, 0]) for n in JOINT_NAMES])
+            _, to_cm   = detect_unit_and_conversion(joints_arr)
+            area_cm2   = round(area * (to_cm ** 2), 4)
         except Exception:
             area_cm2 = None
         visualize_cross_section(vertices, cs_verts, joint1, joint2, position,
                                  unit_vec, t1, t2, proj_2d, hull, body_part,
+                                 joints_data=joints_data,
                                  full_body_vertices=registered_vertices,
                                  area_cm2=area_cm2)
     return result
@@ -541,10 +543,11 @@ def visualize_cross_section(vertices, cross_section_vertices,
                              joint1, joint2, position, unit_vector,
                              tangent1, tangent2, projected_2d,
                              hull, body_part,
+                             joints_data=None,
                              full_body_vertices=None,
                              area_cm2=None):
     """
-    Light-themed 3-D + 2-D cross-section visualisation.
+    Light-themed 3-D + 2-D cross-section visualisation with SMPL skeleton.
 
     Parameters
     ----------
@@ -557,9 +560,28 @@ def visualize_cross_section(vertices, cross_section_vertices,
     projected_2d          : (M, 2)  slab vertices projected onto the plane
     hull                  : scipy ConvexHull or None
     body_part             : str     segment name (for title)
-    full_body_vertices    : (N, 3) optional – whole-body cloud for context
-    area_cm2              : float or None – if provided, shown in the 2-D panel
+    joints_data           : dict    raw joints dict {name: [x,y,z]} for skeleton
+    area_cm2              : float or None – shown in the 2-D panel
     """
+    # ── SMPL kinematic tree (22 joints, index = child, value = parent) ────────
+    _KT = [-1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 12, 12, 13, 14, 16, 17, 18, 19]
+    _BONE_COLORS = {
+        "torso":     "#1565C0",   # deep blue
+        "left_leg":  "#2E7D32",   # dark green
+        "right_leg": "#00838F",   # dark cyan
+        "left_arm":  "#C62828",   # dark red
+        "right_arm": "#6A1B9A",   # dark purple
+        "head":      "#E65100",   # deep orange
+    }
+    _PART_MAP = {
+        0: "torso",     1: "left_leg",  2: "right_leg", 3: "torso",
+        4: "left_leg",  5: "right_leg", 6: "torso",     7: "left_leg",
+        8: "right_leg", 9: "torso",    10: "left_leg", 11: "right_leg",
+       12: "torso",    13: "left_arm", 14: "right_arm", 15: "head",
+       16: "left_arm", 17: "right_arm",18: "left_arm", 19: "right_arm",
+       20: "left_arm", 21: "right_arm",
+    }
+
     fig = plt.figure(figsize=(16, 8), facecolor=_VIZ["bg_primary"])
     fig.suptitle(f"Cross-section  ·  {body_part}", fontsize=_FS["title"] + 2,
                  fontweight="500", color=_VIZ["text"], y=0.97)
@@ -569,33 +591,24 @@ def visualize_cross_section(vertices, cross_section_vertices,
     ax3.set_facecolor(_VIZ["bg_secondary"])
     ax3.xaxis.pane.fill = ax3.yaxis.pane.fill = ax3.zaxis.pane.fill = False
     for pane in (ax3.xaxis.pane, ax3.yaxis.pane, ax3.zaxis.pane):
-        pane.set_edgecolor(_VIZ["grid"])
-    ax3.grid(True, color=_VIZ["grid"], linewidth=0.5)
+        pane.set_edgecolor("none")
+    ax3.grid(False)
     ax3.set_xticks([]); ax3.set_yticks([]); ax3.set_zticks([])
-    for lbl in (ax3.xaxis.label, ax3.yaxis.label, ax3.zaxis.label):
-        lbl.set_color(_VIZ["text_dim"])
-    ax3.set_xlabel("X", labelpad=-28, fontsize=_FS["label"])
-    ax3.set_ylabel("Y", labelpad=-28, fontsize=_FS["label"])
-    ax3.set_zlabel("Z", labelpad=-28, fontsize=_FS["label"])
+    ax3.set_xlabel(""); ax3.set_ylabel(""); ax3.set_zlabel("")
+    ax3.xaxis.line.set_color("none")
+    ax3.yaxis.line.set_color("none")
+    ax3.zaxis.line.set_color("none")
     ax3.set_title("3-D View", fontsize=_FS["title"], fontweight="500",
                   color=_VIZ["text"], pad=8)
 
-    # full-body context cloud: colour split by lateral side
+    # full registered body cloud (downsampled for speed)
     if full_body_vertices is not None and len(full_body_vertices) > 0:
-        step = max(1, len(full_body_vertices) // 6000)
+        step = max(1, len(full_body_vertices) // 8000)
         fv   = full_body_vertices[::step]
-        xc   = fv[:, 0].mean()
-        for mask, col in [(fv[:, 0] < xc, _VIZ["pc_neg"]),
-                          (fv[:, 0] >= xc, _VIZ["pc_pos"])]:
-            if mask.any():
-                ax3.scatter(*fv[mask].T, c=col, s=2, alpha=0.22, edgecolors="none")
+        ax3.scatter(*fv.T, c=_VIZ["segment"], s=4, alpha=0.30,
+                    edgecolors="none", label="Body cloud")
 
-    # segment vertices (glow + core) – 2× previous sizes
-    ax3.scatter(*vertices.T, c=_VIZ["segment"], s=16, alpha=0.25, edgecolors="none")
-    ax3.scatter(*vertices.T, c=_VIZ["segment"], s=6,  alpha=0.70, edgecolors="none",
-                label="Segment")
-
-    # cross-section slab (glow ring + solid core) – 2× previous sizes
+    # cross-section slab
     ax3.scatter(*cross_section_vertices.T, c=_VIZ["cs_glow"], s=80, alpha=0.25,
                 edgecolors="none")
     ax3.scatter(*cross_section_vertices.T, c=_VIZ["cs_fill"],  s=28, alpha=0.95,
@@ -625,12 +638,42 @@ def visualize_cross_section(vertices, cross_section_vertices,
                                            edgecolor=_VIZ["plane"],
                                            linewidth=1.5))
 
-    # equal-aspect bounding box
-    sv = full_body_vertices if (full_body_vertices is not None
-                                 and len(full_body_vertices) > 0) else vertices
-    spans = [sv[:, d].ptp() for d in range(3)]
-    mids  = [(sv[:, d].max() + sv[:, d].min()) / 2 for d in range(3)]
-    r     = max(spans) / 2
+    # ── skeleton overlay ──────────────────────────────────────────────────────
+    if joints_data is not None:
+        jpts = {}   # index → np.array([x,y,z])
+        for i, name in enumerate(JOINT_NAMES):
+            if name in joints_data:
+                jpts[i] = np.array(joints_data[name])
+
+        # bones
+        for child_i, parent_i in enumerate(_KT):
+            if parent_i == -1:
+                continue
+            if child_i in jpts and parent_i in jpts:
+                p, c = jpts[parent_i], jpts[child_i]
+                col  = _BONE_COLORS.get(_PART_MAP.get(child_i, "torso"), "#888888")
+                ax3.plot([p[0], c[0]], [p[1], c[1]], [p[2], c[2]],
+                         c=col, linewidth=2.5, alpha=0.85, zorder=4)
+
+        # joint dots
+        for i, pt in jpts.items():
+            col = _BONE_COLORS.get(_PART_MAP.get(i, "torso"), "#888888")
+            ax3.scatter(*pt, c=col, s=120, zorder=5, edgecolors="white", linewidths=0.8)
+
+    # equal-aspect bounding box – frame around full body if available
+    ref = full_body_vertices if (full_body_vertices is not None
+                                  and len(full_body_vertices) > 0) else vertices
+    spans = [ref[:, d].ptp() for d in range(3)]
+    mids  = [(ref[:, d].max() + ref[:, d].min()) / 2 for d in range(3)]
+    # expand to also cover skeleton joints
+    if joints_data is not None and jpts:
+        all_jpts = np.array(list(jpts.values()))
+        for d in range(3):
+            lo = min(vertices[:, d].min(), all_jpts[:, d].min())
+            hi = max(vertices[:, d].max(), all_jpts[:, d].max())
+            spans[d] = hi - lo
+            mids[d]  = (lo + hi) / 2
+    r = max(spans) / 2 * 1.05
     ax3.set_xlim(mids[0] - r, mids[0] + r)
     ax3.set_ylim(mids[1] - r, mids[1] + r)
     ax3.set_zlim(mids[2] - r, mids[2] + r)
@@ -642,50 +685,49 @@ def visualize_cross_section(vertices, cross_section_vertices,
                edgecolor=_VIZ["grid"], labelcolor=_VIZ["text"])
 
     # ── 2-D panel ─────────────────────────────────────────────────────────────
-    ax2 = fig.add_subplot(122, facecolor=_VIZ["bg_secondary"])
+    ax2 = fig.add_subplot(122)
+    ax2.set_facecolor("white")
     ax2.set_title("2-D Cross-section", fontsize=_FS["title"], fontweight="500",
                   color=_VIZ["text"], pad=8)
-    ax2.set_xlabel("Tangent t₁  (cm)", fontsize=_FS["label"], color=_VIZ["text_dim"])
-    ax2.set_ylabel("Tangent t₂  (cm)", fontsize=_FS["label"], color=_VIZ["text_dim"])
+    ax2.set_xlabel("")
+    ax2.set_ylabel("")
     ax2.tick_params(colors=_VIZ["text_dim"], labelsize=_FS["tick"])
     for spine in ax2.spines.values():
         spine.set_edgecolor(_VIZ["grid"])
     ax2.grid(True, color=_VIZ["grid"], linewidth=0.5, linestyle="--")
     ax2.set_axisbelow(True)
 
-    # projected slab points (glow + core) – 2× previous sizes
+    # projected slab points
     ax2.scatter(*projected_2d.T, c=_VIZ["cs_glow"], s=70,  alpha=0.25,
                 edgecolors="none")
     ax2.scatter(*projected_2d.T, c=_VIZ["cs_fill"],  s=24, alpha=0.90,
                 edgecolors=_VIZ["text"], linewidths=0.4, label="Projected vertices")
 
     if hull is not None:
-        # convex hull outline
         hull_pts = np.vstack([projected_2d[hull.vertices],
-                               projected_2d[hull.vertices[0]]])   # close loop
+                               projected_2d[hull.vertices[0]]])
         ax2.plot(hull_pts[:, 0], hull_pts[:, 1],
                  color=_VIZ["hull_line"], linewidth=2.5, label="Convex hull")
 
-        # filled hull
         from matplotlib.patches import Polygon as MplPolygon
         poly = MplPolygon(projected_2d[hull.vertices],
                           closed=True, facecolor=_VIZ["hull_fill"],
                           edgecolor="none", alpha=0.20)
         ax2.add_patch(poly)
 
-        # area annotation – always in cm²
+        # area – always in cm²
         if area_cm2 is not None:
             area_str = f"Area = {area_cm2:.2f} cm²"
         else:
-            area_str = f"Area = {hull.volume:.2f} sq-units\n(unit conversion unavailable)"
+            area_str = f"Area ≈ {hull.volume:.4f} (raw units²)"
         ax2.text(0.04, 0.96, area_str,
                  transform=ax2.transAxes, fontsize=_FS["annot"], fontweight="bold",
                  color=_VIZ["text"], verticalalignment="top",
-                 bbox=dict(facecolor=_VIZ["bg_primary"], edgecolor=_VIZ["grid"],
-                           alpha=0.90, boxstyle="round,pad=0.4"))
+                 bbox=dict(facecolor="white", edgecolor=_VIZ["grid"],
+                           alpha=0.92, boxstyle="round,pad=0.4"))
 
     ax2.set_aspect("equal", adjustable="box")
-    ax2.legend(fontsize=_FS["legend"], facecolor=_VIZ["bg_secondary"],
+    ax2.legend(fontsize=_FS["legend"], facecolor="white",
                edgecolor=_VIZ["grid"], labelcolor=_VIZ["text"])
 
     fig.tight_layout(rect=[0, 0, 1, 0.94])

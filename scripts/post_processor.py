@@ -222,7 +222,7 @@ def main(cfg):
 # Run
 # ──────────────────────
 
-LINE_NUMBER = 1   # 1-indexed line in processed_files_sorted_by_error.txt
+LINE_NUMBER = 1  # 1-indexed line in processed_files_sorted_by_error.txt
 
 config = load_config_from_line(LINE_NUMBER)
 config.template_segmentation = SEGMENTATION_JSON
