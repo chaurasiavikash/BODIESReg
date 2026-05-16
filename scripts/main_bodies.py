@@ -6,7 +6,7 @@ from utils_python.utils_pose_editor import *
 from utils_python.utils_vertex_selection import *
 
 
-# ── IMAR / BODIES dataset paths ────────────────────────────────────────────────
+# ── BODIES dataset paths ────────────────────────────────────────────────
 INPUT_DIR           = '/home/vikash/Documents/FastReg/input/sit_pose/'
 OUTPUT_DIR          = '/home/vikash/Documents/FastReg/results/'
 PROCESSED_FILES_LOG = '/home/vikash/Documents/FastReg/input/sit_pose/processed_files.txt'

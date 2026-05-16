@@ -1,0 +1,692 @@
+"""
+utils_postProcessor.py
+======================
+All post-processing calculations:
+  - segment lengths   (cm)
+  - segment volumes   (cm³)
+  - cross-section areas ())cm
+
+Unit auto-detection: raw joint coordinates are inspected and the
+input unit (mm / cm / m) is detected automatically; all outputs are
+standardised to cm / cm² / cm³.
+"""
+
+import numpy as np
+from scipy.spatial import Delaunay, ConvexHull
+from scipy.spatial.distance import euclidean
+import matplotlib.pyplot as plt
+from mpl_toolkits.mplot3d import Axes3D          # noqa: F401 (needed for 3-D projection)
+from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+import json
+import os
+import time
+
+
+# ─────────────────────────────────────────────────
+# Kinematic skeleton definition  (SMPL-H / SMPL-X compatible)
+# ───────
+
+JOINT_NAMES = [
+    "pelvis", "left_hip", "right_hip", "spine1",
+    "left_knee", "right_knee", "spine2",
+    "left_ankle", "right_ankle", "spine3",
+    "left_foot", "right_foot", "neck",
+    "left_collar", "right_collar", "head",
+    "left_shoulder", "right_shoulder", "left_elbow",
+    "right_elbow", "left_wrist", "right_wrist",
+]
+
+KINEMATIC_TREE = [
+    -1,   # 0  pelvis  (root)
+     0,   # 1  left_hip
+     0,   # 2  right_hip
+     0,   # 3  spine1
+     1,   # 4  left_knee
+     2,   # 5  right_knee
+     3,   # 6  spine2
+     4,   # 7  left_ankle
+     5,   # 8  right_ankle
+     6,   # 9  spine3
+     7,   # 10 left_foot
+     8,   # 11 right_foot
+     9,   # 12 neck
+    12,   # 13 left_collar
+    12,   # 14 right_collar
+    12,   # 15 head
+    13,   # 16 left_shoulder
+    14,   # 17 right_shoulder
+    16,   # 18 left_elbow
+    17,   # 19 right_elbow
+    18,   # 20 left_wrist
+    19,   # 21 right_wrist
+]
+
+# No default CROSS_SECTION_SPECS — requests are always passed in explicitly
+# from post_processor.py so the user has full control.
+
+
+# ────────────────────────────
+# Helpers
+# ──────────────────────────────────────
+
+def _load_joints_array(joints_json_path):
+    """Load joints JSON → (np.ndarray shape (N,3), raw dict)."""
+    with open(joints_json_path, "r") as f:
+        joints_data = json.load(f)
+    name_to_idx = {n: i for i, n in enumerate(JOINT_NAMES)}
+    joints = np.zeros((len(JOINT_NAMES), 3))
+    for name, coords in joints_data.items():
+        if name in name_to_idx:
+            joints[name_to_idx[name]] = coords
+    return joints, joints_data
+
+
+def detect_unit_and_conversion(joints):
+    """
+    Auto-detect the unit of the raw joint positions and return the factor
+    needed to convert to centimetres.
+
+    Heuristic: average thigh + shank length of a typical adult ≈ 44 cm.
+      raw average > 100  →  mm  →  factor = 0.1
+      raw average > 10   →  cm  →  factor = 1.0
+      raw average ≤ 10   →  m   →  factor = 100.0
+
+    Parameters
+    ----------
+    joints : np.ndarray  (N, 3)  raw joint positions
+
+    Returns
+    -------
+    unit  : str    "mm" | "cm" | "m"
+    to_cm : float
+    """
+    idx = {n: i for i, n in enumerate(JOINT_NAMES)}
+    key_pairs = [
+        ("left_hip",   "left_knee"),
+        ("left_knee",  "left_ankle"),
+        ("right_hip",  "right_knee"),
+        ("right_knee", "right_ankle"),
+    ]
+    lengths = [euclidean(joints[idx[a]], joints[idx[b]])
+               for a, b in key_pairs
+               if idx.get(a) is not None and idx.get(b) is not None]
+
+    avg = np.mean(lengths) if lengths else 0.0
+    if avg > 100:
+        return "mm", 0.1
+    elif avg > 10:
+        return "cm", 1.0
+    else:
+        return "m", 100.0
+
+
+# ─────────────────────────────────────────────
+# High-resolution vertex mapping  (coarse → original scan)
+# ──────
+
+def map_to_high_resolution(coarse_vertices, high_res_vertices, coarse_indices,
+                            padding=0.05, debug=False):
+    """
+    Map registered (coarse) segment vertices to the original high-res scan
+    using a padded axis-aligned bounding box.
+
+    Parameters
+    ----------
+    coarse_vertices   : (N, 3) registered mesh vertices
+    high_res_vertices : (M, 3) original scan vertices
+    coarse_indices    : indices into coarse_vertices for this body part
+    padding           : fraction by which to expand the bounding box
+    debug             : print timing / shape info
+
+    Returns
+    -------
+    high_res_indices          : 1-D array of indices into high_res_vertices
+    high_res_segment_vertices : (K, 3) matched high-res vertices
+    """
+    t0 = time.time()
+    seg = coarse_vertices[coarse_indices]
+
+    mins = seg.min(axis=0)
+    maxs = seg.max(axis=0)
+    pad  = (maxs - mins) * padding
+    lo, hi = mins - pad, maxs + pad
+
+    mask = np.all((high_res_vertices >= lo) & (high_res_vertices <= hi), axis=1)
+    hi_idx  = np.where(mask)[0]
+    hi_verts = high_res_vertices[hi_idx]
+
+    if debug:
+        print(f"  map_to_high_resolution: {len(coarse_indices)} coarse → "
+              f"{len(hi_idx)} high-res  ({time.time()-t0:.2f}s)")
+    return hi_idx, hi_verts
+
+
+# ─────────────────────────
+# Segment lengths  →  cm
+# ────────────────────
+
+def calculate_segment_lengths(joints_json_path, output_json_path):
+    """
+    Calculate all kinematic segment lengths, auto-detect the input unit,
+    and save results in **cm** to *output_json_path*.
+
+    Parameters
+    ----------
+    joints_json_path : str   path to joints_original.json
+    output_json_path : str   path to processed_data.json  (will be created / overwritten)
+    head_tip         : array-like  (3,)  position used as the top-of-head proxy
+
+    Returns
+    -------
+    segment_lengths_cm : dict
+    unit               : str  ("mm" | "cm" | "m")
+    """
+    joints, _ = _load_joints_array(joints_json_path)
+    unit, to_cm = detect_unit_and_conversion(joints)
+
+    segment_lengths_cm = {}
+    for child_idx in range(1, len(KINEMATIC_TREE)):
+        parent_idx = KINEMATIC_TREE[child_idx]
+        if parent_idx == -1:
+            continue
+        raw = euclidean(joints[parent_idx], joints[child_idx])
+        key = f"{JOINT_NAMES[parent_idx]}_to_{JOINT_NAMES[child_idx]}"
+        segment_lengths_cm[key] = round(raw * to_cm, 4)
+
+    #height_info = _calculate_height_estimate(joints, to_cm, head_tip)
+
+    output = {
+        "detected_input_unit": unit,
+        "output_unit_length":  "cm",
+        "segment_lengths_cm":  segment_lengths_cm  
+       # "height_estimate":     height_info,
+    }
+
+    os.makedirs(os.path.dirname(output_json_path), exist_ok=True)
+    with open(output_json_path, "w") as f:
+        json.dump(output, f, indent=4)
+
+    return segment_lengths_cm, unit
+
+
+def _calculate_height_estimate(joints, to_cm, head_tip):
+    """Estimate standing height (cm) from joint positions + head-tip vertex."""
+    idx = {n: i for i, n in enumerate(JOINT_NAMES)}
+
+    def chain(*names):
+        return sum(euclidean(joints[idx[a]], joints[idx[b]])
+                   for a, b in zip(names, names[1:]))
+
+    lower_cm = ((chain("left_hip",  "left_knee",  "left_ankle") +
+                 chain("right_hip", "right_knee", "right_ankle")) / 2) * to_cm
+
+    mid_hips  = (joints[idx["left_hip"]] + joints[idx["right_hip"]]) / 2
+    tip        = np.asarray(head_tip)
+    upper_raw  = (
+        euclidean(mid_hips,              joints[idx["pelvis"]]) +
+        euclidean(joints[idx["pelvis"]], joints[idx["spine1"]]) +
+        euclidean(joints[idx["spine1"]], joints[idx["spine2"]]) +
+        euclidean(joints[idx["spine2"]], joints[idx["spine3"]]) +
+        euclidean(joints[idx["spine3"]], joints[idx["neck"]])   +
+        euclidean(joints[idx["neck"]],   joints[idx["head"]])   +
+        euclidean(joints[idx["head"]],   tip)
+    )
+    upper_cm = upper_raw * to_cm
+
+    return {
+        "total_height_cm": round(lower_cm + upper_cm, 2),
+        "lower_body_cm":   round(lower_cm, 2),
+        "upper_body_cm":   round(upper_cm, 2),
+    }
+
+
+# ─────────────────────
+# Segment volumes  →  cm³
+# ───────────────
+
+def calculate_segment_volumes(vertices, segments_json_path, output_json_path):
+    """
+    Calculate volume (cm³) of each body segment via Delaunay tetrahedralization
+    and append results to *output_json_path*.
+
+    Reads ``detected_input_unit`` already written by
+    :func:`calculate_segment_lengths` to apply the correct conversion.
+
+    Returns
+    -------
+    segment_volumes_cm3 : dict
+    """
+    with open(output_json_path, "r") as f:
+        data = json.load(f)
+
+    unit   = data.get("detected_input_unit", "mm")
+    to_cm  = {"mm": 0.1, "cm": 1.0, "m": 100.0}.get(unit, 0.1)
+    to_cm3 = to_cm ** 3
+
+    with open(segments_json_path, "r") as f:
+        segments = json.load(f)
+
+    segment_volumes_cm3 = {}
+    for seg_name, indices in segments.items():
+        raw_vol = _tetrahedralise_volume(vertices[np.asarray(indices)])
+        segment_volumes_cm3[seg_name] = round(raw_vol * to_cm3, 4)
+
+    data["output_unit_volume"]  = "cm^3"
+    data["segment_volumes_cm3"] = segment_volumes_cm3
+
+    with open(output_json_path, "w") as f:
+        json.dump(data, f, indent=4)
+
+    return segment_volumes_cm3
+
+
+def _tetrahedralise_volume(points):
+    """Volume of a point cloud in raw units (Delaunay; falls back to ConvexHull)."""
+    if len(points) < 4:
+        return 0.0
+    try:
+        tetra = Delaunay(points)
+        total = 0.0
+        for s in tetra.simplices:
+            v1 = points[s[1]] - points[s[0]]
+            v2 = points[s[2]] - points[s[0]]
+            v3 = points[s[3]] - points[s[0]]
+            total += abs(np.dot(v1, np.cross(v2, v3))) / 6.0
+        return total
+    except Exception:
+        return ConvexHull(points).volume
+
+
+# ─────────────────────────
+# Cross-section area  →  cm²
+# ────────────────
+
+def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_json_path,
+                             segmentation_json_path, original_vertices, registered_vertices,
+                             distance, key_measure="relative", debug=False):
+    """
+    Calculate the cross-section area of *body_part* at *distance* along its
+    principal axis.
+
+    Parameters
+    ----------
+    body_part                    : str  e.g. "leftUpLeg"
+    joints_json_path             : str  joints_original.json
+    body_parts_to_joints_json_path: str body_parts_to_joints.json
+    segmentation_json_path        : str  vertex segmentation JSON
+    original_vertices             : (M,3)  original scan vertices
+    registered_vertices           : (N,3)  registered SMPL vertices
+    distance   : float  position along segment
+    key_measure: "relative" (0-1 fraction) | "absolute" (raw-unit distance)
+    debug      : bool  show 3-D + 2-D visualisation
+
+    Returns
+    -------
+    dict with keys: body_part, joint1, joint2, segment_length,
+                    measurement_position, distance, key_measure,
+                    cross_section_area, num_vertices_used
+    """
+    # ── segmentation load ──────────────────────────────────────
+    with open(segmentation_json_path, "r") as f:
+        segmentation = json.load(f)
+    if body_part not in segmentation:
+        raise ValueError(f"Body part '{body_part}' not in segmentation. "
+                         f"Available: {list(segmentation.keys())}")
+
+    indices = segmentation[body_part]
+    _, vertices = map_to_high_resolution(registered_vertices, original_vertices,
+                                          indices, padding=0.05, debug=debug)
+
+    # ── body-part → joint mapping ───────────────────────────────────
+    with open(body_parts_to_joints_json_path, "r") as f:
+        bp_to_joints = json.load(f)
+    if body_part not in bp_to_joints:
+        raise ValueError(f"Body part '{body_part}' not in body_parts_to_joints mapping.")
+
+    joint1_name = bp_to_joints[body_part]["joint1"]
+    joint2_name = bp_to_joints[body_part]["joint2"]
+
+    if joint1_name is None:
+        raise ValueError(f"joint1 is None for '{body_part}'.")
+
+    with open(joints_json_path, "r") as f:
+        joints_data = json.load(f)
+
+    if joint1_name not in joints_data:
+        raise ValueError(f"Joint '{joint1_name}' not in joints file.")
+    joint1 = np.array(joints_data[joint1_name])
+
+    if joint2_name is None:
+        dists = np.linalg.norm(vertices - joint1, axis=1)
+        joint2 = vertices[np.argmax(dists)]
+        print(f"  Note: joint2 is None for '{body_part}'; using furthest vertex.")
+    else:
+        if joint2_name not in joints_data:
+            raise ValueError(f"Joint '{joint2_name}' not in joints file.")
+        joint2 = np.array(joints_data[joint2_name])
+
+    # ── cross-section plane ─────────
+    direction   = joint2 - joint1
+    seg_len     = np.linalg.norm(direction)
+    unit_vec    = direction / seg_len
+
+    if key_measure == "relative":
+        if not (0.0 <= distance <= 1.0):
+            raise ValueError("Relative distance must be in [0, 1].")
+        position = joint1 + distance * direction
+    elif key_measure == "absolute":
+        position = joint1 + distance * unit_vec
+    else:
+        raise ValueError("key_measure must be 'relative' or 'absolute'.")
+
+    # slab thickness = 2 % of segment length
+    epsilon  = seg_len * 0.02
+    proj_len = np.dot(vertices - joint1, unit_vec)
+    target   = np.dot(position - joint1, unit_vec)
+    mask     = np.abs(proj_len - target) < epsilon
+    cs_verts = vertices[mask]
+
+    if len(cs_verts) < 3:
+        epsilon  = seg_len * 0.05
+        mask     = np.abs(proj_len - target) < epsilon
+        cs_verts = vertices[mask]
+        if len(cs_verts) < 3:
+            raise ValueError("Not enough cross-section vertices even with 5 % epsilon.")
+
+    # ── 2-D projection ──────────────────────────
+    if   np.abs(unit_vec[0]) < np.abs(unit_vec[1]) and np.abs(unit_vec[0]) < np.abs(unit_vec[2]):
+        t1 = np.array([0, -unit_vec[2],  unit_vec[1]])
+    elif np.abs(unit_vec[1]) < np.abs(unit_vec[0]) and np.abs(unit_vec[1]) < np.abs(unit_vec[2]):
+        t1 = np.array([-unit_vec[2], 0,  unit_vec[0]])
+    else:
+        t1 = np.array([-unit_vec[1],  unit_vec[0], 0])
+    t1 /= np.linalg.norm(t1)
+    t2  = np.cross(unit_vec, t1)
+
+    vecs_2d = cs_verts - position
+    proj_2d = np.column_stack([vecs_2d @ t1, vecs_2d @ t2])
+
+    # ── area via convex hull ──────────
+    hull = None
+    try:
+        hull = ConvexHull(proj_2d)
+        area = hull.volume      # scipy: in 2-D, .volume == area
+    except Exception as e:
+        print(f"  ConvexHull failed ({e}); using bounding rectangle fallback.")
+        lo, hi = proj_2d.min(axis=0), proj_2d.max(axis=0)
+        area = float(np.prod(hi - lo))
+
+    result = {
+        "body_part":            body_part,
+        "joint1":               joint1_name,
+        "joint2":               joint2_name,
+        "segment_length":       seg_len,
+        "measurement_position": position.tolist(),
+        "distance":             distance,
+        "key_measure":          key_measure,
+        "cross_section_area":   area,
+        "num_vertices_used":    int(len(cs_verts)),
+    }
+
+    if debug:
+        try:
+            _, to_cm = detect_unit_and_conversion(joints_data)
+            area_cm2 = round(area * (to_cm ** 2), 4)
+        except Exception:
+            area_cm2 = None
+        visualize_cross_section(vertices, cs_verts, joint1, joint2, position,
+                                 unit_vec, t1, t2, proj_2d, hull, body_part,
+                                 full_body_vertices=registered_vertices,
+                                 area_cm2=area_cm2)
+    return result
+
+
+def calculate_cross_sections(original_vertices, registered_vertices,
+                               joints_json_path, body_parts_joints_json_path,
+                               segmentation_json_path, output_json_path,
+                               cross_section_requests,
+                               visualize=False):
+    """
+    Compute cross-section areas (cm²) for the segments and positions
+    specified in *cross_section_requests*, and append results to
+    *output_json_path*.
+
+    Parameters
+    ----------
+    cross_section_requests : dict
+        ``{ body_part: {"distances": [d1, d2, ...], "key_measure": "relative"|"absolute"} }``
+        Each *body_part* may list multiple distances; one result is produced
+        per (body_part, distance) pair.
+    visualize : bool
+        If True, show a 3-D + 2-D plot for every measurement.
+
+    Returns
+    -------
+    cross_sections_cm2 : dict   "<part>@<label>" → cm²  (None on failure)
+    """
+    with open(output_json_path, "r") as f:
+        data = json.load(f)
+
+    unit   = data.get("detected_input_unit", "mm")
+    to_cm2 = {"mm": 0.1, "cm": 1.0, "m": 100.0}.get(unit, 0.1) ** 2
+
+    cross_sections_cm2 = {}
+
+    for body_part, spec in cross_section_requests.items():
+        distances   = spec.get("distances", [0.50])
+        key_measure = spec.get("key_measure", "relative")
+
+        for dist in distances:
+            if key_measure == "relative":
+                label = f"{int(dist * 100)}pct"
+            else:
+                label = f"{dist:.3g}abs"
+            key = f"{body_part}@{label}"
+
+            try:
+                res = calculate_cross_section(
+                    body_part=body_part,
+                    joints_json_path=joints_json_path,
+                    body_parts_to_joints_json_path=body_parts_joints_json_path,
+                    segmentation_json_path=segmentation_json_path,
+                    original_vertices=original_vertices,
+                    registered_vertices=registered_vertices,
+                    distance=dist,
+                    key_measure=key_measure,
+                    debug=visualize,
+                )
+                cross_sections_cm2[key] = round(res["cross_section_area"] * to_cm2, 4)
+                print(f"  {key}: {cross_sections_cm2[key]:.4f} cm²")
+            except Exception as e:
+                print(f"  WARNING – skipping {key}: {e}")
+                cross_sections_cm2[key] = None
+
+    data["output_unit_area"]   = "cm^2"
+    data["cross_sections_cm2"] = cross_sections_cm2
+
+    with open(output_json_path, "w") as f:
+        json.dump(data, f, indent=4)
+
+    return cross_sections_cm2
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Visualisation  (dark-theme, pose-editor style)
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Light-theme palette
+_VIZ = {
+    "bg_primary":   "#F5F5F5",   # figure background
+    "bg_secondary": "#FFFFFF",   # axes background
+    "text":         "#212121",   # primary text
+    "text_dim":     "#616161",   # secondary labels
+    "grid":         "#BDBDBD",   # grid / spine colour
+    "segment":      "#1565C0",   # deep blue  – segment cloud
+    "cs_glow":      "#E53935",   # red glow   – cross-section slab
+    "cs_fill":      "#EF5350",   # light red  – cross-section fill
+    "joint1":       "#2E7D32",   # dark green – proximal joint
+    "joint2":       "#00838F",   # dark cyan  – distal joint
+    "plane":        "#E65100",   # deep orange – cutting plane
+    "hull_line":    "#212121",   # hull outline
+    "hull_fill":    "#E53935",   # hull fill
+    "pc_neg":       "#0277BD",   # blue  – body left side
+    "pc_pos":       "#6D4C41",   # brown – body right side
+}
+
+# Base font sizes (labels at 2× → 18 pt, ticks at 2× → 16 pt, etc.)
+_FS = {"title": 20, "label": 18, "tick": 16, "legend": 14, "annot": 18}
+
+
+def visualize_cross_section(vertices, cross_section_vertices,
+                             joint1, joint2, position, unit_vector,
+                             tangent1, tangent2, projected_2d,
+                             hull, body_part,
+                             full_body_vertices=None,
+                             area_cm2=None):
+    """
+    Light-themed 3-D + 2-D cross-section visualisation.
+
+    Parameters
+    ----------
+    vertices              : (K, 3)  body-part segment vertices
+    cross_section_vertices: (M, 3)  slab vertices used for the measurement
+    joint1 / joint2       : (3,)    proximal / distal joint positions
+    position              : (3,)    cutting-plane centre
+    unit_vector           : (3,)    segment axis direction
+    tangent1 / tangent2   : (3,)    orthonormal in-plane basis vectors
+    projected_2d          : (M, 2)  slab vertices projected onto the plane
+    hull                  : scipy ConvexHull or None
+    body_part             : str     segment name (for title)
+    full_body_vertices    : (N, 3) optional – whole-body cloud for context
+    area_cm2              : float or None – if provided, shown in the 2-D panel
+    """
+    fig = plt.figure(figsize=(16, 8), facecolor=_VIZ["bg_primary"])
+    fig.suptitle(f"Cross-section  ·  {body_part}", fontsize=_FS["title"] + 2,
+                 fontweight="500", color=_VIZ["text"], y=0.97)
+
+    # ── 3-D panel ────────────────────────────────────────────────────────────
+    ax3 = fig.add_subplot(121, projection="3d")
+    ax3.set_facecolor(_VIZ["bg_secondary"])
+    ax3.xaxis.pane.fill = ax3.yaxis.pane.fill = ax3.zaxis.pane.fill = False
+    for pane in (ax3.xaxis.pane, ax3.yaxis.pane, ax3.zaxis.pane):
+        pane.set_edgecolor(_VIZ["grid"])
+    ax3.grid(True, color=_VIZ["grid"], linewidth=0.5)
+    ax3.set_xticks([]); ax3.set_yticks([]); ax3.set_zticks([])
+    for lbl in (ax3.xaxis.label, ax3.yaxis.label, ax3.zaxis.label):
+        lbl.set_color(_VIZ["text_dim"])
+    ax3.set_xlabel("X", labelpad=-28, fontsize=_FS["label"])
+    ax3.set_ylabel("Y", labelpad=-28, fontsize=_FS["label"])
+    ax3.set_zlabel("Z", labelpad=-28, fontsize=_FS["label"])
+    ax3.set_title("3-D View", fontsize=_FS["title"], fontweight="500",
+                  color=_VIZ["text"], pad=8)
+
+    # full-body context cloud: colour split by lateral side
+    if full_body_vertices is not None and len(full_body_vertices) > 0:
+        step = max(1, len(full_body_vertices) // 6000)
+        fv   = full_body_vertices[::step]
+        xc   = fv[:, 0].mean()
+        for mask, col in [(fv[:, 0] < xc, _VIZ["pc_neg"]),
+                          (fv[:, 0] >= xc, _VIZ["pc_pos"])]:
+            if mask.any():
+                ax3.scatter(*fv[mask].T, c=col, s=2, alpha=0.22, edgecolors="none")
+
+    # segment vertices (glow + core) – 2× previous sizes
+    ax3.scatter(*vertices.T, c=_VIZ["segment"], s=16, alpha=0.25, edgecolors="none")
+    ax3.scatter(*vertices.T, c=_VIZ["segment"], s=6,  alpha=0.70, edgecolors="none",
+                label="Segment")
+
+    # cross-section slab (glow ring + solid core) – 2× previous sizes
+    ax3.scatter(*cross_section_vertices.T, c=_VIZ["cs_glow"], s=80, alpha=0.25,
+                edgecolors="none")
+    ax3.scatter(*cross_section_vertices.T, c=_VIZ["cs_fill"],  s=28, alpha=0.95,
+                edgecolors=_VIZ["text"], linewidths=0.5, label="Cross-section slab")
+
+    # joints
+    ax3.scatter(*joint1, c=_VIZ["joint1"], s=200, zorder=5, label="Proximal joint")
+    ax3.scatter(*joint2, c=_VIZ["joint2"], s=200, zorder=5, label="Distal joint")
+    ax3.scatter(*position, c=_VIZ["plane"], s=160, marker="D", zorder=6,
+                label="Cutting plane")
+
+    # segment axis arrow
+    seg_len = np.linalg.norm(joint2 - joint1)
+    ax3.quiver(*position, *(unit_vector * seg_len * 0.12),
+               color=_VIZ["plane"], linewidth=2.0, arrow_length_ratio=0.3)
+
+    # cutting-plane quad
+    scale   = np.array([vertices[:, d].ptp() for d in range(3)]).max() * 0.38
+    corners = np.array([
+        position + tangent1 * scale + tangent2 * scale,
+        position + tangent1 * scale - tangent2 * scale,
+        position - tangent1 * scale - tangent2 * scale,
+        position - tangent1 * scale + tangent2 * scale,
+    ])
+    ax3.add_collection3d(Poly3DCollection([corners], alpha=0.18,
+                                           color=_VIZ["plane"],
+                                           edgecolor=_VIZ["plane"],
+                                           linewidth=1.5))
+
+    # equal-aspect bounding box
+    sv = full_body_vertices if (full_body_vertices is not None
+                                 and len(full_body_vertices) > 0) else vertices
+    spans = [sv[:, d].ptp() for d in range(3)]
+    mids  = [(sv[:, d].max() + sv[:, d].min()) / 2 for d in range(3)]
+    r     = max(spans) / 2
+    ax3.set_xlim(mids[0] - r, mids[0] + r)
+    ax3.set_ylim(mids[1] - r, mids[1] + r)
+    ax3.set_zlim(mids[2] - r, mids[2] + r)
+    ax3.set_box_aspect([1, 1, 1])
+    ax3.view_init(elev=20, azim=30)
+
+    ax3.legend(fontsize=_FS["legend"], loc="upper left",
+               facecolor=_VIZ["bg_secondary"],
+               edgecolor=_VIZ["grid"], labelcolor=_VIZ["text"])
+
+    # ── 2-D panel ─────────────────────────────────────────────────────────────
+    ax2 = fig.add_subplot(122, facecolor=_VIZ["bg_secondary"])
+    ax2.set_title("2-D Cross-section", fontsize=_FS["title"], fontweight="500",
+                  color=_VIZ["text"], pad=8)
+    ax2.set_xlabel("Tangent t₁  (cm)", fontsize=_FS["label"], color=_VIZ["text_dim"])
+    ax2.set_ylabel("Tangent t₂  (cm)", fontsize=_FS["label"], color=_VIZ["text_dim"])
+    ax2.tick_params(colors=_VIZ["text_dim"], labelsize=_FS["tick"])
+    for spine in ax2.spines.values():
+        spine.set_edgecolor(_VIZ["grid"])
+    ax2.grid(True, color=_VIZ["grid"], linewidth=0.5, linestyle="--")
+    ax2.set_axisbelow(True)
+
+    # projected slab points (glow + core) – 2× previous sizes
+    ax2.scatter(*projected_2d.T, c=_VIZ["cs_glow"], s=70,  alpha=0.25,
+                edgecolors="none")
+    ax2.scatter(*projected_2d.T, c=_VIZ["cs_fill"],  s=24, alpha=0.90,
+                edgecolors=_VIZ["text"], linewidths=0.4, label="Projected vertices")
+
+    if hull is not None:
+        # convex hull outline
+        hull_pts = np.vstack([projected_2d[hull.vertices],
+                               projected_2d[hull.vertices[0]]])   # close loop
+        ax2.plot(hull_pts[:, 0], hull_pts[:, 1],
+                 color=_VIZ["hull_line"], linewidth=2.5, label="Convex hull")
+
+        # filled hull
+        from matplotlib.patches import Polygon as MplPolygon
+        poly = MplPolygon(projected_2d[hull.vertices],
+                          closed=True, facecolor=_VIZ["hull_fill"],
+                          edgecolor="none", alpha=0.20)
+        ax2.add_patch(poly)
+
+        # area annotation – always in cm²
+        if area_cm2 is not None:
+            area_str = f"Area = {area_cm2:.2f} cm²"
+        else:
+            area_str = f"Area = {hull.volume:.2f} sq-units\n(unit conversion unavailable)"
+        ax2.text(0.04, 0.96, area_str,
+                 transform=ax2.transAxes, fontsize=_FS["annot"], fontweight="bold",
+                 color=_VIZ["text"], verticalalignment="top",
+                 bbox=dict(facecolor=_VIZ["bg_primary"], edgecolor=_VIZ["grid"],
+                           alpha=0.90, boxstyle="round,pad=0.4"))
+
+    ax2.set_aspect("equal", adjustable="box")
+    ax2.legend(fontsize=_FS["legend"], facecolor=_VIZ["bg_secondary"],
+               edgecolor=_VIZ["grid"], labelcolor=_VIZ["text"])
+
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    plt.show()
