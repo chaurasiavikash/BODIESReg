@@ -1,6 +1,7 @@
 import os
 import sys
 import shutil
+import pandas as pd
 
 from utils_python.utils_main_backup import *
 
@@ -12,62 +13,82 @@ GENDER              = 'neutral'
 MODEL_NAME          = 'smplx'
 
 IMAR_DIR            = os.path.dirname(PROCESSED_FILES_LOG)
-SORTED_LIST_PATH    = os.path.join(IMAR_DIR, 'processed_files_sorted_by_joint_error.txt')
+CSV_PATH            = os.path.join(IMAR_DIR, 'joint_error_analysis_report.csv')
 IMAGES_OUT_DIR      = os.path.join(IMAR_DIR, 'images_sorted_by_joint_error')
-INDEX_FILE_PATH     = os.path.join(IMAGES_OUT_DIR, 'index.txt')   # maps rank → filename
+FAILED_DIR          = os.path.join(IMAGES_OUT_DIR, 'failed')    # worst → best
+PASSED_DIR          = os.path.join(IMAGES_OUT_DIR, 'passed')    # worst → best
 # ─────────────────────────────────────────────────────────────────────────────
 
-if not os.path.exists(SORTED_LIST_PATH):
-    print(f"ERROR: Sorted list not found: {SORTED_LIST_PATH}")
-    print("Run joint_error_analysis_CHI3D.py first to generate it.")
+if not os.path.exists(CSV_PATH):
+    print(f"ERROR: CSV not found: {CSV_PATH}")
+    print("Run joint_error_analysis_CHI3D.py first.")
     sys.exit(1)
 
-with open(SORTED_LIST_PATH, 'r') as f:
-    sorted_files = [line.strip() for line in f if line.strip()]
+df = pd.read_csv(CSV_PATH)
+# Sort each group worst → best so rank=1 is always the worst
+failed = df[df['failed'] == 1].sort_values('max_error', ascending=False).reset_index(drop=True)
+passed = df[df['failed'] == 0].sort_values('max_error', ascending=False).reset_index(drop=True)
 
-print(f"Files in sorted list: {len(sorted_files)}")
+print(f"Failed : {len(failed)}")
+print(f"Passed : {len(passed)}")
 
-os.makedirs(IMAGES_OUT_DIR, exist_ok=True)
+os.makedirs(FAILED_DIR, exist_ok=True)
+os.makedirs(PASSED_DIR, exist_ok=True)
 
-copied = 0
-missing = 0
-index_lines = ["rank\timage_file\toriginal_obj\n"]
 
-for rank, obj_file_name in enumerate(sorted_files, start=1):
-    try:
-        config = Config(
-            obj_file_name=obj_file_name,
-            input_dir=INPUT_DIR,
-            output_dir=OUTPUT_DIR,
-            gender=GENDER,
-            model_name=MODEL_NAME
-        )
+def copy_group(group_df, out_dir, label):
+    copied, missing = 0, 0
+    index_lines = ['rank\tmax_error_mm\tn_bad_joints\timage_file\toriginal_obj\n']
 
-        src = config.error_file          # …/<object_dir>/error.png
-        dst = os.path.join(IMAGES_OUT_DIR, f"{rank}.png")
+    for rank, row in group_df.iterrows():
+        rank_1 = rank + 1          # 1-based
+        obj_file_name = row['file']
+        max_mm  = row['max_error'] * 1000
+        n_bad   = int(row['n_bad_joints'])
 
-        if os.path.exists(src):
-            shutil.copy2(src, dst)
-            copied += 1
-            print(f"  {rank:4d}.png  ←  {obj_file_name}")
-        else:
+        try:
+            config = Config(
+                obj_file_name=obj_file_name,
+                input_dir=INPUT_DIR,
+                output_dir=OUTPUT_DIR,
+                gender=GENDER,
+                model_name=MODEL_NAME
+            )
+            src = config.error_file    # …/<object_dir>/error.png
+            dst = os.path.join(out_dir, f"{rank_1:04d}_max{max_mm:.0f}mm_bad{n_bad}.png")
+
+            if os.path.exists(src):
+                shutil.copy2(src, dst)
+                copied += 1
+                print(f"  [{label}] {rank_1:4d}  max={max_mm:6.0f}mm  bad={n_bad:2d}  ← {obj_file_name}")
+            else:
+                missing += 1
+                print(f"  [{label}] {rank_1:4d}  MISSING  ({src})")
+
+            index_lines.append(
+                f"{rank_1}\t{max_mm:.1f}\t{n_bad}\t{os.path.basename(dst)}\t{obj_file_name}\n"
+            )
+
+        except Exception as e:
             missing += 1
-            print(f"  {rank:4d}.png  MISSING  ({src})")
+            print(f"  [{label}] {rank_1:4d}  SKIPPED ({e})")
+            index_lines.append(f"{rank_1}\t-\t-\t-\t{obj_file_name}  [error: {e}]\n")
 
-        index_lines.append(f"{rank}\t{rank}.png\t{obj_file_name}\n")
+    with open(os.path.join(out_dir, 'index.txt'), 'w') as f:
+        f.writelines(index_lines)
 
-    except Exception as e:
-        missing += 1
-        print(f"  {rank:4d}  SKIPPED ({e})")
-        index_lines.append(f"{rank}\t-\t{obj_file_name}  [error: {e}]\n")
+    return copied, missing
 
-# Save index file so the rank↔filename mapping is always available
-with open(INDEX_FILE_PATH, 'w') as f:
-    f.writelines(index_lines)
 
-print(f"\nDone.")
-print(f"  Copied  : {copied}")
-print(f"  Missing : {missing}")
-print(f"  Images  → {IMAGES_OUT_DIR}")
-print(f"  Index   → {INDEX_FILE_PATH}")
+print(f"\n── Copying FAILED cases (worst → best) ──────────────────────────────")
+fc, fm = copy_group(failed, FAILED_DIR, 'FAIL')
+
+print(f"\n── Copying PASSED cases (worst → best) ──────────────────────────────")
+pc, pm = copy_group(passed, PASSED_DIR, 'PASS')
+
+print(f"\n{'='*60}")
+print(f"Done.")
+print(f"  Failed  : {fc} copied, {fm} missing  →  {FAILED_DIR}")
+print(f"  Passed  : {pc} copied, {pm} missing  →  {PASSED_DIR}")
+print(f"  Each folder has an index.txt with rank/error/filename mapping.")
 
