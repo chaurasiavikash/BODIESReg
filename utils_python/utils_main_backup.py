@@ -159,11 +159,11 @@ class Config:
             'second_stage': ['betas']  # Focus on shape parameters in second stage
         }
         self.param_weights = {
-        'pose_body': 5.0,   # Heavily penalize body pose changes
-        'pose_hand': 5.0,    # Moderately penalize hand pose changes
+        'pose_body': 1.0,   # Heavily penalize body pose changes
+        'pose_hand': 1.0,    # Moderately penalize hand pose changes
         'betas': 1.0,        # Normal penalty for shape parameters
-        'trans': 0.1,        # Low penalty for translation
-        'root_orient': 0.5,  # Low-moderate penalty for root orientation
+        'trans': 1,        # Low penalty for translation
+        'root_orient': 1,  # Low-moderate penalty for root orientation
         }
  
 
@@ -920,7 +920,9 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
                 reg_loss += param_deviation
         
         # Combine losses
-        loss = base_loss + reg_loss * 0.001  # Scale regularization to be comparable to base loss
+        #reg_loss_weight = 0.01    # for no pose aware initialization
+        reg_loss_weight = 0.001   # for pose aware initialization
+        loss = base_loss + reg_loss * reg_loss_weight  # Scale regularization to be comparable to base loss
         losses.append(loss.item())
         
         # Print the loss at regular intervals
@@ -942,7 +944,186 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     
     return optimized_params
 
+def optimize_body_parameters_decaying(
+    input_vertices, body_params, bm, params_to_optimize,
+    segmentation_indices=None, register="full", correspondences=None,
+    num_iterations=3000, learning_rate=0.02,
+    num_stages=5,
+    param_weight_bases=None,
+    data_weight_base=800.0,
+    verbose=True,
+):
+    """
+    Optimize SMPL parameters to fit a point cloud using the RVH/Bhatnagar
+    decaying weight schedule.
 
+    Weight schedule (matches fit_SMPLH.py in
+    https://github.com/bharat-b7/RVH_Mesh_Registration):
+
+        w_data(stage)  = data_weight_base
+        w_param(stage) = param_weight_bases[param] / (1 + stage)
+
+    where 'stage' is an integer in [0, num_stages-1]. The schedule advances
+    every (num_iterations / num_stages) inner Adam steps.
+
+    Reference base values (from RVH fit_SMPLH.py get_loss_weights):
+        data (s2m + m2s):  ~ 400 * (1+it) + 400 / (1+it)  ~  800 at it=0
+        betas:             10.0 / (1+it)
+        pose_pr (body):    1e-5 / (1+it)
+        joints (pose_obj): 100 / (1+it)
+
+    Args:
+        input_vertices: target vertices, numpy array or torch tensor
+        body_params: dict of initial SMPL parameters (pose_body, betas, trans, ...)
+        bm: SMPL/SMPL-H body model instance
+        params_to_optimize: list of parameter names to optimize
+        segmentation_indices: vertex indices to use, or None for all
+        register: 'full' or 'partial', passed to chamfer_distance
+        correspondences: optional pre-computed correspondences
+        num_iterations: total number of Adam steps (default 3000)
+        learning_rate: Adam learning rate (RVH uses 0.02)
+        num_stages: number of weight-decay stages (RVH uses 5)
+        param_weight_bases: dict of base weights per parameter.
+            Defaults to RVH-style values:
+                {'betas': 10.0, 'pose_body': 1e-5, 'pose_hand': 1e-5}
+            Anything not in the dict gets base = 1.0.
+        data_weight_base: weight on the Chamfer data term (default 800,
+            matching the sum of s2m and m2s in RVH at stage 0)
+        verbose: print progress
+
+    Returns:
+        optimized_params: dict of optimized SMPL parameters
+    """
+    import time
+    import torch
+    import torch.optim as optim
+
+    start_time = time.time()
+
+    # ----- default parameter-base weights (RVH values) ------------------------
+    rvh_defaults = {
+        'betas':     10.0,
+        'pose_body': 1.0e-5,
+        'pose_hand': 1.0e-5,
+        'root_orient': 0.0,   # global orientation is not regularized in RVH
+        'trans':       0.0,   # translation is not regularized in RVH
+    }
+    if param_weight_bases is None:
+        param_weight_bases = {}
+    # fill in missing parameters with RVH defaults, else 1.0
+    for p in params_to_optimize:
+        if p not in param_weight_bases:
+            param_weight_bases[p] = rvh_defaults.get(p, 1.0)
+
+    if verbose:
+        print("RVH-style decaying weights (base values, will divide by 1+stage):")
+        print(f"  data: {data_weight_base}")
+        for p in params_to_optimize:
+            print(f"  {p}: {param_weight_bases[p]}")
+        print(f"  num_stages: {num_stages}, steps per stage: {num_iterations // num_stages}")
+
+    # ----- segmentation indices ----------------------------------------------
+    if segmentation_indices is None:
+        body_output = bm(**body_params)
+        model_vertices = body_output.v[0]
+        segmentation_indices = np.array(range(len(model_vertices)))
+
+    # ----- input vertices to tensor ------------------------------------------
+    if not isinstance(input_vertices, torch.Tensor):
+        input_vertices = torch.tensor(input_vertices, dtype=torch.float32, device=comp_device)
+
+    # ----- working copy of parameters ----------------------------------------
+    params_copy = {k: v.clone() for k, v in body_params.items()}
+
+    # store initial values for the deviation-from-initial regularizer
+    initial_params = {p: params_copy[p].clone().detach()
+                      for p in params_to_optimize if p in params_copy}
+
+    # ----- attach gradients ---------------------------------------------------
+    parameters, param_names = [], []
+    for p in params_to_optimize:
+        if p in params_copy:
+            t = params_copy[p].clone().detach().requires_grad_(True)
+            params_copy[p] = t
+            parameters.append(t)
+            param_names.append(p)
+        else:
+            print(f"Warning: parameter '{p}' not in body_params")
+
+    optimizer = optim.Adam(parameters, lr=learning_rate)
+
+    # ----- stage scheduler ---------------------------------------------------
+    steps_per_stage = max(1, num_iterations // num_stages)
+
+    def current_stage(iteration):
+        # clamp so we don't overshoot num_stages-1
+        return min(iteration // steps_per_stage, num_stages - 1)
+
+    # ----- optimization loop --------------------------------------------------
+    losses = []
+    prev_stage = -1
+
+    for iteration in range(num_iterations):
+        stage = current_stage(iteration)
+
+        if stage != prev_stage and verbose:
+            print(f"\n--- Stage {stage} starting at iteration {iteration} ---")
+            print(f"  data weight: {data_weight_base:.4g}")
+            for p in param_names:
+                w = param_weight_bases[p] / (1.0 + stage)
+                print(f"  {p} weight: {w:.4g}")
+            prev_stage = stage
+
+        optimizer.zero_grad()
+
+        # refresh params_copy with current optimised tensors
+        for p, t in zip(param_names, parameters):
+            params_copy[p] = t
+
+        body_output = bm(**params_copy)
+        model_vertices = body_output.v[0]
+
+        # data term
+        data_loss = chamfer_distance(model_vertices[segmentation_indices],
+                                     input_vertices, register, correspondences)
+
+        # parameter regularization, weighted per parameter and per stage
+        reg_total = torch.tensor(0.0, device=data_loss.device)
+        for p, t in zip(param_names, parameters):
+            if p not in initial_params:
+                continue
+            w_p = param_weight_bases[p] / (1.0 + stage)
+            if w_p == 0.0:
+                continue
+            # deviation-from-initial in L2; switch to t.pow(2).sum() if you
+            # want pure quadratic prior toward zero (closer to RVH's betas term)
+            #reg_total = reg_total + w_p * torch.norm(t - initial_params[p]) ** 2
+            if p == 'betas':
+                reg_total = reg_total + w_p * (t ** 2).mean()
+            else:
+                reg_total = reg_total + w_p * torch.norm(t - initial_params[p]) ** 2
+
+
+        loss = data_weight_base * data_loss + reg_total
+        losses.append(loss.item())
+
+        if verbose and iteration % 100 == 0:
+            print(f"Iter {iteration:4d} | stage {stage} | "
+                  f"data {data_weight_base * data_loss.item():.4f} | "
+                  f"reg {reg_total.item():.6f} | total {loss.item():.4f}")
+
+        loss.backward()
+        optimizer.step()
+
+    if verbose:
+        print(f"\nOptimization completed in {time.time() - start_time:.2f} s")
+
+    # ----- build return dict --------------------------------------------------
+    optimized_params = {k: v.clone() for k, v in body_params.items()}
+    for p, t in zip(param_names, parameters):
+        optimized_params[p] = t.detach()
+
+    return optimized_params
 
 def optimize_body_parameters_hand(input_vertices, body_params, bm, params_to_optimize,  smpl_indices, 
                             num_iterations=3000, learning_rate=0.01):
@@ -8165,23 +8346,33 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
 
         
 
-        # Step 5. Creating and saving original joints 
-         
-        ## mapping smpl to original joints 
-        transformed_joints = apply_inverse_transformation(joints, transformation, transformation_UI)
-        transformed_smpl_vertices = apply_inverse_transformation(smpl_vertices, transformation,transformation_UI)
-        transformed_smpl_vertices, transformed_joints = translate_to_match_centroid(transformed_smpl_vertices,transformed_joints, original_target_vertices)
-       
+        # Step 5. Creating and saving original joints
+        # If transformation is None it is treated as identity (no-op) — SMPL vertices are
+        # already in the original coordinate frame, so we copy them directly and still
+        # apply the centroid alignment and save all outputs as normal.
+        if transformation is not None or transformation_UI is not False:
+            ## mapping smpl to original joints
+            transformed_joints = apply_inverse_transformation(joints, transformation, transformation_UI)
+            transformed_smpl_vertices = apply_inverse_transformation(smpl_vertices, transformation, transformation_UI)
+        else:
+            print("transformation is None — treating as identity (no inverse transform applied).")
+            transformed_smpl_vertices = smpl_vertices.copy()
+            transformed_joints = joints.copy()
+
+        # centroid alignment and vertex-0 pinning (always applied regardless of transformation)
+        transformed_smpl_vertices, transformed_joints = translate_to_match_centroid(transformed_smpl_vertices, transformed_joints, original_target_vertices)
+
         # final adjustment to match the original target vertices since they have different centroids
         # Explanation: Due to different distribution of vertices in the original target and the smpl mesh, even after applying the inverse transformation, there can still be a noticeable offset between the two. This is because the original target vertices may have a different centroid (center of mass) compared to the smpl vertices. To address this, we calculate the centroid of both the transformed smpl vertices and the original target vertices, and then translate the transformed smpl vertices and joints so that their centroid matches that of the original target. This final adjustment helps to ensure that the registered smpl mesh is properly aligned with the original target in terms of position, which can improve the accuracy of any subsequent analysis or visualization.
         # since matching the centroid does not necessarily mean that the smpl vertices will be perfectly aligned with the original target vertices.
         transformed_smpl_vertices = transformed_smpl_vertices - transformed_smpl_vertices[0] + original_target_vertices[0]
 
+        ## saving transformation from original to smpl (save None-safe JSON; skipped if no transformation)
+        if transformation is not None:
+            save_transformation_json(transformation, config.transformation_path)
+
         save_vertices_numpy(transformed_smpl_vertices, config.transformed_smpl_vertices)  ## transformed smpl vertices in the original space
         save_joints_to_json(transformed_joints, config.joints_original_path)
-
-        ## saving transformation from original to smpl so that we can apply inverse of it to the smpl vertices and joints to get them in the original space
-        save_transformation_json(transformation, config.transformation_path)
 
 
         # error calculation in the original frame

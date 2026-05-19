@@ -15,22 +15,75 @@ model_name = 'smplx'  # Options: 'smpl', 'smplx', 'smplh'
 
 # ── IMAR / BODIES dataset paths ───────────────────────────────────────────────
 INPUT_DIR           = '/home/vikash/Documents/imar_project/colored_meshes_obj'
-OUTPUT_DIR          = '/home/vikash/Documents/imar_project/colored_meshes_obj_registered'
-OBJ_FILE_LIST       = '/home/vikash/Documents/imar_project/obj_file_list.txt'
-PROCESSED_FILES_LOG = '/home/vikash/Documents/imar_project/processed_files.txt'
+OUTPUT_DIR          = '/home/vikash/Documents/imar_project/colored_meshes_obj_registered_no_pose_RVH'
+OBJ_FILE_LIST       = os.environ.get('FASTREG_FILE_LIST',
+                      '/home/vikash/Documents/imar_project/obj_file_list.txt')
+PROCESSED_FILES_LOG = os.environ.get('FASTREG_PROCESSED_LOG',
+                      '/home/vikash/Documents/imar_project/processed_files_no_pose.txt')
 GENDER              = 'neutral'   # change to 'male' / 'female' if needed
 BATCH_SIZE          = 50          # number of files to process per run
-num_iterations      = 4000        # optimisation iterations per file
+num_iterations      = 3000        # optimisation iterations per file
 # ─────────────────────────────────────────────────────────────────────────────
-
+IMAR_DIR         = os.path.dirname(PROCESSED_FILES_LOG)
+SORTED_LIST_PATH = os.path.join(IMAR_DIR, 'processed_files_sorted_by_error_no_pose.txt')
 # Global config placeholder – will be set per file inside the batch loop
+
+
+model_name = 'smplx'  # Options: 'smpl', 'smplx', 'smplh'   
+MODEL_NAME = model_name
+
 config = None
 
 
+# def load_config_from_line(line_number):
+#     """
+#     Load config from a specific line in processed_files_sorted_by_error.txt.
+#     Each line is an OBJ file name (with or without .obj extension).
+
+#     Args:
+#         line_number: Line number (1-indexed) in processed_files_sorted_by_error.txt
+
+#     Returns:
+#         config: Config object for that job, or None on failure
+#     """
+#     if not os.path.exists(SORTED_LIST_PATH):
+#         print(f"ERROR: sorted list not found: {SORTED_LIST_PATH}")
+#         return None
+
+#     with open(SORTED_LIST_PATH, "r") as f:
+#         for i, line in enumerate(f, start=1):
+#             if i == line_number:
+#                 obj_file_name = line.strip()
+#                 if not obj_file_name.endswith('.obj'):
+#                     obj_file_name += '.obj'
+
+#                 print(f"Loading job from line {line_number}: {obj_file_name}")
+
+#                 try:
+#                     cfg = Config(
+#                         obj_file_name=obj_file_name,
+#                         input_dir=INPUT_DIR,
+#                         output_dir=OUTPUT_DIR,
+#                         gender=GENDER,
+#                         model_name=MODEL_NAME
+#                     )
+#                     return cfg
+#                 except Exception as e:
+#                     print(f"Error creating config for {obj_file_name}: {e}")
+#                     return None
+
+#     print(f"Line {line_number} not found in {SORTED_LIST_PATH}")
+#     return None
 
 
+# # ----------------------
+# # User Inputs
+# # ----------------------
+# LINE_NUMBER = 477 # 1-indexed line in processed_files_sorted_by_error.txt
 
+# config = load_config_from_line(LINE_NUMBER)
 
+ 
 
 
 # specifiy the path of the input mesh 
@@ -47,153 +100,46 @@ def main():
     print("################################")
     body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
     
-    #vertices = np.load(config.smpl_vertices)
-    #visualize_point_cloud_plain(vertices) ## for presentation
-    #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
 
-    print("template prepared")
-    # ### downsampling the original mesh if requested 
-    # if(downsampling is not None):
-    #     downsample_mesh(config.obj_file,downsampling,config.downsampled_file)
-    #     config.obj_file = config.downsampled_file
+    # loading input data 
+    original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+    original_vertices = np.asarray(original_mesh.vertices)
+    original_faces = np.asarray(original_mesh.triangles)
 
-
-    ### 2. Align the input mesh to the template mesh  
-    print("################################")
-    print('Step 2.  Aligning the input mesh to the template mesh')
-    print("################################") 
-    aligned_input_vertices, original_vertices, _, transformed_mesh,original_faces, transformation = load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
-
- 
-    
-
-    ## correcting translation
-    # body_params = optimize_body_parameters(aligned_input_vertices,
-    #     body_params,
-    #     bm,
-    #     ['trans' ],
-    #     num_iterations= 300  ,#config.iterations['first_stage'],
-    #     learning_rate=0.1
-    # )
-
-    # ## establishing correspondence for rotation after pose estimation 
-    # # # Generate mesh with optimized parameters
-    # body_output = bm(**body_params)
-    # optimized_mesh = trimesh.Trimesh(
-    #     vertices=c2c(body_output.v[0]), 
-    #     faces=faces, 
-    #     vertex_colors=np.tile(colors['red'], (6890, 1))
-    # )
-    # smpl_vertices = optimized_mesh.vertices
-   
+    aligned_input_vertices = original_vertices
+    transformed_mesh = original_mesh
     smpl_vertices = smpl_vertices0
-     
-
-
-    ### 3. Apply the transformation to the mesh using the UI
-    # # Create the GUI
-    print("################################")
-    print('Step  3.  Apply the transformation to the mesh using the UI')
-    print("################################") 
-    # aligner = VertexAlignerGUI(aligned_input_vertices, smpl_vertices0 )
-    
-    # # Run the GUI and get the aligned vertices
-    # aligned_input_vertices, transformation = aligner.run()
-
-     
-    # transformed_mesh = apply_transformation_to_mesh_UI(transformed_mesh,transformation)
-
+    transformation = None
  
-    ### 4. Create mesh projections for pose detection using media pipe 
-    print("################################")
-    print('Step   4.  Create mesh projections for pose detection using media pipe ')
-    print("################################") 
-    projection_info = create_mesh_projections(
-        transformed_mesh, 
-        original_faces,
-        output_dir= config.object_dir,
-        resolution=1200, 
-       add_calibration=True
-    )
- 
- 
-    # # Estimate pose using projection info
-    
-    
-    smpl_landmarks = estimate_pose_from_point_cloud(config,
-        aligned_input_vertices, 
-        projection_info, 
-       verbose=verbose
-    )
-    
-
 
 
     
-    ### first optimzing pose  
-    
-    #### 5. Optimize smpl keyjoints  to landmarks detected in step 4
-    print("################################")
-    print('Step   5.  Optimize smpl keyjoints  to landmarks detected in step 4')
-    print("################################") 
-    # optimized_params = optimize_pose_to_landmarks(smpl_landmarks,  
-    #     body_params, 
-    #     bm, 
-    #    [ 'root_orient','trans', 'pose_body'],#config.to_optimize['first_stage'], # 
-    #     num_iterations= num_iterations,#config.iterations['first_stage'], 
-    #     learning_rate=0.01
-    # )
-    
-
-    optimized_params = optimize_pose_to_landmarks(smpl_landmarks,  
-       body_params, 
-        bm, 
-       [  'root_orient'],#
-        num_iterations= 500,#config.iterations['first_stage'], 
-        learning_rate=0.01
-    )
- 
- 
-    ### now using vposer for pose detection 
-    optimized_params = run_with_memory_cleanup(
-        estimate_pose_and_update_body_params_LBFGS,
-        smpl_landmarks,
-        optimized_params,
-       config,
-        device=comp_device
-        )
-    
-    # # Generate mesh with optimized parameters
-    body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
-
-    smpl_vertices = optimized_mesh.vertices
-    
-
-     
-
-    if(verbose):
-
-        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,verbose=verbose)
-
-    
-
-
     ### 6. Optimize the full body parameters to align the input mesh to the template mesh
     print("################################")
     print('Step  6.  Optimize the full body parameters to align the input mesh to the template mesh')
     print("################################") 
-    optimized_params = optimize_body_parameters(aligned_input_vertices,  
-        optimized_params, 
-        bm, 
-        config.to_optimize['first_stage'], 
-        num_iterations= num_iterations  ,#config.iterations['first_stage'], 
-        learning_rate=0.005
-    )
+    # optimized_params = optimize_body_parameters(aligned_input_vertices,  
+    #     body_params, 
+    #     bm, 
+    #     config.to_optimize['first_stage'], 
+    #     num_iterations= 3000,
+    #     learning_rate=0.005
+    # )
+    optimized_params = optimize_body_parameters_decaying(
+    aligned_input_vertices,
+    body_params,
+    bm,
+    config.to_optimize['first_stage'],
+    num_iterations=num_iterations,
+    learning_rate=0.02,
+    num_stages=5,
+    param_weight_bases={
+        'betas':     10.0,
+        'pose_body': 1.0e-5,
+        'pose_hand': 1.0e-5,
+    },
+    data_weight_base=800.0,
+)
     
     
     # # Generate mesh with optimized parameters
@@ -206,61 +152,16 @@ def main():
   
     smpl_vertices = optimized_mesh.vertices
   
-
-    ### 7. Establish index correspondence between the input mesh and the template mesh 
-    print("################################")
-    print('Step  7.  Establish index correspondence between the input mesh and the template mesh ')
-    print("################################") 
-    dense_aligned_input_vertices = np.asarray(transformed_mesh.vertices)
-    ### post processing
-    # Find correspondence
-    correspondence = spatial_filter_correspondence(
-        smpl_vertices, 
-        dense_aligned_input_vertices,
-        scale_factor=50.0
-    )
-    
-    
-    ## extracting the corresponding vertices on the original mesh
-    target_vertices = dense_aligned_input_vertices[correspondence]
-
-
-    ## 8. Optimize the full body parameters to align the input mesh to the template mesh using the correspondence
-    print("################################")
-    print('Step  8.  Optimize the full body parameters to align the input mesh to the template mesh using the correspondence')
-    print("################################") 
-    optimized_params = finetune_optimized_body_parameters(target_vertices,  
-        optimized_params, 
-        bm, 
-        config.to_optimize['first_stage'], 
-        num_iterations= 1000  ,#config.iterations['first_stage'], 
-        learning_rate=0.005
-    )
-
-    
-   # # Generate mesh with optimized parameters
-    body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
-    
+ 
+     
     # save the optimized parameters 
     
     print('path of the parameter file', config.parameter_file)
 
     torch.save(optimized_params, config.parameter_file)
 
-    #smpl_vertices = optimized_mesh.vertices
-  
-    if(verbose):
-        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,shift_distance=0, verbose=verbose)
-
-
-
-
-
+    
+ 
     ### 9. Evaluate the quality of the correspondence
     print("################################")
     print('Step  9.  Evaluate the quality of the correspondence')
@@ -268,7 +169,7 @@ def main():
      # Find correspondence
     correspondence = spatial_filter_correspondence(
         smpl_vertices, 
-        dense_aligned_input_vertices,
+        aligned_input_vertices,
         scale_factor=50.0
     )
     print("################################")
@@ -280,35 +181,13 @@ def main():
     ## new target vertices
     original_target_vertices = original_vertices[correspondence]
     smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=False)
-                    
-    print("Correspondence saved as correspondence.npy")
-    # Evaluate quality
-    # distances = evaluate_correspondence_quality(
-    #     smpl_vertices, 
-    #     aligned_input_vertices, 
-    #     correspondence
-    # )
     
-    # Visualize quality
     visualize_correspondence_quality(
         smpl_vertices, 
-        dense_aligned_input_vertices, 
+         aligned_input_vertices, 
         correspondence,
         output_path=config.error_file, verbose = verbose
     )
-
-    ## visualize registration 
-
-
-    # Visualize the correspondence
-    # visualize_sparse_to_dense_correspondence(
-    #     smpl_vertices0,
-    #     dense_aligned_input_vertices,
-    #     correspondence,
-    #     m=15,  # Number of points to highlight
-    #     shift_distance=1.0, verbose = verbose  # Distance to separate the point clouds
-    # )
-  
  
 
    

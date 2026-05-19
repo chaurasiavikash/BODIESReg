@@ -334,10 +334,10 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
                          f"Available: {list(segmentation.keys())}")
 
     indices = segmentation[body_part]
-    _, vertices = map_to_high_resolution(registered_vertices, original_vertices,
-                                          indices, padding=0.05, debug=debug)
 
-    # ── body-part → joint mapping ───────────────────────────────────
+    # ── axis-aware vertex selection for cross-section ───────────────────────
+    # We need this AFTER loading joints so we can decompose into axial and
+    # perpendicular components. Load joints first, then select vertices.
     with open(body_parts_to_joints_json_path, "r") as f:
         bp_to_joints = json.load(f)
     if body_part not in bp_to_joints:
@@ -357,18 +357,67 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
     joint1 = np.array(joints_data[joint1_name])
 
     if joint2_name is None:
-        dists = np.linalg.norm(vertices - joint1, axis=1)
-        joint2 = vertices[np.argmax(dists)]
+        # fallback: use registered SMPL segment vertices to estimate joint2
+        seg_coarse_tmp = registered_vertices[np.asarray(indices)]
+        dists_tmp = np.linalg.norm(seg_coarse_tmp - joint1, axis=1)
+        joint2 = seg_coarse_tmp[np.argmax(dists_tmp)]
         print(f"  Note: joint2 is None for '{body_part}'; using furthest vertex.")
     else:
         if joint2_name not in joints_data:
             raise ValueError(f"Joint '{joint2_name}' not in joints file.")
         joint2 = np.array(joints_data[joint2_name])
 
-    # ── cross-section plane ─────────
-    direction   = joint2 - joint1
-    seg_len     = np.linalg.norm(direction)
-    unit_vec    = direction / seg_len
+    direction = joint2 - joint1
+    seg_len   = np.linalg.norm(direction)
+    unit_vec  = direction / seg_len
+
+    # Axis-aware selection:
+    #   • Axial (along unit_vec): tight bounds matching SMPL segment extent + 5 %
+    #     → keeps adjacent segments separate (e.g. spine1 vs spine2)
+    #   • Perpendicular: generous bounds based on the SMPL segment's own
+    #     perpendicular bounding-box diagonal × 2.5
+    #     → captures the FULL circumference even when SMPL segment vertices
+    #       only cover one side (posterior spine, hips, etc.)
+    seg_coarse    = registered_vertices[np.asarray(indices)]
+    seg_axial     = np.dot(seg_coarse - joint1, unit_vec)          # (K,)
+    all_orig_axial = np.dot(original_vertices - joint1, unit_vec)  # (M,)
+
+    axial_lo    = seg_axial.min() - seg_axial.ptp() * 0.05
+    axial_hi    = seg_axial.max() + seg_axial.ptp() * 0.05
+    axial_mask  = (all_orig_axial >= axial_lo) & (all_orig_axial <= axial_hi)
+
+    # Perpendicular components (vectors in the plane ⊥ to unit_vec)
+    # Measure from the SEGMENT AXIS (not the vertex centroid).
+    # This is the correct center for both cases:
+    #   • Limbs: SMPL vertices ring around the axis at ~limb-radius.
+    #     2× this radius stays well inside the contralateral limb territory.
+    #   • Spine/hips: SMPL vertices only on the posterior surface, so they
+    #     sit ~8–12 cm from the spine axis.  2× reaches the anterior surface.
+    seg_perp  = seg_coarse        - joint1 - np.outer(seg_axial,      unit_vec)
+    orig_perp = original_vertices - joint1 - np.outer(all_orig_axial, unit_vec)
+
+    max_perp_from_axis  = np.linalg.norm(seg_perp,  axis=1).max()
+    orig_perp_from_axis = np.linalg.norm(orig_perp, axis=1)
+
+    # Limbs (arms/legs) sit entirely around the axis, so the SMPL radius
+    # already covers the full circumference → a tight 1.3× multiplier
+    # prevents bleeding into adjacent limbs.
+    # Torso / spine / hips have SMPL vertices only on one side (posterior),
+    # so we need a generous 2.0× to capture the anterior surface.
+    _LIMB_PARTS = {
+        "leftUpLeg", "rightUpLeg", "leftLeg", "rightLeg",
+        "leftFoot",  "rightFoot",
+        "leftArm",   "rightArm",   "leftForeArm", "rightForeArm",
+        "leftHand",  "rightHand",
+    }
+    perp_multiplier = 1.3 if body_part in _LIMB_PARTS else 2.0
+    perp_mask       = orig_perp_from_axis <= max_perp_from_axis * perp_multiplier
+
+    vertices = original_vertices[axial_mask & perp_mask]
+    if len(vertices) < 3:
+        # Last-resort fallback
+        _, vertices = map_to_high_resolution(registered_vertices, original_vertices,
+                                              indices, padding=0.30, debug=debug)
 
     if key_measure == "relative":
         if not (0.0 <= distance <= 1.0):
@@ -379,19 +428,24 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
     else:
         raise ValueError("key_measure must be 'relative' or 'absolute'.")
 
-    # slab thickness = 2 % of segment length
-    epsilon  = seg_len * 0.02
-    proj_len = np.dot(vertices - joint1, unit_vec)
-    target   = np.dot(position - joint1, unit_vec)
-    mask     = np.abs(proj_len - target) < epsilon
-    cs_verts = vertices[mask]
+    # ── adaptive slab thickness ──────────────────────────────────────────────
+    # Base epsilon on the actual axial spread of the segment vertices rather
+    # than the joint-to-joint length.  For narrow limbs both are similar; for
+    # wide segments (hips, spine) the vertices span a much larger range along
+    # the axis, so this automatically gives a proportionally thicker slab.
+    proj_len     = np.dot(vertices - joint1, unit_vec)
+    target       = np.dot(position - joint1, unit_vec)
+    axial_extent = float(proj_len.ptp())                       # full axial span of vertices
+    epsilon      = max(axial_extent * 0.03, seg_len * 0.02)   # at least 2 % of bone length
+    mask         = np.abs(proj_len - target) < epsilon
+    cs_verts     = vertices[mask]
 
     if len(cs_verts) < 3:
-        epsilon  = seg_len * 0.05
+        epsilon  = max(axial_extent * 0.06, seg_len * 0.05)
         mask     = np.abs(proj_len - target) < epsilon
         cs_verts = vertices[mask]
         if len(cs_verts) < 3:
-            raise ValueError("Not enough cross-section vertices even with 5 % epsilon.")
+            raise ValueError("Not enough cross-section vertices even with widened epsilon.")
 
     # ── 2-D projection ──────────────────────────
     if   np.abs(unit_vec[0]) < np.abs(unit_vec[1]) and np.abs(unit_vec[0]) < np.abs(unit_vec[2]):
