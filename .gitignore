@@ -99,3 +99,106 @@ input/
 
 # Ignore entire publication_figures folder
 publication_figures/
+# Ignore entire support_data content
+support_data/**/*
+!support_data/**/
+!support_data/*/.gitkeep
+
+# Alternatively, if you want to be more specific:
+# support_data/3DScan_009_03_mesh_open_high_clean.obj
+
+# Python Virtual Environment
+venv/
+env/
+.env/
+.venv/
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Large file types
+*.png
+*.obj
+*.ply
+*.stl
+*.fbx
+*.max
+*.blend
+*.3ds
+*.dae
+*.ckpt
+
+# Machine Learning and Large Data Files
+*.pth
+*.pt
+*.weights
+*.h5
+*.hdf5
+*.npy
+*.npz
+
+# Model and Large Binary Files
+*.model
+*.pkl
+*.zip
+*.tar
+*.tar.gz
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+
+# IDE and Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Logs
+*.log
+
+# Operating System files
+.DS_Store
+Thumbs.db
+
+# folders
+results/*
+!results/.gitkeep
+
+support_data/*
+!support_data/.gitkeep
+
+input/
+
+
+# Ignore Blender backup files
+*.blend1
+
+# Ignore VTK files
+*.vtk
+
+*.txt
+*.csv
+*.out
+*.json
+
+# Video files
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.wmv
+*.flv
+*.webm
+
+# HTML output files (if they're generated files)
+*.html
+error_dashboard.html
+error_dropdown_plot.html
