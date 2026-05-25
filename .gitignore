@@ -84,3 +84,18 @@ input/
 *.vtk
 *.err
 *.out
+
+# Ignore all images
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+*.tiff
+*.tif
+*.svg
+*.webp
+*.ico
+
+# Ignore entire publication_figures folder
+publication_figures/
