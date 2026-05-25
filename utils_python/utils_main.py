@@ -4760,9 +4760,9 @@ def draw_landmarks_on_image(image, detection_result):
         # Draw the connections if the pose was detected
         connections = mp.solutions.pose.POSE_CONNECTIONS
         landmark_drawing_spec = mp.solutions.drawing_utils.DrawingSpec(
-            color=(0, 255, 0), thickness=2, circle_radius=2)
+            color=(0, 255, 0), thickness=2, circle_radius=4)
         connection_drawing_spec = mp.solutions.drawing_utils.DrawingSpec(
-            color=(0, 0, 255), thickness=2)
+            color=(0, 0, 255), thickness=6, circle_radius=4)
         
         # Convert the landmarks to the proper format
         # Creates a proper landmark_pb2.NormalizedLandmarkList from the detection result
@@ -4793,7 +4793,7 @@ def draw_landmarks_on_image(image, detection_result):
             y = int(landmark.y * image_height)
             
             # Draw a circle at each landmark
-            cv2.circle(annotated_image, (x, y), 5, (255, 0, 0), -1)
+            cv2.circle(annotated_image, (x, y), 10, (255, 0, 0), -1)
             
             # Add landmark index text
             cv2.putText(annotated_image, str(i), (x+5, y+5), 

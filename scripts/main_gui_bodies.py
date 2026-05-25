@@ -37,8 +37,9 @@ def load_config_from_line(line_number):
         for i, line in enumerate(f, start=1):
             if i == line_number:
                 obj_file_name = line.strip()
-                if not obj_file_name.endswith('.obj'):
-                    obj_file_name += '.obj'
+                SUPPORTED_EXTENSIONS = ('.obj', '.ply', '.stl', '.off', '.glb', '.gltf', '.fbx')
+                if not any(obj_file_name.lower().endswith(ext) for ext in SUPPORTED_EXTENSIONS):
+                    obj_file_name += '.obj'   # default fallback
 
                 print(f"Loading job from line {line_number}: {obj_file_name}")
 
@@ -92,7 +93,7 @@ def main():
     body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
 
     # load custom parameters
-    #body_params, _, smpl_vertices0 = load_custom_pose_parameters(config, bm)
+    body_params, _, smpl_vertices0 = load_custom_pose_parameters(config, bm)
 
     #save_vertices_numpy(smpl_vertices0 ,'template_male_smpl_vertices')
     ### downsampling the original mesh if requested 

@@ -63,7 +63,7 @@ def load_config_from_line(line_number):
 # ----------------------
 # User Inputs
 # ----------------------
-LINE_NUMBER = 477 # 1-indexed line in processed_files_sorted_by_error.txt
+LINE_NUMBER = 1# 1-indexed line in processed_files_sorted_by_error.txt
 
 config = load_config_from_line(LINE_NUMBER)
 
