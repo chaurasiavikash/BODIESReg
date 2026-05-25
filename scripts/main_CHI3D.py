@@ -15,17 +15,17 @@ model_name = 'smplx'  # Options: 'smpl', 'smplx', 'smplh'
 
 # ── IMAR / BODIES dataset paths ───────────────────────────────────────────────
 INPUT_DIR           = '/home/vikash/Documents/imar_project/colored_meshes_obj'
-OUTPUT_DIR          = '/home/vikash/Documents/imar_project/colored_meshes_obj_registered_no_pose_RVH'
+OUTPUT_DIR          = '/home/vikash/Documents/imar_project/colored_meshes_obj_registered_Apose_100'
 OBJ_FILE_LIST       = os.environ.get('FASTREG_FILE_LIST',
                       '/home/vikash/Documents/imar_project/obj_file_list.txt')
 PROCESSED_FILES_LOG = os.environ.get('FASTREG_PROCESSED_LOG',
-                      '/home/vikash/Documents/imar_project/processed_files_no_pose.txt')
+                      '/home/vikash/Documents/imar_project/processed_files_Apose_100.txt')
 GENDER              = 'neutral'   # change to 'male' / 'female' if needed
 BATCH_SIZE          = 50          # number of files to process per run
 num_iterations      = 3000        # optimisation iterations per file
 # ─────────────────────────────────────────────────────────────────────────────
 IMAR_DIR         = os.path.dirname(PROCESSED_FILES_LOG)
-SORTED_LIST_PATH = os.path.join(IMAR_DIR, 'processed_files_sorted_by_error_no_pose.txt')
+SORTED_LIST_PATH = os.path.join(IMAR_DIR, 'processed_files_sorted_by_error_Apose_100.txt')
 # Global config placeholder – will be set per file inside the batch loop
 
 
@@ -118,28 +118,28 @@ def main():
     print("################################")
     print('Step  6.  Optimize the full body parameters to align the input mesh to the template mesh')
     print("################################") 
-    # optimized_params = optimize_body_parameters(aligned_input_vertices,  
-    #     body_params, 
-    #     bm, 
-    #     config.to_optimize['first_stage'], 
-    #     num_iterations= 3000,
-    #     learning_rate=0.005
-    # )
-    optimized_params = optimize_body_parameters_decaying(
-    aligned_input_vertices,
-    body_params,
-    bm,
-    config.to_optimize['first_stage'],
-    num_iterations=num_iterations,
-    learning_rate=0.02,
-    num_stages=5,
-    param_weight_bases={
-        'betas':     10.0,
-        'pose_body': 1.0e-5,
-        'pose_hand': 1.0e-5,
-    },
-    data_weight_base=800.0,
-)
+    optimized_params = optimize_body_parameters(aligned_input_vertices,  
+         body_params, 
+         bm, 
+         config.to_optimize['first_stage'], 
+         num_iterations= num_iterations,
+         learning_rate=0.005
+     )
+#     optimized_params = optimize_body_parameters_decaying(
+#     aligned_input_vertices,
+#     body_params,
+#     bm,
+#     config.to_optimize['first_stage'],
+#     num_iterations=num_iterations,
+#     learning_rate=0.02,
+#     num_stages=5,
+#     param_weight_bases={
+#         'betas':     10.0,
+#         'pose_body': 1.0e-5,
+#         'pose_hand': 1.0e-5,
+#     },
+#     data_weight_base=800.0,
+# )
     
     
     # # Generate mesh with optimized parameters

@@ -920,8 +920,8 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
                 reg_loss += param_deviation
         
         # Combine losses
-        #reg_loss_weight = 0.01    # for no pose aware initialization
-        reg_loss_weight = 0.001   # for pose aware initialization
+        reg_loss_weight = 100    # for no pose aware initialization
+        #reg_loss_weight = 0.001   # for pose aware initialization
         loss = base_loss + reg_loss * reg_loss_weight  # Scale regularization to be comparable to base loss
         losses.append(loss.item())
         
