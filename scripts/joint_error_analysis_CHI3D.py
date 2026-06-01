@@ -23,7 +23,7 @@ CHI3D_DIR = '/home/vikash/Documents/imar_project/datasets/chi3d/train'
 SMPLX_MODEL_PATH = '/home/vikash/Documents/imar_project/smplx_body_models/smplx'
 
 # Number of SMPL body joints to compare (matches joints_original_path)
-NUM_JOINTS = 22
+NUM_JOINTS = 20
 
 # Failure thresholds
 BAD_JOINT_THRESHOLD_M = 0.10   # 100 mm  – a joint this far off is "bad"
@@ -162,33 +162,30 @@ def compute_joint_error(obj_file_name, config, gt_smplx_model, verbose=False):
 
     # ── Registered mesh joints (from joints_original_path JSON) ──────────────
     joint_names, joint_positions_registered = joint_json_to_coords(config.joints_original_path)
+    # Truncate to NUM_JOINTS to match GT (e.g. drop wrists at indices 20,21)
+    joint_names               = joint_names[:NUM_JOINTS]
+    joint_positions_registered = joint_positions_registered[:NUM_JOINTS]
     if verbose:
         print(f"    [registered joints] loaded from : {config.joints_original_path}")
         print(f"    [registered joints] n_joints={len(joint_names)}, "
               f"first joint '{joint_names[0]}' = {joint_positions_registered[0]}")
 
-    # ── Per-joint Euclidean error ─────────────────────────────────────────────
-    joint_errors = np.linalg.norm(joint_positions_gt - joint_positions_registered, axis=1)
-
-    # ── Pelvis-subtracted (PA) errors — removes global translation bias ───────
-    # SMPL joint 0 is the pelvis; subtract it from both before computing errors
-    pelvis_gt   = joint_positions_gt[0]
-    pelvis_reg  = joint_positions_registered[0]
-    pa_errors   = np.linalg.norm(
-        (joint_positions_gt  - pelvis_gt)  -
-        (joint_positions_registered - pelvis_reg),
-        axis=1
-    )
+    # ── Pelvis-aligned errors (per manuscript Eq. 1) ─────────────────────────
+    # Translate the registered skeleton so its pelvis (joint 0) coincides with
+    # the GT pelvis, removing any residual global translation.  Per-joint error
+    # is then ||J_j - J_hat_j||_2 on the translated skeleton.
+    pelvis_gt  = joint_positions_gt[0]
+    pelvis_reg = joint_positions_registered[0]
+    registered_aligned = joint_positions_registered + (pelvis_gt - pelvis_reg)
+    joint_errors = np.linalg.norm(registered_aligned - joint_positions_gt, axis=1)
 
     if verbose:
-        print(f"    [joint errors     ] mean={np.mean(joint_errors):.5f}  "
-              f"std={np.std(joint_errors):.5f}  max={np.max(joint_errors):.5f}")
-        print(f"    [PA joint errors  ] mean={np.mean(pa_errors):.5f}  "
-              f"max={np.max(pa_errors):.5f}")
-        for name, err, pa_err in zip(joint_names, joint_errors, pa_errors):
-            print(f"      {name:20s}: {err:.5f}  (PA: {pa_err:.5f})")
+        print(f"    [pelvis-aligned errors] mean={np.mean(joint_errors)*1000:.2f} mm  "
+              f"max={np.max(joint_errors)*1000:.2f} mm")
+        for name, err in zip(joint_names, joint_errors):
+            print(f"      {name:20s}: {err*1000:.2f} mm")
 
-    return joint_errors, pa_errors, joint_names
+    return joint_errors, joint_names
  
 
 
@@ -225,31 +222,28 @@ for obj_file_name in processed_files:
             model_name=MODEL_NAME
         )
 
-        # Compute per-joint errors
-        joint_errors, pa_errors, _ = compute_joint_error(obj_file_name, config, gt_smplx_model, verbose=verbose)
+        # Compute pelvis-aligned per-joint errors (per manuscript Eq. 1)
+        joint_errors, _ = compute_joint_error(obj_file_name, config, gt_smplx_model, verbose=verbose)
 
-        mean_error    = float(np.mean(joint_errors))
-        std_error     = float(np.std(joint_errors))
-        max_error     = float(np.max(joint_errors))
-        min_error     = float(np.min(joint_errors))
-        mpjpe         = mean_error                         # alias for clarity
-        pa_mpjpe      = float(np.mean(pa_errors))          # pelvis-subtracted MPJPE
-        pa_max        = float(np.max(pa_errors))
-        n_bad_joints  = int(np.sum(joint_errors > BAD_JOINT_THRESHOLD_M))
-        failed        = bool(max_error > FAILURE_MAX_M or n_bad_joints >= FAILURE_BAD_COUNT)
+        mean_error   = float(np.mean(joint_errors))
+        std_error    = float(np.std(joint_errors))
+        max_error    = float(np.max(joint_errors))
+        min_error    = float(np.min(joint_errors))
+        n_bad_joints = int(np.sum(joint_errors > BAD_JOINT_THRESHOLD_M))
+        # Failure criterion (manuscript Eq. 2):
+        #   e_max > 200 mm  OR  |{j : e_j > 100 mm}| >= 3
+        failed       = bool(max_error > FAILURE_MAX_M or n_bad_joints >= FAILURE_BAD_COUNT)
 
         results.append({
             'file':          obj_file_name,
-            'mpjpe':         mpjpe,
-            'pa_mpjpe':      pa_mpjpe,
-            'max_error':     max_error,
-            'pa_max':        pa_max,
-            'std_error':     std_error,
-            'min_error':     min_error,
+            'mean_error_mm': round(mean_error * 1000, 2),
+            'max_error_mm':  round(max_error  * 1000, 2),
+            'std_error_mm':  round(std_error  * 1000, 2),
+            'min_error_mm':  round(min_error  * 1000, 2),
             'n_bad_joints':  n_bad_joints,
             'failed':        int(failed),
         })
-        print(f"mpjpe={mpjpe:.4f}  pa_mpjpe={pa_mpjpe:.4f}  max={max_error:.4f}  "
+        print(f"mean={mean_error*1000:.1f}mm  max={max_error*1000:.1f}mm  "
               f"bad_joints={n_bad_joints}  failed={'YES' if failed else 'no'}")
 
     except Exception as e:
@@ -257,26 +251,39 @@ for obj_file_name in processed_files:
 
 print(f"\nSuccessfully analysed: {len(results)}/{len(processed_files)} files")
 
-# ── Sort by max error (descending – worst first) ─────────────────────────────
-results_sorted = sorted(results, key=lambda x: x['max_error'], reverse=True)
 
-# ── Save sorted file list ────────────────────────────────────────────────────
-with open(SORTED_LIST_PATH, 'w') as f:
-    for r in results_sorted:
+# ── Sort by max error (ascending – best first, lowest to highest) ──────────────
+results_sorted_by_max = sorted(results, key=lambda x: x['max_error_mm'], reverse=False)
+
+# ── Sort by mean error (ascending – best first, lowest to highest) ─────────────
+results_sorted_by_mean = sorted(results, key=lambda x: x['mean_error_mm'], reverse=False)
+
+# ── Save sorted file lists ────────────────────────────────────────────────────
+# Sorted by max error
+SORTED_LIST_BY_MAX_PATH = os.path.join(IMAR_DIR, 'processed_files_sorted_by_max_joint_error.txt')
+with open(SORTED_LIST_BY_MAX_PATH, 'w') as f:
+    for r in results_sorted_by_max:
         f.write(r['file'] + '\n')
-print(f"Sorted file list  → {SORTED_LIST_PATH}")
+print(f"Sorted by max error   → {SORTED_LIST_BY_MAX_PATH}")
+
+# Sorted by mean error (original)
+with open(SORTED_LIST_PATH, 'w') as f:
+    for r in results_sorted_by_mean:
+        f.write(r['file'] + '\n')
+print(f"Sorted by mean error  → {SORTED_LIST_PATH}")
 
 # ── Save full CSV report ──────────────────────────────────────────────────────
-FIELDS = ['file', 'mpjpe', 'pa_mpjpe', 'max_error', 'pa_max',
-          'std_error', 'min_error', 'n_bad_joints', 'failed']
+FIELDS = ['file', 'mean_error_mm', 'max_error_mm', 'std_error_mm', 'min_error_mm',
+          'n_bad_joints', 'failed']
 with open(ERROR_REPORT_PATH, 'w', newline='') as f:
     writer = csv.DictWriter(f, fieldnames=FIELDS)
     writer.writeheader()
-    writer.writerows(results_sorted)
+    writer.writerows(results_sorted_by_max)
 print(f"Full CSV report   → {ERROR_REPORT_PATH}")
 
+
 # ── Save failures-only CSV ────────────────────────────────────────────────────
-failures = [r for r in results_sorted if r['failed']]
+failures = [r for r in results_sorted_by_max if r['failed']]
 with open(FAILURES_REPORT_PATH, 'w', newline='') as f:
     writer = csv.DictWriter(f, fieldnames=FIELDS)
     writer.writeheader()
@@ -284,43 +291,41 @@ with open(FAILURES_REPORT_PATH, 'w', newline='') as f:
 print(f"Failures CSV      → {FAILURES_REPORT_PATH}  ({len(failures)} files)")
 
 # ── Summary statistics ───────────────────────────────────────────────────────
-all_mpjpe    = [r['mpjpe']    for r in results_sorted]
-all_pa_mpjpe = [r['pa_mpjpe'] for r in results_sorted]
-all_max      = [r['max_error'] for r in results_sorted]
-all_bad      = [r['n_bad_joints'] for r in results_sorted]
-n_failed     = sum(r['failed'] for r in results_sorted)
-n_good       = len(results_sorted) - n_failed
+all_mean = [r['mean_error_mm'] for r in results_sorted_by_max]
+all_max  = [r['max_error_mm']  for r in results_sorted_by_max]
+all_bad  = [r['n_bad_joints']  for r in results_sorted_by_max]
+n_failed = sum(r['failed'] for r in results_sorted_by_max)
+n_good   = len(results_sorted_by_max) - n_failed
 
 print("\n" + "="*70)
-print("SUMMARY STATISTICS")
+print("SUMMARY STATISTICS  (all errors are pelvis-aligned, in mm)")
 print("="*70)
 print(f"Files analysed           : {len(results)}")
 print(f"  Passed  (not failed)   : {n_good}  ({100*n_good/len(results):.1f}%)")
 print(f"  FAILED                 : {n_failed}  ({100*n_failed/len(results):.1f}%)")
-print(f"  Failure criteria       : max_error > {FAILURE_MAX_M*100:.0f} mm  OR  "
-      f"bad joints ≥ {FAILURE_BAD_COUNT}  (bad = >{BAD_JOINT_THRESHOLD_M*100:.0f} mm)")
+print(f"  Failure criteria       : e_max > {FAILURE_MAX_M*1000:.0f} mm  OR  "
+      f"bad joints ≥ {FAILURE_BAD_COUNT}  (bad = >{BAD_JOINT_THRESHOLD_M*1000:.0f} mm)")
 print(f"\nAmong ALL {len(results)} files:")
-print(f"  MPJPE        mean ± std : {np.mean(all_mpjpe)*1000:.1f} ± {np.std(all_mpjpe)*1000:.1f} mm")
-print(f"  PA-MPJPE     mean ± std : {np.mean(all_pa_mpjpe)*1000:.1f} ± {np.std(all_pa_mpjpe)*1000:.1f} mm")
-print(f"  Max error    mean ± std : {np.mean(all_max)*1000:.1f} ± {np.std(all_max)*1000:.1f} mm")
+print(f"  Mean error   mean ± std : {np.mean(all_mean):.1f} ± {np.std(all_mean):.1f} mm")
+print(f"  Max error    mean ± std : {np.mean(all_max):.1f} ± {np.std(all_max):.1f} mm")
 print(f"  Bad joints   mean ± std : {np.mean(all_bad):.2f} ± {np.std(all_bad):.2f}")
 
 if n_good > 0:
-    good = [r for r in results_sorted if not r['failed']]
-    g_mpjpe = [r['mpjpe'] for r in good]
-    g_pa    = [r['pa_mpjpe'] for r in good]
+    good = [r for r in results_sorted_by_max if not r['failed']]
+    g_mean = [r['mean_error_mm'] for r in good]
+    g_max  = [r['max_error_mm']  for r in good]
     print(f"\nAmong {n_good} PASSED files only:")
-    print(f"  MPJPE        mean ± std : {np.mean(g_mpjpe)*1000:.1f} ± {np.std(g_mpjpe)*1000:.1f} mm")
-    print(f"  PA-MPJPE     mean ± std : {np.mean(g_pa)*1000:.1f} ± {np.std(g_pa)*1000:.1f} mm")
+    print(f"  Mean error   mean ± std : {np.mean(g_mean):.1f} ± {np.std(g_mean):.1f} mm")
+    print(f"  Max error    mean ± std : {np.mean(g_max):.1f} ± {np.std(g_max):.1f} mm")
 
 print(f"\nTop 10 worst (highest max error):")
 print("-" * 70)
-for i, r in enumerate(results_sorted[:10], 1):
-    print(f"  {i:2d}. {r['file']:48s}  max={r['max_error']*1000:.1f}mm  "
-          f"pa_mpjpe={r['pa_mpjpe']*1000:.1f}mm  bad={r['n_bad_joints']}")
+for i, r in enumerate(results_sorted_by_max[:10], 1):
+    print(f"  {i:2d}. {r['file']:48s}  max={r['max_error_mm']:.1f}mm  "
+          f"mean={r['mean_error_mm']:.1f}mm  bad={r['n_bad_joints']}")
 
 print(f"\nTop 10 best (lowest max error):")
 print("-" * 70)
-for i, r in enumerate(results_sorted[-10:][::-1], 1):
-    print(f"  {i:2d}. {r['file']:48s}  max={r['max_error']*1000:.1f}mm  "
-          f"pa_mpjpe={r['pa_mpjpe']*1000:.1f}mm  bad={r['n_bad_joints']}")
+for i, r in enumerate(results_sorted_by_max[-10:][::-1], 1):
+    print(f"  {i:2d}. {r['file']:48s}  max={r['max_error_mm']:.1f}mm  "
+          f"mean={r['mean_error_mm']:.1f}mm  bad={r['n_bad_joints']}")

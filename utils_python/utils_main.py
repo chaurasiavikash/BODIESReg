@@ -1008,7 +1008,7 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         base_loss = chamfer_distance(model_vertices[segmentation_indices], input_vertices, register, correspondences)
         
         # Add parameter-specific regularization terms
-        reg_loss = 0.0
+        reg_loss = 0.000
         for i, (param_name, param) in enumerate(zip(param_names, parameters)):
             # Calculate deviation from initial parameter value
             if param_name in initial_params:

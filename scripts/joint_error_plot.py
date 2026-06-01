@@ -1,14 +1,10 @@
 import pandas as pd
 import matplotlib.pyplot as plt
-import matplotlib.ticker as ticker
 import numpy as np
 
 # ── Config ────────────────────────────────────────────────────────────────────
-CSV_PATH       = '/home/vikash/Documents/imar_project/joint_error_analysis_report.csv'
-OUTPUT_PNG     = '/home/vikash/Documents/imar_project/joint_error_sorted_plot.png'
-OUTPUT_PDF     = '/home/vikash/Documents/imar_project/joint_error_sorted_plot.pdf'
-TIKZ_PASS_TXT  = '/home/vikash/Documents/imar_project/tikz_passed.txt'
-TIKZ_FAIL_TXT  = '/home/vikash/Documents/imar_project/tikz_failed.txt'
+CSV_PATH              = '/home/vikash/Documents/imar_project/joint_error_analysis_report.csv'
+SORTED_FILE_LIST_PATH = '/home/vikash/Documents/imar_project/processed_files_sorted_by_max_joint_error.txt'
 FAILURE_MAX_MM = 200.0
 
 # ── Publication style ─────────────────────────────────────────────────────────
@@ -25,89 +21,109 @@ plt.rcParams.update({
     'figure.dpi':       150,
 })
 
-# ── Load & sort ───────────────────────────────────────────────────────────────
+# ── Load CSV with all error data ──────────────────────────────────────────────
 df = pd.read_csv(CSV_PATH)
-if 'mpjpe' not in df.columns and 'mean_error' in df.columns:
-    df = df.rename(columns={'mean_error': 'mpjpe'})
-df = df.sort_values('max_error').reset_index(drop=True)
 
-n        = len(df)
-n_failed = int(df['failed'].sum())
-n_good   = n - n_failed
+# ── Load sorted file list (already sorted by max error in analysis script) ────
+with open(SORTED_FILE_LIST_PATH, 'r') as f:
+    sorted_files = [line.strip() for line in f if line.strip()]
 
-passed = df[df['failed'] == 0]
-failed = df[df['failed'] == 1]
+# Create a lookup dict from CSV for quick access
+file_to_errors = {}
+for _, row in df.iterrows():
+    file_to_errors[row['file']] = {
+        'max_error_mm': row['max_error_mm'],
+        'mean_error_mm': row['mean_error_mm'],
+        'failed': row['failed']
+    }
 
-rank_pass  = passed.index + 1
-err_pass   = passed['max_error'].values * 1000   # → mm
-rank_fail  = failed.index + 1
-err_fail   = failed['max_error'].values * 1000
+# ── Build arrays in the sorted order ──────────────────────────────────────────
+max_errors = []
+failed_flags = []
+for fname in sorted_files:
+    if fname in file_to_errors:
+        data = file_to_errors[fname]
+        max_errors.append(data['max_error_mm'])
+        failed_flags.append(data['failed'])
 
-# ── Save TikZ data ────────────────────────────────────────────────────────────
-np.savetxt(TIKZ_PASS_TXT, np.column_stack([rank_pass, err_pass]),
-           header='rank  max_error_mm', fmt='%d %.4f', comments='% ')
-np.savetxt(TIKZ_FAIL_TXT, np.column_stack([rank_fail, err_fail]),
-           header='rank  max_error_mm', fmt='%d %.4f', comments='% ')
-print(f"TikZ data → {TIKZ_PASS_TXT}")
-print(f"TikZ data → {TIKZ_FAIL_TXT}")
+max_errors = np.array(max_errors)
+failed_flags = np.array(failed_flags)
 
-# ── Figure ────────────────────────────────────────────────────────────────────
-fig, axes = plt.subplots(1, 2, figsize=(10, 4),
-                         gridspec_kw={'width_ratios': [2.5, 1]})
+# Separate passed and failed
+rank_all = np.arange(1, len(sorted_files) + 1)
+rank_pass = rank_all[failed_flags == 0]
+rank_fail = rank_all[failed_flags == 1]
+max_err_pass = max_errors[failed_flags == 0]
+max_err_fail = max_errors[failed_flags == 1]
 
-# ── Left: log-log scatter ─────────────────────────────────────────────────────
-ax = axes[0]
+n = len(sorted_files)
+n_good = np.sum(failed_flags == 0)
+n_failed = np.sum(failed_flags == 1)
 
-ax.scatter(rank_pass, err_pass, s=6,  color='#16a34a', alpha=0.5, linewidths=0, zorder=3)
-ax.scatter(rank_fail, err_fail, s=10, color='#dc2626', alpha=0.8, linewidths=0, zorder=4)
+print(f"Total cases: {n}")
+print(f"Passed: {n_good} ({100*n_good/n:.1f}%)")
+print(f"Failed: {n_failed} ({100*n_failed/n:.1f}%)\n")
 
-ax.axhline(y=FAILURE_MAX_MM, color='#f59e0b', linewidth=1.2, linestyle='--', zorder=5)
+# ── Save sorted errors to txt (rank, max_error_mm) ────────────────────────────
+TXT_OUT = '/home/vikash/Documents/imar_project/max_joint_error_sorted.txt'
+with open(TXT_OUT, 'w') as f:
+    f.write('rank\tmax_error_mm\n')
+    for rank, err in enumerate(max_errors, 1):
+        f.write(f'{rank}\t{err:.2f}\n')
+print(f"Sorted errors saved → {TXT_OUT}")
 
-# Minimal region shading
-ax.axhspan(1,              FAILURE_MAX_MM, alpha=0.04, color='#16a34a')
-ax.axhspan(FAILURE_MAX_MM, 1200,           alpha=0.04, color='#dc2626')
+# ── Find where the jump starts (first rank where error > 50 mm) ───────────────
+jump_start = 600#int(np.argmax(max_errors > 50))   # adjust threshold if needed
+print(f"Error starts rising noticeably at rank ≈ {jump_start}")
 
-# Threshold label directly on line
-ax.text(n * 0.98, FAILURE_MAX_MM * 1.15, f'{FAILURE_MAX_MM:.0f} mm threshold',
-        ha='right', va='bottom', fontsize=9, color='#b45309')
+# ── Two-panel figure ──────────────────────────────────────────────────────────
+# Left:  full overview (all 746)
+# Right: zoomed into the transition + failure zone (jump_start onward)
+fig, (ax_full, ax_zoom) = plt.subplots(
+    1, 2, figsize=(15, 6),
+    gridspec_kw={'width_ratios': [1, 1.4]},
+    sharey=False
+)
+fig.suptitle('Max Joint Error across All CHI3D Registrations', fontsize=13, fontweight='bold')
 
-# Pass/fail counts as text box
-ax.text(0.03, 0.97,
-        f'Passed: {n_good} ({100*n_good/n:.0f}%)\nFailed:   {n_failed} ({100*n_failed/n:.0f}%)',
-        transform=ax.transAxes, va='top', ha='left', fontsize=9,
-        bbox=dict(boxstyle='round,pad=0.3', facecolor='white', edgecolor='#d1d5db', linewidth=0.6))
+def _scatter(ax, rp, ep, rf, ef):
+    ax.scatter(rp, ep, s=10, color='#16a34a', alpha=0.6,
+               linewidths=0, zorder=3, label=f'Passed ({len(rp)})')
+    ax.scatter(rf, ef, s=14, color='#dc2626', alpha=0.8,
+               linewidths=0, zorder=4, label=f'Failed ({len(rf)})')
+    ax.axhline(y=FAILURE_MAX_MM, color='#f59e0b', linewidth=1.5, linestyle='--',
+               label=f'{FAILURE_MAX_MM:.0f} mm', zorder=5)
+    ax.grid(which='major', linestyle=':', linewidth=0.5, alpha=0.5)
+    ax.legend(fontsize=9, framealpha=0.95, edgecolor='#d1d5db')
 
-ax.set_xscale('log')
-ax.set_yscale('log')
-ax.set_xlim(1, n + 20)
-ax.set_ylim(1, 1200)
-ax.set_xlabel('Rank (sorted by max joint error)', fontsize=11)
-ax.set_ylabel('Max joint error (mm)', fontsize=11)
-ax.yaxis.set_major_formatter(ticker.FuncFormatter(lambda y, _: f'{y:.0f}'))
-ax.xaxis.set_major_formatter(ticker.FuncFormatter(lambda x, _: f'{int(x)}'))
-ax.grid(which='major', linestyle=':', linewidth=0.5, alpha=0.5)
-ax.grid(which='minor', linestyle=':', linewidth=0.3, alpha=0.3)
+# ── Left panel: full range, log-y ────────────────────────────────────────────
+_scatter(ax_full, rank_pass, max_err_pass, rank_fail, max_err_fail)
+ax_full.set_yscale('log')
+ax_full.set_xlim(0, n + 5)
+ax_full.set_ylim(1, max_errors.max() * 2)
+ax_full.set_xlabel('Rank (1 = lowest error)', fontsize=11)
+ax_full.set_ylabel('Max joint error (mm, log scale)', fontsize=11)
+ax_full.set_title('Full range (log-y)', fontsize=11)
+# Shade the zoomed region
+ax_full.axvspan(jump_start, n, alpha=0.07, color='#7c3aed', label='Zoomed →')
+ax_full.legend(fontsize=9, framealpha=0.95)
 
-# ── Right: bad-joint histogram ────────────────────────────────────────────────
-ax2 = axes[1]
+# ── Right panel: zoomed transition zone, linear-y ────────────────────────────
+# Only ranks >= jump_start
+mask_pass = rank_pass >= jump_start
+mask_fail = rank_fail >= jump_start
+_scatter(ax_zoom,
+         rank_pass[mask_pass], max_err_pass[mask_pass],
+         rank_fail[mask_fail], max_err_fail[mask_fail])
+ax_zoom.set_xlim(jump_start - 5, n + 5)
+ax_zoom.set_ylim(0, max_errors.max() * 1.05)
+ax_zoom.set_xlabel(f'Rank (zoomed: {jump_start}–{n})', fontsize=11)
+ax_zoom.set_ylabel('Max joint error (mm)', fontsize=11)
+ax_zoom.set_title('Transition & failure zone (linear-y)', fontsize=11)
+# Rank tick every 10 for easy lookup
+ax_zoom.xaxis.set_major_locator(plt.MultipleLocator(20))
+ax_zoom.tick_params(axis='x', rotation=45)
 
-bins = np.arange(-0.5, int(df['n_bad_joints'].max()) + 1.5, 1)
-ax2.hist(passed['n_bad_joints'], bins=bins, color='#16a34a', alpha=0.7,
-         edgecolor='white', linewidth=0.3, label='Passed')
-ax2.hist(failed['n_bad_joints'], bins=bins, color='#dc2626', alpha=0.7,
-         edgecolor='white', linewidth=0.3, label='Failed')
-
-ax2.axvline(x=2.5, color='#f59e0b', linewidth=1.2, linestyle='--')
-ax2.set_xlabel('No. of joints $>$ 100 mm', fontsize=11)
-ax2.set_ylabel('Count', fontsize=11)
-ax2.legend(fontsize=9, framealpha=0.8, edgecolor='#d1d5db')
-ax2.grid(axis='y', linestyle=':', linewidth=0.5, alpha=0.5)
-ax2.xaxis.set_major_locator(ticker.MaxNLocator(integer=True))
-ax2.set_xlim(-0.5, bins[-1])
-
-plt.tight_layout(pad=1.2)
-plt.savefig(OUTPUT_PNG, dpi=300, bbox_inches='tight')
-plt.savefig(OUTPUT_PDF,           bbox_inches='tight')
-print(f"Saved → {OUTPUT_PNG}")
-print(f"Saved → {OUTPUT_PDF}")
+plt.tight_layout()
+plt.show()
  

@@ -11,13 +11,12 @@ from utils_python.utils_pose_correction import *
 INPUT_DIR           = '/home/vikash/Documents/imar_project/colored_meshes_obj'
 OUTPUT_DIR          = '/home/vikash/Documents/imar_project/colored_meshes_obj_registered'
 IMAR_DIR            = '/home/vikash/Documents/imar_project'
-SORTED_LIST_PATH    = os.path.join(IMAR_DIR, 'processed_files_sorted_by_error.txt')
+SORTED_LIST_PATH    = os.path.join(IMAR_DIR, 'processed_files_sorted_by_max_joint_error.txt')
 GENDER              = 'neutral'
 MODEL_NAME          = 'smplx'
 # ─────────────────────────────────────────────────────────────────────────────
 
-# ── Change this to inspect a different case ───────────────────────────────────
-LINE_NUMBER = 1   # 1 = worst error, last line = best error
+
 # ─────────────────────────────────────────────────────────────────────────────
 
 def load_config_from_line(line_number):
@@ -233,8 +232,8 @@ def compare_error_frames(error_original_frame, config=None, job_name=""):
     
     return stats
 
-# Load config from line number (change this to desired line)
-LINE_NUMBER =150# Change this to the line number you want to process
+ # ── Change this to inspect a different case ───────────────────────────────────
+LINE_NUMBER = 634   # 1 = worst error, last line = best error
 config = load_config_from_line(LINE_NUMBER)
 
 

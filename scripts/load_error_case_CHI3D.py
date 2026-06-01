@@ -3,20 +3,20 @@ import os
 import sys
 import numpy as np
 
-from utils_python.utils_main_backup import *
+from utils_python.utils_main import *
 from utils_python.utils_pose_correction import *
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 INPUT_DIR           = '/home/vikash/Documents/imar_project/colored_meshes_obj'
 OUTPUT_DIR          = '/home/vikash/Documents/imar_project/colored_meshes_obj_registered'
 IMAR_DIR            = '/home/vikash/Documents/imar_project'
-SORTED_LIST_PATH    = os.path.join(IMAR_DIR, 'processed_files_sorted_by_error.txt')
+SORTED_LIST_PATH    = os.path.join(IMAR_DIR, 'processed_files_sorted_by_max_joint_error.txt')
 GENDER              = 'neutral'
 MODEL_NAME          = 'smplx'
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── Change this to inspect a different case ───────────────────────────────────
-LINE_NUMBER = 1   # 1 = worst error, last line = best error
+LINE_NUMBER = 600 # 1 = worst error, last line = best error
 # ─────────────────────────────────────────────────────────────────────────────
 
 def load_config_from_line(line_number):
@@ -48,42 +48,32 @@ def load_config_from_line(line_number):
 
 
 def main(config):
-    # Load body model
-    bm, faces = load_body_model(config)
-
-    # ── Load registered SMPL parameters and rebuild mesh ─────────────────────
-    smpl_parameters = torch.load(config.parameter_file)
-    print(f"SMPL parameters loaded from {config.parameter_file}")
-
-    body_output = bm(**smpl_parameters)
-    faces       = c2c(bm.f)
-    num_verts   = c2c(body_output.v[0]).shape[0]
-
-    body_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]),
-        faces=faces,
-        vertex_colors=np.tile(colors['grey'], (num_verts, 1))
-    )
-    smpl_vertices = body_mesh.vertices
-
+    
+   
     # ── Load aligned input and correspondence ─────────────────────────────────
     aligned_input_vertices = np.load(config.aligned_vertices)
+    smpl_vertices = np.load(config.smpl_vertices)
     correspondence         = np.load(config.correspondence_aligned_smpl).astype(int)
+   
+    ## input point cloud
+    original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+    original_vertices = np.asarray(original_mesh.vertices)
+    original_faces = np.asarray(original_mesh.triangles)
+    # Load model
 
-    print(f"SMPL vertices       : {smpl_vertices.shape}")
-    print(f"Aligned input verts : {aligned_input_vertices.shape}")
-    print(f"Correspondence      : {correspondence.shape}")
+    ## load correspondence and rearrange the original vertices 
+    #original_vertices  = original_vertices[np.load(config.correspondence_original_smpl)]
 
-    # ── Visualize correspondence quality ──────────────────────────────────────
-    out_path = os.path.join(config.object_dir, "correspondence_quality_inspect.png")
-    visualize_correspondence_quality(
-        smpl_vertices,
-        aligned_input_vertices,
-        correspondence,
-        output_path=out_path,
-        verbose=True
-    )
-    print(f"Visualization saved → {out_path}")
+    # registered point cloud in original frame
+
+    smpl_transformed_vertices = np.load(config.transformed_smpl_vertices)
+
+
+    ## visualization in the original frame 
+    visualize_two_point_clouds_stable(original_vertices, smpl_transformed_vertices,m = 20, shift_distance=0.5) 
+
+    ## visualization in the SMPL frame
+    #visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices,  m = 20, shift_distance=0.5)
 
 
 if __name__ == "__main__":

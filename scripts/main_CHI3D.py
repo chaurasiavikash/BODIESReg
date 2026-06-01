@@ -90,7 +90,7 @@ config = None
  
 def main():
     # Load model
-    verbose = False
+    verbose = True
     bm, faces = load_body_model(config)
     
 
