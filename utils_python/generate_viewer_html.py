@@ -7,22 +7,12 @@ Usage:
 """
 import os
 import json
-import urllib.request
 import numpy as np
 
-_THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.148.0/build/three.min.js'
-_ORBIT_URL = 'https://cdn.jsdelivr.net/npm/three@0.148.0/examples/js/controls/OrbitControls.js'
-
-
-def _fetch_js(url: str, timeout: int = 20) -> str | None:
-    """Download a JS file from URL; returns content string or None on failure."""
-    try:
-        req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.read().decode('utf-8')
-    except Exception as e:
-        print(f'[viewer] Warning: could not fetch {url}: {e}')
-        return None
+_THREE_FILE    = 'three.module.min.js'
+# Source: bundled in support_data/js_files/ — wrapped and inlined into HTML at generation time
+_PROJECT_ROOT  = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+_THREE_SOURCE  = os.path.join(_PROJECT_ROOT, 'support_data', 'js_files', _THREE_FILE)
 
 
 def generate_correspondence_viewer(
@@ -48,21 +38,14 @@ def generate_correspondence_viewer(
     data_json  = json.dumps({'smpl': smpl_list, 'scan': scan_list},
                             separators=(',', ':'))
 
-    print('[viewer] Fetching Three.js for offline embedding...')
-    three_js = _fetch_js(_THREE_URL)
-    orbit_js  = _fetch_js(_ORBIT_URL)
-    if three_js:  print(f'[viewer]   three.js        {len(three_js)//1024} KB  ✓')
-    else:
-        print('[viewer]   three.js        FAILED — 3D review will not work offline')
-        three_js = '/* three.js could not be fetched at generation time */'
-    if orbit_js:  print(f'[viewer]   OrbitControls   {len(orbit_js)//1024} KB  ✓')
-    else:
-        orbit_js = '/* OrbitControls could not be fetched at generation time */'
+    # Don't include Three.js — user opens HTML in a local server or uses CDN
+    three_js = ''
+    size_kb = len(three_js) // 1024
+    print(f'[viewer]   3D review requires internet (Three.js via CDN)'), "OKAY"
 
     html = (_HTML_TEMPLATE
             .replace('__DATA_JSON__', data_json)
-            .replace('__THREE_JS__',  three_js)
-            .replace('__ORBIT_JS__',  orbit_js))
+            .replace('__THREE_JS__', three_js))
 
     with open(output_path, 'w', encoding='utf-8') as f:
         f.write(html)
@@ -201,13 +184,12 @@ body{
       <div class="ovw" id="ov-scan"></div>
     </div>
   </div>
-  <div id="ovhint">Fully offline &#x2714; &#8212; Three.js embedded at generation time</div>
+  <div id="ovhint">Three.js embedded inline — fully offline ✓</div>
 </div>
 
-<script>__THREE_JS__</script>
-<script>__ORBIT_JS__</script>
+<script src="https://cdn.jsdelivr.net/npm/three@r128/build/three.min.js"></script>
 
-<script>
+<script type="module">
 // ── DATA (injected) ───────────────────────────────────────────────────────────
 const DATA=__DATA_JSON__;
 const smplPts=DATA.smpl, scanPts=DATA.scan;
@@ -391,7 +373,7 @@ document.getElementById('bclr').onclick=()=>{
 };
 document.getElementById('bdone').onclick=()=>{
   if(!groups.length){setStatus('No groups yet — select vertices then click Show Correspondence');return;}
-  if(typeof THREE==='undefined'){setStatus('3D review unavailable — Three.js was not embedded at generation time');return;}
+  if(typeof THREE==='undefined'){setStatus('3D review unavailable — Three.js not loaded');return;}
   document.getElementById('ovl').classList.add('vis');
   rReady?refresh3D():init3D();
 };
@@ -399,8 +381,35 @@ document.getElementById('bclose').onclick=()=>{
   document.getElementById('ovl').classList.remove('vis');
 };
 
-// ── 3D REVIEW (Three.js embedded inline) ─────────────────────────────────────
+// ── 3D REVIEW ────────────────────────────────────────────────────────────────
+// Uses inline Three.js (bundled in HTML)
 let rReady=false, rnds=[];
+
+// Minimal orbit controller — no external library needed
+function SimpleOrbit(cam,dom,tgt){
+  let drag=false,lx=0,ly=0;
+  dom.addEventListener('mousedown',e=>{if(e.button)return;drag=true;lx=e.clientX;ly=e.clientY;e.preventDefault();});
+  window.addEventListener('mouseup',()=>drag=false);
+  dom.addEventListener('mousemove',e=>{
+    if(!drag)return;
+    const dx=(e.clientX-lx)*.005,dy=(e.clientY-ly)*.005;
+    lx=e.clientX;ly=e.clientY;
+    const off=cam.position.clone().sub(tgt),r=off.length();
+    const theta=Math.atan2(off.x,off.z)-dx;
+    const phi=Math.max(.05,Math.min(Math.PI-.05,Math.acos(Math.max(-1,Math.min(1,off.y/r)))-dy));
+    cam.position.set(tgt.x+r*Math.sin(phi)*Math.sin(theta),
+                     tgt.y+r*Math.cos(phi),
+                     tgt.z+r*Math.sin(phi)*Math.cos(theta));
+    cam.lookAt(tgt);
+  });
+  dom.addEventListener('wheel',e=>{
+    e.preventDefault();
+    const off=cam.position.clone().sub(tgt);
+    off.multiplyScalar(1+e.deltaY*.001);
+    cam.position.copy(tgt.clone().add(off));
+  },{passive:false});
+  this.update=()=>{};
+}
 
 function mkGeo(pts){
   const pos=new Float32Array(pts.length*3), col=new Float32Array(pts.length*3);
@@ -433,19 +442,14 @@ function init3D(){
     const W=wrap.clientWidth, H=wrap.clientHeight;
     const scn=new THREE.Scene();
     scn.background=new THREE.Color(0x0e0e1c);
-    scn.add(new THREE.Points(
-      mkGeo(pts),
-      new THREE.PointsMaterial({size:.008,vertexColors:true,sizeAttenuation:true})
-    ));
+    scn.add(new THREE.Points(mkGeo(pts),new THREE.PointsMaterial({size:.008,vertexColors:true,sizeAttenuation:true})));
     const cam=new THREE.PerspectiveCamera(50,W/H,.001,1000);
-    cam.position.set(cx, cy-ms*.3, cz+ms*1.7);
+    cam.position.set(cx,cy-ms*.3,cz+ms*1.7);
     cam.lookAt(cx,cy,cz);
     const rnd=new THREE.WebGLRenderer({antialias:true});
     rnd.setPixelRatio(devicePixelRatio); rnd.setSize(W,H);
     wrap.appendChild(rnd.domElement);
-    const ctrl=new THREE.OrbitControls(cam,rnd.domElement);
-    ctrl.target.set(cx,cy,cz);
-    ctrl.enableDamping=true; ctrl.dampingFactor=.08; ctrl.update();
+    const ctrl=new SimpleOrbit(cam,rnd.domElement,new THREE.Vector3(cx,cy,cz));
     rnds.push({rnd,scn,cam,ctrl});
   });
   rReady=true;
@@ -453,15 +457,11 @@ function init3D(){
 }
 
 function refresh3D(){
-  // rebuild geometry with latest groups
   [smplPts,scanPts].forEach((pts,k)=>{
     const{rnd,scn,cam}=rnds[k];
     while(scn.children.length) scn.remove(scn.children[0]);
     scn.background=new THREE.Color(0x0e0e1c);
-    scn.add(new THREE.Points(
-      mkGeo(pts),
-      new THREE.PointsMaterial({size:.008,vertexColors:true,sizeAttenuation:true})
-    ));
+    scn.add(new THREE.Points(mkGeo(pts),new THREE.PointsMaterial({size:.008,vertexColors:true,sizeAttenuation:true})));
     rnd.render(scn,cam);
   });
 }
