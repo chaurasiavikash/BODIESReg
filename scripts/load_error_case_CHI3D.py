@@ -68,9 +68,9 @@ def main(config):
 
     smpl_transformed_vertices = np.load(config.transformed_smpl_vertices)
 
-
-    ## visualization in the original frame 
-    visualize_two_point_clouds_stable(original_vertices, smpl_transformed_vertices,m = 20, shift_distance=0.5) 
+    original_registered_vertices = np.load(config.registered_vertices)
+    ## visualization in the original frame
+    visualize_two_point_clouds_stable(original_registered_vertices, smpl_transformed_vertices,m = 20, shift_distance=0.5)
 
     ## visualization in the SMPL frame
     #visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices,  m = 20, shift_distance=0.5)
