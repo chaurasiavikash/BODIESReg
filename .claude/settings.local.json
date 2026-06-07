@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(grep:*)",
+      "Bash(xargs:*)",
+      "Bash(wc:*)",
+      "Bash(ls:*)",
+      "Bash(python3:*)",
+      "Bash(graphify:*)",
+      "Bash(find:*)"
+    ]
+  }
+}

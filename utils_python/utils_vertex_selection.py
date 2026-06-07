@@ -3,7 +3,6 @@ import matplotlib.gridspec as gridspec
 import numpy as np
 from matplotlib.widgets import LassoSelector, Button
 from matplotlib.path import Path
-from mpl_toolkits.mplot3d import Axes3D   # noqa: F401  (registers 3d projection)
 import matplotlib.colors as mcolors
 
 class CorrespondenceSelector:
@@ -214,100 +213,6 @@ class CorrespondenceSelector:
         for i, (idx1, idx2) in enumerate(self.correspondence_pairs):
             print(f"  Pair {i+1}: Cloud1={len(idx1)} pts  Cloud2={len(idx2)} pts")
         plt.close(self.fig)
-        if self.correspondence_pairs:
-            self._show_review_window()
-
-    # ── 3-D review window ────────────────────────────────────────────────────
-
-    def _show_review_window(self):
-        """Open a separate figure showing both clouds in 3-D with all
-        correspondence pairs highlighted in their assigned group colours."""
-
-        # ── compute 3-D box aspect from data extents (do first — drives figsize)
-        all_pts  = np.vstack([self.points1, self.points2])
-        lo, hi   = all_pts.min(0), all_pts.max(0)
-        spans    = (hi - lo)
-        max_span = spans.max() or 1.0
-        box_asp  = (spans / max_span).tolist()   # [x, y, z] normalised
-
-        # Figure width: two columns + minimal padding
-        # Each 3-D subplot needs width ∝ x_span and height ∝ z_span
-        col_w  = 7.0 * box_asp[0]          # inches per subplot
-        fig_w  = 2 * col_w + 0.6           # two subplots + small gap
-        fig_h  = col_w * (box_asp[2] / box_asp[0]) + 1.0   # height from aspect + legend
-
-        fig = plt.figure(figsize=(max(fig_w, 10), max(fig_h, 5)))
-        fig.suptitle(' Input (left)  |  SMPL (right)',
-                     fontsize=13, fontweight='bold', y=0.98, color='white')
-
-        gs = gridspec.GridSpec(
-            1, 2,
-            figure=fig,
-            wspace=-0.15,        # overlap slightly to close dead space
-            left=0.0, right=1.0,
-            bottom=0.10, top=0.93,
-        )
-        ax1 = fig.add_subplot(gs[0, 0], projection='3d')
-        ax2 = fig.add_subplot(gs[0, 1], projection='3d')
-
-        ax1.set_title('3D Scan',   fontsize=12, fontweight='bold', color='#88aaff', pad=4)
-        ax2.set_title('Template',  fontsize=12, fontweight='bold', color='#ff8888', pad=4)
-
-        for ax in (ax1, ax2):
-            ax.set_box_aspect(box_asp)
-            ax.set_xticks([]); ax.set_yticks([]); ax.set_zticks([])
-            # Remove all panes, grid and axis lines for a pure floating 3-D look
-            ax.set_axis_off()
-            ax.xaxis.pane.fill = False
-            ax.yaxis.pane.fill = False
-            ax.zaxis.pane.fill = False
-            ax.xaxis.pane.set_edgecolor('none')
-            ax.yaxis.pane.set_edgecolor('none')
-            ax.zaxis.pane.set_edgecolor('none')
-            ax.grid(False)
-        fig.patch.set_facecolor('white')   # figure background
-        for ax in (ax1, ax2):
-            ax.set_facecolor('white')      # axes background
-
-        # ── build assigned-point masks ────────────────────────────────────────
-        assigned1 = set()
-        assigned2 = set()
-        for idx1, idx2 in self.correspondence_pairs:
-            assigned1.update(idx1)
-            assigned2.update(idx2)
-
-        unassigned1 = np.array([i for i in range(len(self.points1)) if i not in assigned1])
-        unassigned2 = np.array([i for i in range(len(self.points2)) if i not in assigned2])
-
-        # ── plot unassigned points in base grey ───────────────────────────────
-        base_kw = dict(s=8, alpha=0.55, linewidths=0)
-        if len(unassigned1):
-            p = self.points1[unassigned1]
-            ax1.scatter(p[:,0], p[:,1], p[:,2], c=self.PC_COLOR_NEG, **base_kw)
-        if len(unassigned2):
-            p = self.points2[unassigned2]
-            ax2.scatter(p[:,0], p[:,1], p[:,2], c=self.PC_COLOR_NEG, **base_kw)
-
-        # ── plot each correspondence pair in its group colour ─────────────────
-        pair_kw = dict(s=18, alpha=0.95, linewidths=0)
-        for i, (idx1, idx2) in enumerate(self.correspondence_pairs):
-            col   = self.group_colors[i % len(self.group_colors)]
-            label = f'C{i+1}'
-            p1 = self.points1[np.array(idx1)]
-            p2 = self.points2[np.array(idx2)]
-            ax1.scatter(p1[:,0], p1[:,1], p1[:,2], c=col, label=label, **pair_kw)
-            ax2.scatter(p2[:,0], p2[:,1], p2[:,2], c=col, **pair_kw)
-
-        # ── legend centred below the two plots ───────────────────────────────
-        handles, labels = ax1.get_legend_handles_labels()
-        fig.legend(handles, labels,
-                   loc='lower center', ncol=max(1, len(self.correspondence_pairs)),
-                   fontsize=11, framealpha=0.4,
-                   facecolor='#222222', labelcolor='white',
-                   title='Correspondence pairs', title_fontsize=11,
-                   bbox_to_anchor=(0.5, 0.01))
-
-        plt.show()
 
     # ── Plot update ──────────────────────────────────────────────────────────
 
@@ -472,27 +377,6 @@ if __name__ == '__main__':
     # Simulate a tall, narrow human body cloud (x~0.4m, y~0.3m, z~1.8m)
     pts1 = rng.uniform([-0.2, -0.15, 0.0], [0.2, 0.15, 1.8], size=(2000, 3))
     pts2 = pts1 + rng.normal(0, 0.02, pts1.shape)   # slightly offset SMPL mesh
-
     selector = CorrespondenceSelector(pts1, pts2, aspect_blend=0.4)
-
-    # ── Pre-seed two correspondence pairs so the review window is non-trivial
-    # Pair 1: top of the body  (z > 1.5)
-    top_idx = np.where(pts1[:, 2] > 1.5)[0].tolist()
-    if top_idx:
-        selector.correspondence_pairs.append((top_idx, top_idx))   # same indices for smoke test
-
-    # Pair 2: bottom of the body  (z < 0.2)
-    bot_idx = np.where(pts1[:, 2] < 0.2)[0].tolist()
-    if bot_idx:
-        selector.correspondence_pairs.append((bot_idx, bot_idx))
-
-    # Pair 3: left side  (x < -0.1)
-    left_idx = np.where(pts1[:, 0] < -0.1)[0].tolist()
-    if left_idx:
-        selector.correspondence_pairs.append((left_idx, left_idx))
-
-    print(f"Pre-seeded {len(selector.correspondence_pairs)} correspondence pairs.")
-    print("Close the selector window to see the 3-D review window.")
-
     pairs = selector.run()
-    print("Final pairs returned:", [(len(a), len(b)) for a, b in pairs])
+    print("Selected pairs:", pairs)

@@ -1,5 +1,0 @@
-s02_Grab_7_person0_frame0.ply
-s04_Hit_6_person0_frame0.ply
-s04_Push_6_person1_frame0.ply
-s04_Hit_2_person0_frame0.ply
-s03_Hit_24_person1_frame0.ply

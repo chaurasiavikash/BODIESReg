@@ -700,258 +700,50 @@ document.addEventListener('DOMContentLoaded', function() {
 
 
 
-// functions for nice background 
-// Enhanced grid function with coordinate axes
-// Enhanced grid function with coordinate axes only at the centroid
-function createSimpleGrid(scene, size = 2, gridDensity = 50, center = [0, 0, 0]) {
-  // Create container for all grid elements
+// Blender-style world-fixed floor grid.
+// groundY: world Y at which to place the grid (bottom of point cloud).
+// Grid never moves — only the camera and point cloud do.
+function createSimpleGrid(scene, size = 20, gridDensity = 40, groundY = 0) {
   const gridContainer = new BABYLON.TransformNode("gridContainer", scene);
-  
-  // Create lines for the grid
-  const gridLines = [];
+
   const halfSize = size / 2;
   const step = size / gridDensity;
-  
-  // Create materials
-  const gridMaterial = new BABYLON.StandardMaterial("gridMaterial", scene);
-  gridMaterial.diffuseColor = new BABYLON.Color3(0.5, 0.5, 0.5);
-  gridMaterial.alpha = 0.3;
-  gridMaterial.wireframe = true;
-  
-  // Material for minor grid lines
-  const minorGridMaterial = new BABYLON.StandardMaterial("minorGridMaterial", scene);
-  minorGridMaterial.diffuseColor = new BABYLON.Color3(0.4, 0.4, 0.4);
-  minorGridMaterial.alpha = 0.2;
-  
-  // Material for major grid lines (every 5th line)
-  const majorGridMaterial = new BABYLON.StandardMaterial("majorGridMaterial", scene);
-  majorGridMaterial.diffuseColor = new BABYLON.Color3(0.6, 0.6, 0.6);
-  majorGridMaterial.alpha = 0.5;
-  
-  // Create X grid lines - WITHOUT center highlight
+  const centerIdx = Math.floor(gridDensity / 2);
+
+  // Blender-style colors on dark background
+  const minorColor = new BABYLON.Color3(0.27, 0.27, 0.27);
+  const majorColor = new BABYLON.Color3(0.40, 0.40, 0.40);
+  const xLineColor = new BABYLON.Color3(0.55, 0.12, 0.12); // red center line (X axis)
+  const zLineColor = new BABYLON.Color3(0.12, 0.12, 0.55); // blue center line (Z axis)
+
+  // Lines parallel to X axis, swept along Z
   for (let i = 0; i <= gridDensity; i++) {
-    const offset = -halfSize + (i * step);
-    const linePath = [
-      new BABYLON.Vector3(-halfSize, 0, offset), 
-      new BABYLON.Vector3(halfSize, 0, offset)
+    const zOff = -halfSize + i * step;
+    const pts = [
+      new BABYLON.Vector3(-halfSize, 0, zOff),
+      new BABYLON.Vector3( halfSize, 0, zOff)
     ];
-    
-    let material;
-    
-    // Determine line style based on position
-    if (i % 5 === 0) {
-      // Major grid line (every 5th)
-      material = majorGridMaterial;
-    } else {
-      // Minor grid line
-      material = minorGridMaterial;
-    }
-    
-    const line = BABYLON.MeshBuilder.CreateLines(`xLine${i}`, {
-      points: linePath,
-      updatable: false
-    }, scene);
-    
-    line.color = material.diffuseColor;
-    line.alpha = material.alpha;
-    
+    const line = BABYLON.MeshBuilder.CreateLines('gxl' + i, { points: pts }, scene);
+    line.color = (i === centerIdx) ? xLineColor : (i % 5 === 0 ? majorColor : minorColor);
     line.parent = gridContainer;
-    gridLines.push(line);
   }
-  
-  // Create Z grid lines - WITHOUT center highlight
+
+  // Lines parallel to Z axis, swept along X
   for (let i = 0; i <= gridDensity; i++) {
-    const offset = -halfSize + (i * step);
-    const linePath = [
-      new BABYLON.Vector3(offset, 0, -halfSize), 
-      new BABYLON.Vector3(offset, 0, halfSize)
+    const xOff = -halfSize + i * step;
+    const pts = [
+      new BABYLON.Vector3(xOff, 0, -halfSize),
+      new BABYLON.Vector3(xOff, 0,  halfSize)
     ];
-    
-    let material;
-    
-    // Determine line style based on position
-    if (i % 5 === 0) {
-      // Major grid line (every 5th)
-      material = majorGridMaterial;
-    } else {
-      // Minor grid line
-      material = minorGridMaterial;
-    }
-    
-    const line = BABYLON.MeshBuilder.CreateLines(`zLine${i}`, {
-      points: linePath,
-      updatable: false
-    }, scene);
-    
-    line.color = material.diffuseColor;
-    line.alpha = material.alpha;
-    
+    const line = BABYLON.MeshBuilder.CreateLines('gzl' + i, { points: pts }, scene);
+    line.color = (i === centerIdx) ? zLineColor : (i % 5 === 0 ? majorColor : minorColor);
     line.parent = gridContainer;
-    gridLines.push(line);
   }
-  
-  // Add 3D coordinate axes at the specified center
-  const axisLength = size / 60; // Length of each axis
-  const axisThickness = 0.01; // Thickness of the axis lines
-  
-  // Create X axis (red)
-  const xAxis = BABYLON.MeshBuilder.CreateCylinder("xAxis", {
-    height: axisLength,
-    diameter: axisThickness
-  }, scene);
-  xAxis.rotation.z = -Math.PI / 2; // Rotate to point along X
-  xAxis.position.x = center[0] + axisLength / 2;
-  xAxis.position.y = center[1];
-  xAxis.position.z = center[2];
-  
-  const xMaterial = new BABYLON.StandardMaterial("xMaterial", scene);
-  xMaterial.diffuseColor = new BABYLON.Color3(1, 0, 0);
-  xMaterial.specularColor = new BABYLON.Color3(0.2, 0.2, 0.2);
-  xMaterial.emissiveColor = new BABYLON.Color3(0.5, 0, 0);
-  xAxis.material = xMaterial;
-  
-  // X axis arrow
-  const xArrow = BABYLON.MeshBuilder.CreateCylinder("xArrow", {
-    height: axisThickness * 5,
-    diameterTop: 0,
-    diameterBottom: axisThickness * 3
-  }, scene);
-  xArrow.rotation.z = -Math.PI / 2;
-  xArrow.position.x = center[0] + axisLength;
-  xArrow.position.y = center[1];
-  xArrow.position.z = center[2];
-  xArrow.material = xMaterial;
-  
-  // Create Y axis (green)
-  const yAxis = BABYLON.MeshBuilder.CreateCylinder("yAxis", {
-    height: axisLength,
-    diameter: axisThickness
-  }, scene);
-  yAxis.position.x = center[0];
-  yAxis.position.y = center[1] + axisLength / 2;
-  yAxis.position.z = center[2];
-  
-  const yMaterial = new BABYLON.StandardMaterial("yMaterial", scene);
-  yMaterial.diffuseColor = new BABYLON.Color3(0, 1, 0);
-  yMaterial.specularColor = new BABYLON.Color3(0.2, 0.2, 0.2);
-  yMaterial.emissiveColor = new BABYLON.Color3(0, 0.5, 0);
-  yAxis.material = yMaterial;
-  
-  // Y axis arrow
-  const yArrow = BABYLON.MeshBuilder.CreateCylinder("yArrow", {
-    height: axisThickness * 5,
-    diameterTop: 0,
-    diameterBottom: axisThickness * 3
-  }, scene);
-  yArrow.position.x = center[0];
-  yArrow.position.y = center[1] + axisLength;
-  yArrow.position.z = center[2];
-  yArrow.material = yMaterial;
-  
-  // Create Z axis (blue)
-  const zAxis = BABYLON.MeshBuilder.CreateCylinder("zAxis", {
-    height: axisLength,
-    diameter: axisThickness
-  }, scene);
-  zAxis.rotation.x = Math.PI / 2; // Rotate to point along Z
-  zAxis.position.x = center[0];
-  zAxis.position.y = center[1];
-  zAxis.position.z = center[2] + axisLength / 2;
-  
-  const zMaterial = new BABYLON.StandardMaterial("zMaterial", scene);
-  zMaterial.diffuseColor = new BABYLON.Color3(0, 0, 1);
-  zMaterial.specularColor = new BABYLON.Color3(0.2, 0.2, 0.2);
-  zMaterial.emissiveColor = new BABYLON.Color3(0, 0, 0.5);
-  zAxis.material = zMaterial;
-  
-  // Z axis arrow
-  const zArrow = BABYLON.MeshBuilder.CreateCylinder("zArrow", {
-    height: axisThickness * 5,
-    diameterTop: 0,
-    diameterBottom: axisThickness * 3
-  }, scene);
-  zArrow.rotation.x = Math.PI / 2;
-  zArrow.position.x = center[0];
-  zArrow.position.y = center[1];
-  zArrow.position.z = center[2] + axisLength;
-  zArrow.material = zMaterial;
-  
-  // Add axis labels - smaller size with transparent background
-  const labelSize = 0.075; // Half the original size
-  
-  // X label
-  const xLabel = BABYLON.MeshBuilder.CreatePlane("xLabel", {width: labelSize, height: labelSize}, scene);
-  xLabel.position.x = center[0] + axisLength + labelSize;
-  xLabel.position.y = center[1];
-  xLabel.position.z = center[2];
-  xLabel.billboardMode = BABYLON.Mesh.BILLBOARDMODE_ALL;
-  
-  const xTexture = new BABYLON.DynamicTexture("xTexture", {width: 64, height: 64}, scene, false);
-  xTexture.hasAlpha = true;
-  xTexture.drawText("X", null, null, "bold 36px Arial", "red", null, true);
-  
-  const xLabelMaterial = new BABYLON.StandardMaterial("xLabelMaterial", scene);
-  xLabelMaterial.diffuseTexture = xTexture;
-  xLabelMaterial.emissiveColor = new BABYLON.Color3(1, 0, 0);
-  xLabelMaterial.useAlphaFromDiffuseTexture = true; // Important for transparency
-  xLabelMaterial.backFaceCulling = false;
-  xLabel.material = xLabelMaterial;
-  
-  // Y label
-  const yLabel = BABYLON.MeshBuilder.CreatePlane("yLabel", {width: labelSize, height: labelSize}, scene);
-  yLabel.position.x = center[0];
-  yLabel.position.y = center[1] + axisLength + labelSize;
-  yLabel.position.z = center[2];
-  yLabel.billboardMode = BABYLON.Mesh.BILLBOARDMODE_ALL;
-  
-  const yTexture = new BABYLON.DynamicTexture("yTexture", {width: 64, height: 64}, scene, false);
-  yTexture.hasAlpha = true;
-  yTexture.drawText("Y", null, null, "bold 36px Arial", "green", null, true);
-  
-  const yLabelMaterial = new BABYLON.StandardMaterial("yLabelMaterial", scene);
-  yLabelMaterial.diffuseTexture = yTexture;
-  yLabelMaterial.emissiveColor = new BABYLON.Color3(0, 1, 0);
-  yLabelMaterial.useAlphaFromDiffuseTexture = true; // Important for transparency
-  yLabelMaterial.backFaceCulling = false;
-  yLabel.material = yLabelMaterial;
-  
-  // Z label
-  const zLabel = BABYLON.MeshBuilder.CreatePlane("zLabel", {width: labelSize, height: labelSize}, scene);
-  zLabel.position.x = center[0];
-  zLabel.position.y = center[1];
-  zLabel.position.z = center[2] + axisLength + labelSize;
-  zLabel.billboardMode = BABYLON.Mesh.BILLBOARDMODE_ALL;
-  
-  const zTexture = new BABYLON.DynamicTexture("zTexture", {width: 64, height: 64}, scene, false);
-  zTexture.hasAlpha = true;
-  zTexture.drawText("Z", null, null, "bold 36px Arial", "blue", null, true);
-  
-  const zLabelMaterial = new BABYLON.StandardMaterial("zLabelMaterial", scene);
-  zLabelMaterial.diffuseTexture = zTexture;
-  zLabelMaterial.emissiveColor = new BABYLON.Color3(0, 0, 1);
-  zLabelMaterial.useAlphaFromDiffuseTexture = true; // Important for transparency
-  zLabelMaterial.backFaceCulling = false;
-  zLabel.material = zLabelMaterial;
-  
-  // Group all axes elements
-  const axesGroup = new BABYLON.TransformNode("axesGroup", scene);
-  xAxis.parent = axesGroup;
-  xArrow.parent = axesGroup;
-  xLabel.parent = axesGroup;
-  yAxis.parent = axesGroup;
-  yArrow.parent = axesGroup;
-  yLabel.parent = axesGroup;
-  zAxis.parent = axesGroup;
-  zArrow.parent = axesGroup;
-  zLabel.parent = axesGroup;
-  
-  // Slight offset for the grid to avoid z-fighting
-  gridContainer.position.y = 2;
-  
-  return {
-    grid: gridContainer,
-    axes: axesGroup
-  };
+
+  // Fix grid at world groundY — it never moves
+  gridContainer.position.y = groundY;
+
+  return { grid: gridContainer, axes: null };
 }
 
 
@@ -1295,10 +1087,12 @@ fetch('point_cloud_data.json')
     
     // Calculate centroid of source vertices
     const centroid = calculateCentroid(sourceVertices);
-    
-    // Create grid and axes at the centroid
-    const gridAndAxes = createSimpleGrid(scene, 20, 40, centroid);
-    
+
+    // Ground Y: bottom of all point cloud data, so grid sits under the data
+    const allPts = [...sourceVertices, ...targetVertices];
+    const groundY = Math.min(...allPts.map(p => p[1])) - 0.05;
+    createSimpleGrid(scene, 20, 40, groundY);
+
     adjustCameraToPointClouds(scene, camera, center=centroid)
     // Create point clouds
     createPointClouds(scene);
