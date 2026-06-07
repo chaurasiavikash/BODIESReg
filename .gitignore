@@ -85,3 +85,4 @@ input/
 *.err
 *.out
 support_data_2.7z
+debug/
