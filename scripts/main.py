@@ -15,8 +15,12 @@ project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
 from utils_python.utils_main import *
-from pipeline_runner import run_pipeline
+ 
 
+try:
+    from .pipeline_runner import run_pipeline
+except ImportError:
+    from pipeline_runner import run_pipeline
 
 # ──────────────────────────────────────────────────────────────────────────────
 # USER CONFIGURATION
@@ -33,7 +37,7 @@ GENDER = "neutral"
 
 # Pipeline settings
 VERBOSE = True  # Show intermediate steps
-NUM_ITERATIONS = 3000  # Registration iterations
+NUM_ITERATIONS = 30  # Registration iterations
 DOWNSAMPLING = None  # Point count (None = no downsampling)
  
 config = Config(
@@ -49,9 +53,9 @@ def main():
     if VERBOSE:
         print(f"Config loaded: {config.obj_file}")
 
-    # Run pipeline in auto mode
+    # Run pipeline in manual mode
     run_pipeline(
-        mode='auto',
+        mode='manual',
         verbose=VERBOSE,
         config=config,
         num_iterations=NUM_ITERATIONS,

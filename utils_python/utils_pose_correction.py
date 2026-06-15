@@ -123,6 +123,17 @@ def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, input_params, con
         dict: Updated body parameters dictionary with estimated pose
     """
     import gc
+    from contextlib import nullcontext
+
+    device = torch.device(device)
+    cuda_available = torch.cuda.is_available() and device.type == 'cuda'
+
+    def cuda_memory_gb():
+        return torch.cuda.memory_allocated() / 1e9 if cuda_available else 0.0
+
+    def clear_cuda_cache():
+        if cuda_available:
+            torch.cuda.empty_cache()
     
 
     ## loading vpose dire
@@ -137,7 +148,7 @@ def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, input_params, con
     #body_params['pose_body'] = input_params['pose_body'].to(device)
     body_params = copy_dict_except_key(input_params, body_params, exclude_key='betas')
     # Print initial memory usage
-    print(f"Initial GPU memory: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+    print(f"Initial GPU memory: {cuda_memory_gb():.2f} GB")
     
     # ------ 1. Convert SMPL landmarks to the format needed by IK engine ------
     max_idx = max(smpl_landmarks['indices'])
@@ -210,7 +221,7 @@ def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, input_params, con
 #     'max_iter': 1,   # This will limit to a single iteration
 #     'lr': 0.01       # Lower learning rate suitable for Adam
 # }
-    print(f"Memory before creating IK engine: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+    print(f"Memory before creating IK engine: {cuda_memory_gb():.2f} GB")
     ik_engine = IK_Engine(
         vposer_expr_dir=vposer_expr_dir,
         verbosity=1,  # Reduced verbosity
@@ -220,7 +231,7 @@ def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, input_params, con
         optimizer_args=optimizer_args,
         num_betas=num_betas
     ).to(device)
-    print(f"Memory after creating IK engine: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+    print(f"Memory after creating IK engine: {cuda_memory_gb():.2f} GB")
     
     # ------ 5. Run IK optimization ------
     # Create source keypoints model
@@ -228,8 +239,9 @@ def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, input_params, con
     
     # Store only the necessary results
     try:
-        print(f"Memory before optimization: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
-        with torch.cuda.amp.autocast(enabled=False):  # Disable mixed precision to avoid memory issues
+        print(f"Memory before optimization: {cuda_memory_gb():.2f} GB")
+        autocast_context = torch.cuda.amp.autocast(enabled=False) if cuda_available else nullcontext()
+        with autocast_context:
             # Run the IK engine
             # Extract parameters from the body model to use as initialization
             initial_params = {}
@@ -251,7 +263,7 @@ def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, input_params, con
             
             ik_res = ik_engine(source_pts, target_pts,initial_params)  ## passing initial parameters for correct orign
         
-        print(f"Memory after optimization: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+        print(f"Memory after optimization: {cuda_memory_gb():.2f} GB")
         
         # Extract and detach only the needed tensors immediately
         result_tensors = {}
@@ -263,9 +275,9 @@ def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, input_params, con
         # Clear CUDA cache right after extracting results
         del ik_res, ik_engine, source_pts, target_pts, confidence
         gc.collect()
-        torch.cuda.empty_cache()
+        clear_cuda_cache()
         
-        print(f"Memory after first cleanup: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+        print(f"Memory after first cleanup: {cuda_memory_gb():.2f} GB")
         
         # Move only necessary tensors back to GPU and update params
         updated_params = {k: v.clone() if isinstance(v, torch.Tensor) else v for k, v in body_params.items()}
@@ -282,13 +294,13 @@ def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, input_params, con
         # Clean up on error
         print(f"Error during optimization: {e}")
         gc.collect()
-        torch.cuda.empty_cache()
+        clear_cuda_cache()
         raise e
     
     # Final memory cleanup
     gc.collect()
-    torch.cuda.empty_cache()
-    print(f"Final GPU memory: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+    clear_cuda_cache()
+    print(f"Final GPU memory: {cuda_memory_gb():.2f} GB")
     
     updated_params  = copy_dict_except_key(updated_params, input_params, exclude_key='betas')
 
@@ -307,22 +319,36 @@ def run_with_memory_cleanup(func, *args, **kwargs):
     """
     import gc
     import torch
+
+    requested_device = kwargs.get('device', None)
+    return_device = torch.device(requested_device) if requested_device is not None else None
+    cuda_available = torch.cuda.is_available()
+
+    def cuda_memory_allocated():
+        return torch.cuda.memory_allocated() / (1024**3) if cuda_available else 0.0
+
+    def cuda_memory_reserved():
+        return torch.cuda.memory_reserved() / (1024**3) if cuda_available else 0.0
+
+    def clear_cuda_cache():
+        if cuda_available:
+            torch.cuda.empty_cache()
     
     # Print initial memory usage
     print(f"\n=== Memory Usage Statistics ===")
-    print(f"Initial GPU memory allocated: {torch.cuda.memory_allocated() / (1024**3):.3f} GB")
-    print(f"Initial GPU memory reserved: {torch.cuda.memory_reserved() / (1024**3):.3f} GB")
+    print(f"Initial GPU memory allocated: {cuda_memory_allocated():.3f} GB")
+    print(f"Initial GPU memory reserved: {cuda_memory_reserved():.3f} GB")
     
     # First, clear any existing cache
     gc.collect()
-    torch.cuda.empty_cache()
+    clear_cuda_cache()
     
     # Run the function
     result = func(*args, **kwargs)
     
     # Print memory usage right after function execution
-    print(f"\nGPU memory after function execution: {torch.cuda.memory_allocated() / (1024**3):.3f} GB")
-    print(f"GPU memory reserved after execution: {torch.cuda.memory_reserved() / (1024**3):.3f} GB")
+    print(f"\nGPU memory after function execution: {cuda_memory_allocated():.3f} GB")
+    print(f"GPU memory reserved after execution: {cuda_memory_reserved():.3f} GB")
     
     # If result is a dictionary of tensors, copy them to CPU
     is_dict_result = isinstance(result, dict)
@@ -343,8 +369,8 @@ def run_with_memory_cleanup(func, *args, **kwargs):
     # Force garbage collection multiple times
     for i in range(3):
         gc.collect()
-        torch.cuda.empty_cache()
-        print(f"GPU memory after cleanup #{i+1}: {torch.cuda.memory_allocated() / (1024**3):.3f} GB")
+        clear_cuda_cache()
+        print(f"GPU memory after cleanup #{i+1}: {cuda_memory_allocated():.3f} GB")
     
     # Look for any remaining tensors and delete them
     tensor_count = 0
@@ -363,22 +389,22 @@ def run_with_memory_cleanup(func, *args, **kwargs):
     
     # Final cleanup
     gc.collect()
-    torch.cuda.empty_cache()
+    clear_cuda_cache()
     
     # Print final memory usage
-    print(f"\nFinal GPU memory allocated: {torch.cuda.memory_allocated() / (1024**3):.3f} GB")
-    print(f"Final GPU memory reserved: {torch.cuda.memory_reserved() / (1024**3):.3f} GB")
+    print(f"\nFinal GPU memory allocated: {cuda_memory_allocated():.3f} GB")
+    print(f"Final GPU memory reserved: {cuda_memory_reserved():.3f} GB")
     print(f"=== End of Memory Statistics ===\n")
     
-    # If we saved to CPU, now move back to GPU
+    # If we saved to CPU, now move back to the requested compute device.
     if is_dict_result:
-        gpu_result = {}
+        restored_result = {}
         for key, value in cpu_result.items():
             if isinstance(value, torch.Tensor):
-                gpu_result[key] = value.cuda()
+                restored_result[key] = value.to(return_device) if return_device is not None else value
             else:
-                gpu_result[key] = value
-        return gpu_result
+                restored_result[key] = value
+        return restored_result
     
     return cpu_result
 

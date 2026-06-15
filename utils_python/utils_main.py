@@ -3,7 +3,6 @@
 import os 
 import cv2
 import numpy as np
-import pymeshlab
 import torch
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
@@ -32,18 +31,46 @@ import time
 import numpy as np
 import torch
 import torch.optim as optim
-import trimesh
 import open3d as o3d
 import tempfile
 import sys
+from dataclasses import dataclass
+from typing import Optional
 #BodyModel, c2c, colors, compute_loss, save_vertices_for_visualization, optimized_mesh_params, save_point_clouds, align_point_cloud
 
 # Force garbage collection to free memory
 gc.collect()
 
 # GPU setup and memory monitoring
-def setup_device():
-    """Configure device: CUDA > CPU, with optional MPS for M1/M2 (set FASTREG_USE_MPS=1 to enable)."""
+def setup_device(device_preference=None):
+    """Configure device: CUDA > CPU, with optional MPS for M1/M2."""
+    device_preference = (device_preference or os.getenv('FASTREG_DEVICE', 'auto')).lower()
+
+    if device_preference == 'cpu':
+        print("Using CPU device by FASTREG_DEVICE override")
+        return torch.device('cpu')
+
+    if device_preference == 'cuda':
+        if torch.cuda.is_available():
+            print(f"GPUs available: {torch.cuda.device_count()}")
+            for i in range(torch.cuda.device_count()):
+                print(f"GPU {i}: {torch.cuda.get_device_name(i)}")
+            return torch.device('cuda')
+        print("FASTREG_DEVICE=cuda requested but CUDA is unavailable. Falling back to CPU.")
+        return torch.device('cpu')
+
+    if device_preference == 'mps':
+        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            try:
+                torch.zeros(1, device='mps')
+                print("Using Metal Performance Shaders (MPS) by FASTREG_DEVICE override")
+                return torch.device('mps')
+            except Exception as e:
+                print(f"MPS failed ({e}), falling back to CPU")
+                return torch.device('cpu')
+        print("FASTREG_DEVICE=mps requested but MPS is unavailable. Falling back to CPU.")
+        return torch.device('cpu')
+
     if torch.cuda.is_available():
         print(f"GPUs available: {torch.cuda.device_count()}")
         for i in range(torch.cuda.device_count()):
@@ -75,6 +102,99 @@ def print_gpu_memory():
 
 # Set up computation device
 comp_device = setup_device()
+
+
+def _env_int(name, default):
+    value = os.getenv(name)
+    if value in (None, ''):
+        return default
+    return int(value)
+
+
+def _env_float(name, default):
+    value = os.getenv(name)
+    if value in (None, ''):
+        return default
+    return float(value)
+
+
+@dataclass
+class RuntimeConfig:
+    device: torch.device
+    chamfer_direction: str
+    chamfer_scan_to_smpl_weight: float
+    chamfer_chunk_size: int
+    downsampling: Optional[int]
+    thread_mode: str
+    final_bidirectional_fraction: float = 0.0
+    final_scan_to_smpl_weight: float = 0.1
+
+
+def make_runtime_config(device=None):
+    device = torch.device(device or comp_device)
+    device_type = device.type
+    thread_mode = os.getenv('FASTREG_THREAD_MODE')
+    if thread_mode is None:
+        thread_mode = 'balanced' if device_type == 'cuda' else 'safe'
+    thread_mode = thread_mode.lower()
+
+    default_direction = 'bidirectional' if device_type == 'cuda' else 'smpl_to_scan'
+    chamfer_direction = os.getenv('FASTREG_CHAMFER_DIRECTION', default_direction).lower()
+
+    default_weight = 1.0 if chamfer_direction == 'bidirectional' else 0.0
+    chamfer_scan_to_smpl_weight = _env_float('FASTREG_CHAMFER_SCAN_TO_SMPL_WEIGHT', default_weight)
+
+    default_chunk_size = 2048 if device_type == 'cuda' else 512
+    chamfer_chunk_size = _env_int('FASTREG_CHAMFER_CHUNK_SIZE', default_chunk_size)
+
+    default_downsampling = 20000 if device_type == 'cuda' else 10000
+    downsampling_value = os.getenv('FASTREG_DOWNSAMPLING')
+    if downsampling_value is None:
+        downsampling = default_downsampling
+    elif downsampling_value.lower() in ('none', '0', ''):
+        downsampling = None
+    else:
+        downsampling = int(downsampling_value)
+
+    return RuntimeConfig(
+        device=device,
+        chamfer_direction=chamfer_direction,
+        chamfer_scan_to_smpl_weight=chamfer_scan_to_smpl_weight,
+        chamfer_chunk_size=chamfer_chunk_size,
+        downsampling=downsampling,
+        thread_mode=thread_mode,
+        final_bidirectional_fraction=_env_float('FASTREG_FINAL_BIDIR_FRACTION', 0.0),
+        final_scan_to_smpl_weight=_env_float('FASTREG_FINAL_SCAN_TO_SMPL_WEIGHT', 0.1),
+    )
+
+
+def apply_runtime_thread_settings(runtime_config):
+    thread_mode = runtime_config.thread_mode
+    if thread_mode == 'safe':
+        thread_count = 1
+    elif thread_mode == 'balanced':
+        thread_count = min(4, os.cpu_count() or 1)
+    elif thread_mode == 'max':
+        thread_count = os.cpu_count() or 1
+    else:
+        raise ValueError(f"Unknown FASTREG_THREAD_MODE: {thread_mode}")
+
+    torch.set_num_threads(thread_count)
+    try:
+        torch.set_num_interop_threads(max(1, min(2, thread_count)))
+    except RuntimeError:
+        pass
+    return thread_count
+
+
+def print_runtime_config(runtime_config):
+    print("Runtime profile:")
+    print(f"  device: {runtime_config.device}")
+    print(f"  thread_mode: {runtime_config.thread_mode}")
+    print(f"  chamfer_direction: {runtime_config.chamfer_direction}")
+    print(f"  chamfer_scan_to_smpl_weight: {runtime_config.chamfer_scan_to_smpl_weight}")
+    print(f"  chamfer_chunk_size: {runtime_config.chamfer_chunk_size}")
+    print(f"  downsampling: {runtime_config.downsampling}")
 
 
 
@@ -118,6 +238,44 @@ colors = {
 
     'yellowg': [0.83, 1, 0],
 }
+
+
+def make_o3d_triangle_mesh(vertices, faces=None, vertex_color=None):
+    """Create an Open3D triangle mesh from numpy or torch vertices."""
+    mesh = o3d.geometry.TriangleMesh()
+    vertices = np.asarray(c2c(vertices), dtype=np.float64)
+    mesh.vertices = o3d.utility.Vector3dVector(vertices)
+
+    if faces is not None:
+        faces = np.asarray(c2c(faces), dtype=np.int32)
+        if faces.size:
+            mesh.triangles = o3d.utility.Vector3iVector(faces)
+
+    if vertex_color is not None:
+        color = np.asarray(vertex_color, dtype=np.float64)
+        if color.ndim == 1:
+            color = np.tile(color, (len(vertices), 1))
+        mesh.vertex_colors = o3d.utility.Vector3dVector(color[:, :3])
+
+    if len(mesh.triangles) > 0:
+        mesh.compute_vertex_normals()
+
+    return mesh
+
+
+def load_mesh_open3d(path):
+    """Load a mesh with Open3D and return mesh, vertices, and faces arrays."""
+    mesh = o3d.io.read_triangle_mesh(path, enable_post_processing=False)
+    if mesh.is_empty():
+        raise ValueError(f"Open3D could not load mesh: {path}")
+
+    vertices = np.asarray(mesh.vertices, dtype=np.float32)
+    faces = np.asarray(mesh.triangles, dtype=np.int64)
+    return mesh, vertices, faces
+
+
+def open3d_mesh_vertices(mesh):
+    return np.asarray(mesh.vertices, dtype=np.float32)
 # Configuration parameters
 import os
  
@@ -418,15 +576,11 @@ def load_amass_parameters(config, bm):
     # Extract faces
     faces = c2c(bm.f)
     
-    # Create the mesh
-    body_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['grey'], (6890, 1))
-    )
+    # Create the mesh with Open3D to avoid mixing native mesh backends.
+    body_mesh = make_o3d_triangle_mesh(body_output.v[0], faces, colors['grey'])
     
     # Extract vertices
-    vertices = body_mesh.vertices
+    vertices = open3d_mesh_vertices(body_mesh)
     
     return body_params, body_mesh, vertices
 
@@ -474,15 +628,11 @@ def load_MRI_parameters(config):
     # Extract faces
     faces = c2c(bm.f)
     
-    # Create the mesh
-    body_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['grey'], (6890, 1))
-    )
+    # Create the mesh with Open3D to avoid mixing native mesh backends.
+    body_mesh = make_o3d_triangle_mesh(body_output.v[0], faces, colors['grey'])
     
     # Extract vertices
-    vertices = body_mesh.vertices
+    vertices = open3d_mesh_vertices(body_mesh)
     
     return bm, body_params, vertices
 
@@ -516,15 +666,11 @@ def update_body_mesh(bm, body_params, faces, param_updates=None):
     # Generate new body model output
     body_output = bm(**updated_params)
     
-    # Create the updated mesh
-    updated_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['grey'], (6890, 1))
-    )
+    # Create the updated mesh with Open3D to avoid mixing native mesh backends.
+    updated_mesh = make_o3d_triangle_mesh(body_output.v[0], faces, colors['grey'])
     
     # Extract vertices
-    updated_vertices = updated_mesh.vertices
+    updated_vertices = open3d_mesh_vertices(updated_mesh)
     
     return updated_params, updated_mesh, updated_vertices
 
@@ -548,7 +694,7 @@ def test_parameter_update(bm, body_params, faces):
         'root_orient': torch.tensor([[1,0,0]], device=body_params['root_orient'].device)
     }
     _, rotated_mesh, _ = update_body_mesh(bm, body_params, faces, param_updates)
-    smpl_vertices = rotated_mesh.vertices
+    smpl_vertices = open3d_mesh_vertices(rotated_mesh)
 
     return smpl_vertices
     
@@ -701,12 +847,8 @@ def pose_correction( bm , body_params):
     # Extract faces
     faces = c2c(bm.f)
     
-    # Create the mesh
-    body_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['grey'], (6890, 1))
-    )
+    # Create the mesh with Open3D to avoid mixing native mesh backends.
+    body_mesh = make_o3d_triangle_mesh(body_output.v[0], faces, colors['grey'])
     
 
     # Generate body with current parameters
@@ -717,12 +859,65 @@ def pose_correction( bm , body_params):
     new_joints = c2c(body_output.Jtr[0])[:num_joints]
     print("new joints", new_joints)
     # Extract vertices
-    smpl_vertices = body_mesh.vertices
+    smpl_vertices = open3d_mesh_vertices(body_mesh)
      
     return smpl_vertices, body_params 
 
 
-def chamfer_distance(smpl_vertices, input_vertices, register = "full",correspondences=None):
+def _chunk_min_distances(source_vertices, target_vertices, chunk_size=1024):
+    """Return nearest-neighbor distances without allocating the full pairwise matrix."""
+    if len(source_vertices) == 0 or len(target_vertices) == 0:
+        return torch.empty(0, dtype=source_vertices.dtype, device=source_vertices.device)
+
+    mins = []
+    for start in range(0, len(source_vertices), chunk_size):
+        source_chunk = source_vertices[start:start + chunk_size]
+        chunk_min = None
+        for target_start in range(0, len(target_vertices), chunk_size):
+            target_chunk = target_vertices[target_start:target_start + chunk_size]
+            distances = torch.cdist(source_chunk, target_chunk)
+            target_min = torch.min(distances, dim=1)[0]
+            chunk_min = target_min if chunk_min is None else torch.minimum(chunk_min, target_min)
+        mins.append(chunk_min)
+    return torch.cat(mins, dim=0)
+
+
+def _directed_chamfer_distance(source_vertices, target_vertices, chunk_size=1024):
+    min_source_to_target = _chunk_min_distances(source_vertices, target_vertices, chunk_size)
+    return torch.mean(min_source_to_target)
+
+
+def _chunked_chamfer_distance(
+    smpl_vertices,
+    input_vertices,
+    chunk_size=1024,
+    direction='bidirectional',
+    scan_to_smpl_weight=1.0,
+):
+    direction = direction.lower()
+    if direction not in ('bidirectional', 'smpl_to_scan', 'scan_to_smpl'):
+        raise ValueError(f"Unknown chamfer direction: {direction}")
+
+    smpl_to_scan = _directed_chamfer_distance(smpl_vertices, input_vertices, chunk_size)
+    if direction == 'smpl_to_scan':
+        return smpl_to_scan
+
+    scan_to_smpl = _directed_chamfer_distance(input_vertices, smpl_vertices, chunk_size)
+    if direction == 'scan_to_smpl':
+        return scan_to_smpl
+
+    return smpl_to_scan + scan_to_smpl_weight * scan_to_smpl
+
+
+def chamfer_distance(
+    smpl_vertices,
+    input_vertices,
+    register="full",
+    correspondences=None,
+    chunk_size=1024,
+    direction='bidirectional',
+    scan_to_smpl_weight=1.0,
+):
     """
     Compute the Chamfer Distance between two point clouds: `smpl_vertices` and `input_vertices`.
     Can optionally use manually selected correspondences.
@@ -740,19 +935,16 @@ def chamfer_distance(smpl_vertices, input_vertices, register = "full",correspond
     """
     # If no correspondences provided, use standard Chamfer distance
     if correspondences is None or len(correspondences) == 0:
-        # Expand and reshape for nearest neighbor calculation
-        smpl_vertices_expanded = smpl_vertices.unsqueeze(1)  # Shape: (N, 1, 3)
-        input_vertices_expanded = input_vertices.unsqueeze(0)  # Shape: (1, M, 3)
-        # Calculate pairwise distances
-        distances = torch.norm(smpl_vertices_expanded - input_vertices_expanded, dim=2)  # Shape: (N, M)
-        # Chamfer Distance: mean of nearest neighbor distances
-        min_smpl_to_input = torch.min(distances, dim=1)[0]  # Distance from each smpl vertex to closest input vertex
-        min_input_to_smpl = torch.min(distances, dim=0)[0]  # Distance from each input vertex to closest smpl vertex
-        
-        return torch.mean(min_smpl_to_input) + torch.mean(min_input_to_smpl)
+        return _chunked_chamfer_distance(
+            smpl_vertices,
+            input_vertices,
+            chunk_size,
+            direction,
+            scan_to_smpl_weight,
+        )
     
     # With correspondences, process each group separately
-    total_loss = 0.0
+    total_loss = torch.tensor(0.0, dtype=smpl_vertices.dtype, device=smpl_vertices.device)
     correspondence_count = 0
     
     # Keep track of which vertices have been assigned correspondence
@@ -762,8 +954,8 @@ def chamfer_distance(smpl_vertices, input_vertices, register = "full",correspond
     # Process each correspondence group
     for i, (input_indices, smpl_indices) in enumerate(correspondences):
         # Convert to tensors if they're lists
-        input_indices = torch.tensor(input_indices, dtype=torch.long)
-        smpl_indices = torch.tensor(smpl_indices, dtype=torch.long)
+        input_indices = torch.tensor(input_indices, dtype=torch.long, device=input_vertices.device)
+        smpl_indices = torch.tensor(smpl_indices, dtype=torch.long, device=smpl_vertices.device)
         
         # Get the corresponding vertices from each cloud
         input_correspondence = input_vertices[input_indices]
@@ -773,25 +965,20 @@ def chamfer_distance(smpl_vertices, input_vertices, register = "full",correspond
         input_used_indices.update(input_indices.tolist())
         smpl_used_indices.update(smpl_indices.tolist())
         
-        # Calculate loss for this correspondence group
-        # Expand for pairwise distance calculation
-        input_expanded = input_correspondence.unsqueeze(1)  # Shape: [len(input_indices), 1, 3]
-        smpl_expanded = smpl_correspondence.unsqueeze(0)    # Shape: [1, len(smpl_indices), 3]
-        
-        # Calculate pairwise distances for this correspondence group
-        group_distances = torch.norm(input_expanded - smpl_expanded, dim=2)
-        
-        # Compute bidirectional distance within this group
-        min_input_to_smpl = torch.min(group_distances, dim=1)[0]
-        min_smpl_to_input = torch.min(group_distances, dim=0)[0]
-        
-        # Add to total loss (weighted by number of points)
-        group_loss = torch.mean(min_input_to_smpl) + torch.mean(min_smpl_to_input)
+        group_loss = _chunked_chamfer_distance(
+            smpl_correspondence,
+            input_correspondence,
+            chunk_size,
+            direction,
+            scan_to_smpl_weight,
+        )
         total_loss += group_loss
         correspondence_count += 1
     
     ## if register is not full then we return loss only from the correspondence indices 
     if register!="full":
+        if correspondence_count == 0:
+            return total_loss
         return total_loss / correspondence_count
             
     # Find unused indices
@@ -806,19 +993,13 @@ def chamfer_distance(smpl_vertices, input_vertices, register = "full",correspond
         remaining_input = input_vertices[remaining_input_indices]
         remaining_smpl = smpl_vertices[remaining_smpl_indices]
         
-        # Expand for nearest neighbor calculation
-        remaining_input_expanded = remaining_input.unsqueeze(1)
-        remaining_smpl_expanded = remaining_smpl.unsqueeze(0)
-        
-        # Calculate distances between remaining points
-        remaining_distances = torch.norm(remaining_input_expanded - remaining_smpl_expanded, dim=2)
-        
-        # Compute bidirectional distance for remaining points
-        min_remaining_input_to_smpl = torch.min(remaining_distances, dim=1)[0]
-        min_remaining_smpl_to_input = torch.min(remaining_distances, dim=0)[0]
-        
-        # Add to total loss
-        remaining_loss = torch.mean(min_remaining_input_to_smpl) + torch.mean(min_remaining_smpl_to_input)
+        remaining_loss = _chunked_chamfer_distance(
+            remaining_smpl,
+            remaining_input,
+            chunk_size,
+            direction,
+            scan_to_smpl_weight,
+        )
         total_loss += remaining_loss
         correspondence_count += 1
         
@@ -827,7 +1008,9 @@ def chamfer_distance(smpl_vertices, input_vertices, register = "full",correspond
 
 
 def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize, segmentation_indices=None, register="full", correspondences=None,
-                           num_iterations=3000, learning_rate=0.01, param_weights=None):
+                           num_iterations=3000, learning_rate=0.01, param_weights=None,
+                           runtime_config=None, chamfer_direction=None,
+                           chamfer_scan_to_smpl_weight=None, chamfer_chunk_size=None):
     """
     Optimizes the SMPL parameters to fit the input point cloud with parameter-specific penalties.
     
@@ -843,6 +1026,10 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         learning_rate: Learning rate for the optimizer
         param_weights: Dictionary mapping parameter names to their regularization weights
                        e.g., {'pose_body': 10.0, 'pose_hand': 5.0} (higher = more penalized)
+        runtime_config: RuntimeConfig with hardware-aware Chamfer defaults
+        chamfer_direction: Override for 'bidirectional', 'smpl_to_scan', or 'scan_to_smpl'
+        chamfer_scan_to_smpl_weight: Weight for the scan-to-SMPL term in bidirectional mode
+        chamfer_chunk_size: Chunk size for differentiable pairwise distance blocks
     
     Returns:
         optimized_params: Dictionary of optimized parameters
@@ -853,6 +1040,15 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     
     # Start timing
     start_time = time.time()
+    if runtime_config is None:
+        runtime_config = make_runtime_config(comp_device)
+    active_chamfer_direction = chamfer_direction or runtime_config.chamfer_direction
+    active_scan_to_smpl_weight = (
+        runtime_config.chamfer_scan_to_smpl_weight
+        if chamfer_scan_to_smpl_weight is None
+        else chamfer_scan_to_smpl_weight
+    )
+    active_chunk_size = chamfer_chunk_size or runtime_config.chamfer_chunk_size
     
     # Set default parameter weights if not provided
     if param_weights is None:
@@ -867,6 +1063,10 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     for param, weight in param_weights.items():
         if param in params_to_optimize:
             print(f"  {param}: {weight}")
+    print("Chamfer settings:")
+    print(f"  direction: {active_chamfer_direction}")
+    print(f"  scan_to_smpl_weight: {active_scan_to_smpl_weight}")
+    print(f"  chunk_size: {active_chunk_size}")
     
     # When segmentation is not provided
     if segmentation_indices is None:
@@ -917,8 +1117,26 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         # Extract vertices
         model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
         
+        iteration_chamfer_direction = active_chamfer_direction
+        iteration_scan_to_smpl_weight = active_scan_to_smpl_weight
+        if (
+            runtime_config.final_bidirectional_fraction > 0
+            and active_chamfer_direction == 'smpl_to_scan'
+            and iteration >= int(num_iterations * (1.0 - runtime_config.final_bidirectional_fraction))
+        ):
+            iteration_chamfer_direction = 'bidirectional'
+            iteration_scan_to_smpl_weight = runtime_config.final_scan_to_smpl_weight
+
         # Compute the base loss (chamfer distance between model and target vertices)
-        base_loss = chamfer_distance(model_vertices[segmentation_indices], input_vertices, register, correspondences)
+        base_loss = chamfer_distance(
+            model_vertices[segmentation_indices],
+            input_vertices,
+            register,
+            correspondences,
+            chunk_size=active_chunk_size,
+            direction=iteration_chamfer_direction,
+            scan_to_smpl_weight=iteration_scan_to_smpl_weight,
+        )
         
         # Add parameter-specific regularization terms
         reg_loss = 0.0
@@ -963,6 +1181,10 @@ def optimize_body_parameters_decaying(
     param_weight_bases=None,
     data_weight_base=800.0,
     verbose=True,
+    runtime_config=None,
+    chamfer_direction=None,
+    chamfer_scan_to_smpl_weight=None,
+    chamfer_chunk_size=None,
 ):
     """
     Optimize SMPL parameters to fit a point cloud using the RVH/Bhatnagar
@@ -1010,6 +1232,15 @@ def optimize_body_parameters_decaying(
     import torch.optim as optim
 
     start_time = time.time()
+    if runtime_config is None:
+        runtime_config = make_runtime_config(comp_device)
+    active_chamfer_direction = chamfer_direction or runtime_config.chamfer_direction
+    active_scan_to_smpl_weight = (
+        runtime_config.chamfer_scan_to_smpl_weight
+        if chamfer_scan_to_smpl_weight is None
+        else chamfer_scan_to_smpl_weight
+    )
+    active_chunk_size = chamfer_chunk_size or runtime_config.chamfer_chunk_size
 
     # ----- default parameter-base weights (RVH values) ------------------------
     rvh_defaults = {
@@ -1032,6 +1263,10 @@ def optimize_body_parameters_decaying(
         for p in params_to_optimize:
             print(f"  {p}: {param_weight_bases[p]}")
         print(f"  num_stages: {num_stages}, steps per stage: {num_iterations // num_stages}")
+        print("Chamfer settings:")
+        print(f"  direction: {active_chamfer_direction}")
+        print(f"  scan_to_smpl_weight: {active_scan_to_smpl_weight}")
+        print(f"  chunk_size: {active_chunk_size}")
 
     # ----- segmentation indices ----------------------------------------------
     if segmentation_indices is None:
@@ -1094,9 +1329,26 @@ def optimize_body_parameters_decaying(
         body_output = bm(**params_copy)
         model_vertices = body_output.v[0]
 
+        iteration_chamfer_direction = active_chamfer_direction
+        iteration_scan_to_smpl_weight = active_scan_to_smpl_weight
+        if (
+            runtime_config.final_bidirectional_fraction > 0
+            and active_chamfer_direction == 'smpl_to_scan'
+            and iteration >= int(num_iterations * (1.0 - runtime_config.final_bidirectional_fraction))
+        ):
+            iteration_chamfer_direction = 'bidirectional'
+            iteration_scan_to_smpl_weight = runtime_config.final_scan_to_smpl_weight
+
         # data term
-        data_loss = chamfer_distance(model_vertices[segmentation_indices],
-                                     input_vertices, register, correspondences)
+        data_loss = chamfer_distance(
+            model_vertices[segmentation_indices],
+            input_vertices,
+            register,
+            correspondences,
+            chunk_size=active_chunk_size,
+            direction=iteration_chamfer_direction,
+            scan_to_smpl_weight=iteration_scan_to_smpl_weight,
+        )
 
         # parameter regularization, weighted per parameter and per stage
         reg_total = torch.tensor(0.0, device=data_loss.device)
@@ -1591,10 +1843,10 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
 #     # Step 1: Downsample if needed
 #     if input_count > target_count:
 #         try:
-#             # Use PyMeshLab for decimation
-#             ms = pymeshlab.MeshSet()
+#             # Legacy decimation code removed from the active path.
+#             ms = None
             
-#             # CHANGE: Create a PyMeshLab mesh from Open3D mesh
+#             # CHANGE: Create a mesh from Open3D data
 #             if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
 #                 vertices = np.asarray(transformed_mesh.vertices)
 #                 faces = np.asarray(transformed_mesh.triangles)
@@ -1604,8 +1856,8 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
 #                 original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
 #                 faces = np.asarray(original_mesh.triangles)
             
-#             # Create mesh in PyMeshLab
-#             m = pymeshlab.Mesh(vertex_matrix=vertices, face_matrix=faces)
+#             # Create mesh from vertices and faces
+#             m = None
 #             ms.add_mesh(m)
             
 #             # Apply decimation
@@ -1621,10 +1873,10 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
 #             # Extract vertices directly
 #             mesh = ms.current_mesh()
 #             decimated_vertices = mesh.vertex_matrix()
-#             print(f"After PyMeshLab decimation: {len(decimated_vertices)} vertices")
+#             print(f"After decimation: {len(decimated_vertices)} vertices")
             
 #         except Exception as e:
-#             print(f"PyMeshLab decimation failed: {e}")
+#             print(f"Decimation failed: {e}")
 #             print("Using Open3D voxel downsampling instead")
             
 #             # Create a point cloud for voxel downsampling
@@ -1667,7 +1919,7 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
     
 #     return matched_vertices
 
-def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
+def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, target_count=10000):
     """
     Load a mesh file, align it with SMPL mesh, and create a transformed mesh
     with mass preservation scaling.
@@ -1707,7 +1959,7 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
         
 
         input_count = len(input_vertices)
-        target_count = 10000#len(smpl_vertices)
+        target_count = target_count or 10000
     
         # Check if the mesh has vertex colors
         # Note: Not all formats support vertex colors (e.g., STL doesn't)
@@ -2304,9 +2556,7 @@ def scale_vertices_using_bounding_box(input_vertices, target_vertices):
     
     return scaled_vertices
 
-import pymeshlab
- 
-def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
+def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, target_count=10000):
     """
     Optimized version that eliminates redundant downsampling operations.
     
@@ -2353,7 +2603,7 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices):
         raise ValueError(f"Unsupported file format: {extension}")
 
     input_count = len(original_vertices)
-    target_count = 10000  ## we register against downsampled version first for a faster optimization. So instead of working with the 1 million vertices, we will work with 10k vertices for the alignment and transformation calculation. After we get the transformation parameters, we will apply it to the original high resolution mesh and then downsample it to get the final aligned vertices.
+    target_count = target_count or 10000  ## we register against downsampled version first for a faster optimization. So instead of working with the 1 million vertices, we will work with a smaller set for the alignment and transformation calculation. After we get the transformation parameters, we will apply it to the original high resolution mesh and then downsample it to get the final aligned vertices.
 
     print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
     
@@ -2521,65 +2771,32 @@ def downsample_original_vertices(input_data, config, input_count, target_count):
         else:
             return input_data.copy()
     
-    try:
-        # Use PyMeshLab for quality decimation
-        ms = pymeshlab.MeshSet()
-        
-        if hasattr(input_data, 'vertices'):  # Open3D mesh
-            vertices = np.asarray(input_data.vertices)
-            faces = np.asarray(input_data.triangles)
-        else:  # numpy array of vertices
-            vertices = input_data
-            # Load original mesh to get faces
-            original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
-            faces = np.asarray(original_mesh.triangles)
-        
-        # Create PyMeshLab mesh
-        m = pymeshlab.Mesh(vertex_matrix=vertices, face_matrix=faces)
-        ms.add_mesh(m)
-        
-        # Apply decimation
-        ms.apply_filter(
-            'meshing_decimation_quadric_edge_collapse',
-            targetfacenum=target_count,
-            qualitythr=0.2,
-            preserveboundary=False,
-            preservetopology=False,
-            optimalplacement=True
-        )
-        
-        # Extract vertices
-        mesh = ms.current_mesh()
-        decimated_vertices = mesh.vertex_matrix()
-        print(f"PyMeshLab decimation: {len(decimated_vertices)} vertices")
-        
-        # Exact count matching if needed
-        if len(decimated_vertices) != target_count:
-            current_count = len(decimated_vertices)
-            if current_count > target_count:
-                indices = np.linspace(0, current_count-1, target_count, dtype=int)
-                decimated_vertices = decimated_vertices[indices]
-            elif current_count < target_count:
-                to_add = target_count - current_count
-                indices = np.random.choice(current_count, to_add, replace=True)
-                noise = np.random.normal(0, 0.001, (to_add, 3))
-                extra_points = decimated_vertices[indices] + noise
-                decimated_vertices = np.vstack([decimated_vertices, extra_points])
-        
-        return decimated_vertices
-        
-    except Exception as e:
-        print(f"PyMeshLab failed: {e}, using fallback method")
-        
-        # Fallback to point cloud downsampling
-        if hasattr(input_data, 'vertices'):
-            vertices = np.asarray(input_data.vertices)
+    if hasattr(input_data, 'vertices'):
+        mesh = o3d.geometry.TriangleMesh(input_data)
+        if len(mesh.triangles) > 0:
+            target_triangles = max(target_count * 2, 4)
+            mesh = mesh.simplify_quadric_decimation(target_number_of_triangles=target_triangles)
+            mesh.remove_degenerate_triangles()
+            mesh.remove_duplicated_triangles()
+            mesh.remove_duplicated_vertices()
+            mesh.remove_non_manifold_edges()
+            vertices = np.asarray(mesh.vertices)
         else:
-            vertices = input_data
-            
-        # Simple uniform sampling as fallback
-        indices = np.linspace(0, len(vertices)-1, target_count, dtype=int)
-        return vertices[indices]
+            vertices = np.asarray(mesh.vertices)
+    else:
+        vertices = np.asarray(input_data)
+
+    if len(vertices) > target_count:
+        indices = np.linspace(0, len(vertices) - 1, target_count, dtype=int)
+        vertices = vertices[indices]
+    elif len(vertices) < target_count and len(vertices) > 0:
+        to_add = target_count - len(vertices)
+        indices = np.random.choice(len(vertices), to_add, replace=True)
+        noise = np.random.normal(0, 0.001, (to_add, 3))
+        vertices = np.vstack([vertices, vertices[indices] + noise])
+
+    print(f"Open3D downsampling: {len(vertices)} vertices")
+    return vertices
 
 
 
@@ -3109,12 +3326,11 @@ def load_mesh_and_vertices(obj_file_path):
     return original_mesh, original_vertices 
 
 
-import pymeshlab
 import os
 
 def downsample_mesh(file_path, target_num_vertices, output_path=None):
     """
-    Downsample a mesh using PyMeshLab to approximately the target number of vertices.
+    Downsample a mesh using Open3D to approximately the target number of vertices.
     
     Parameters:
     -----------
@@ -3134,35 +3350,29 @@ def downsample_mesh(file_path, target_num_vertices, output_path=None):
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"Input file not found: {file_path}")
     
-    # Calculate target face number (approximation)
-    # Assuming an average of 3 vertices per face
-    target_count = int(target_num_vertices * 3 / 3)
-    
-    # Create MeshLab mesh set
-    ms = pymeshlab.MeshSet()
-    
-    # Load the mesh
-    ms.load_new_mesh(file_path)
-    
-    # Get original mesh info
-    original_mesh = ms.current_mesh()
-    original_vertices = len(original_mesh.vertex_matrix())
+    mesh = o3d.io.read_triangle_mesh(file_path, enable_post_processing=False)
+    if mesh.is_empty():
+        raise ValueError(f"Open3D could not load mesh: {file_path}")
+
+    original_vertices = len(mesh.vertices)
     print(f"Original mesh vertices: {original_vertices}")
-    
-    # Apply decimation
-    ms.apply_filter(
-        'meshing_decimation_quadric_edge_collapse',
-        targetfacenum=target_count,
-        qualitythr=0.2,
-        preserveboundary=False,
-        preservetopology=False,
-        optimalplacement=True
-    )
-    
-    # Get decimated mesh
-    decimated_mesh = ms.current_mesh()
-    decimated_vertices = len(decimated_mesh.vertex_matrix())
-    print(f"After PyMeshLab decimation: {decimated_vertices} vertices")
+
+    if original_vertices > target_num_vertices and len(mesh.triangles) > 0:
+        target_triangles = max(target_num_vertices * 2, 4)
+        mesh = mesh.simplify_quadric_decimation(target_number_of_triangles=target_triangles)
+        mesh.remove_degenerate_triangles()
+        mesh.remove_duplicated_triangles()
+        mesh.remove_duplicated_vertices()
+        mesh.remove_non_manifold_edges()
+    elif original_vertices > target_num_vertices:
+        pcd = o3d.geometry.PointCloud()
+        pcd.points = mesh.vertices
+        voxel_size = 0.01 * (original_vertices / target_num_vertices) ** (1 / 3)
+        pcd = pcd.voxel_down_sample(voxel_size=voxel_size)
+        mesh = make_o3d_triangle_mesh(np.asarray(pcd.points))
+
+    decimated_vertices = len(mesh.vertices)
+    print(f"After Open3D downsampling: {decimated_vertices} vertices")
     
     # Determine output path
     if output_path is None:
@@ -3170,8 +3380,7 @@ def downsample_mesh(file_path, target_num_vertices, output_path=None):
         base_name = os.path.splitext(file_path)[0]
         output_path = f"{base_name}_decimated_{decimated_vertices}verts.obj"
     
-    # Save the decimated mesh
-    ms.save_current_mesh(output_path)
+    o3d.io.write_triangle_mesh(output_path, mesh)
     
     print(f"Downsampled mesh saved to: {output_path}")
     
@@ -3218,39 +3427,13 @@ def downsample_vertices(config, target_count, input_file=None ):
     
     # Step 1: Downsample if needed
     if input_count > target_count:
-        try:
-            # Use PyMeshLab for decimation
-            ms = pymeshlab.MeshSet()
-            ms.load_new_mesh(file_path)
-            
-            # Apply decimation
-            ms.apply_filter(
-                'meshing_decimation_quadric_edge_collapse',
-                targetfacenum=target_count,
-                qualitythr=0.2,
-                preserveboundary=False,
-                preservetopology=False,
-                optimalplacement=True
-            )
-            
-            # Extract vertices directly
-            mesh = ms.current_mesh()
-            decimated_vertices = mesh.vertex_matrix()
-            print(f"After PyMeshLab decimation: {len(decimated_vertices)} vertices")
-            
-        except Exception as e:
-            print(f"PyMeshLab decimation failed: {e}")
-            print("Using Open3D voxel downsampling instead")
-            
-            # Create a point cloud for voxel downsampling
-            temp_pcd = o3d.geometry.PointCloud()
-            temp_pcd.points = o3d.utility.Vector3dVector(input_vertices)
-            
-            # Fallback to voxel downsampling
-            voxel_size = 0.01 * (input_count / target_count)**(1/3)
-            downsampled_pcd = temp_pcd.voxel_down_sample(voxel_size=voxel_size)
-            decimated_vertices = np.asarray(downsampled_pcd.points)
-            print(f"After voxel downsampling: {len(decimated_vertices)} vertices")
+        temp_pcd = o3d.geometry.PointCloud()
+        temp_pcd.points = o3d.utility.Vector3dVector(input_vertices)
+
+        voxel_size = 0.01 * (input_count / target_count)**(1/3)
+        downsampled_pcd = temp_pcd.voxel_down_sample(voxel_size=voxel_size)
+        decimated_vertices = np.asarray(downsampled_pcd.points)
+        print(f"After Open3D voxel downsampling: {len(decimated_vertices)} vertices")
     else:
         decimated_vertices = input_vertices
     
@@ -3894,7 +4077,7 @@ def visualize_and_analyze_mesh_pointcloud(mesh, vertices, point_size=2.0, mesh_c
     
     Parameters:
     -----------
-    mesh : o3d.geometry.TriangleMesh or trimesh.Trimesh
+    mesh : o3d.geometry.TriangleMesh
         The mesh object
     vertices : numpy.ndarray or o3d.geometry.PointCloud
         The point cloud vertices as array of shape (N, 3) or as an Open3D PointCloud
@@ -8561,18 +8744,17 @@ def compute_volume_error(input_vertices: np.ndarray,
             print(f"Warning: Face indices ({max_face_idx}) exceed vertex count ({len(input_vertices)})")
             return float('nan')
         
-        # Create meshes with validation
-        input_mesh = trimesh.Trimesh(vertices=input_vertices, faces=faces, validate=True)
-        registered_mesh = trimesh.Trimesh(vertices=registered_vertices, faces=faces, validate=True)
-        
+        input_mesh = make_o3d_triangle_mesh(input_vertices, faces)
+        registered_mesh = make_o3d_triangle_mesh(registered_vertices, faces)
+
         # Check if meshes are watertight (required for volume computation)
-        if not input_mesh.is_watertight or not registered_mesh.is_watertight:
+        if not input_mesh.is_watertight() or not registered_mesh.is_watertight():
             print("Warning: Meshes are not watertight, volume computation may be inaccurate")
             return float('nan')
-        
+
         # Compute volumes
-        vol_input = abs(input_mesh.volume)
-        vol_registered = abs(registered_mesh.volume)
+        vol_input = abs(input_mesh.get_volume())
+        vol_registered = abs(registered_mesh.get_volume())
         
         # Check for valid volumes
         if vol_input <= 0 or vol_registered <= 0 or not np.isfinite(vol_input) or not np.isfinite(vol_registered):
@@ -9831,12 +10013,8 @@ class FastRegPipeline:
         
         # Generate optimized mesh
         body_output = self.bm(**optimized_params)
-        optimized_mesh = trimesh.Trimesh(
-            vertices=c2c(body_output.v[0]),
-            faces=self.faces,
-            vertex_colors=np.tile(colors['red'], (6890, 1))
-        )
-        smpl_vertices = optimized_mesh.vertices
+        optimized_mesh = make_o3d_triangle_mesh(body_output.v[0], self.faces, colors['red'])
+        smpl_vertices = open3d_mesh_vertices(optimized_mesh)
         
         # Visualize if verbose
         if self.verbose >= 1:
@@ -9862,12 +10040,8 @@ class FastRegPipeline:
         
         # Generate final mesh
         body_output = self.bm(**optimized_params)
-        optimized_mesh = trimesh.Trimesh(
-            vertices=c2c(body_output.v[0]),
-            faces=self.faces,
-            vertex_colors=np.tile(colors['red'], (6890, 1))
-        )
-        smpl_vertices = optimized_mesh.vertices
+        optimized_mesh = make_o3d_triangle_mesh(body_output.v[0], self.faces, colors['red'])
+        smpl_vertices = open3d_mesh_vertices(optimized_mesh)
         
         return optimized_params, smpl_vertices
     
@@ -10072,13 +10246,12 @@ class FastRegPipeline:
 
 ### code for downsampling the original mesh wiht colors and textures. import numpy as np
 import open3d as o3d
-import pymeshlab
 import os
 from pathlib import Path
 
 def downsample_mesh_complete(input_file_path, target_vertex_count, output_file_path=None, preserve_colors=True, preserve_normals=True):
     """
-    Robustly downsample a complete mesh (geometry + attributes) using PyMeshLab.
+    Robustly downsample a complete mesh with Open3D.
     
     Parameters:
     -----------
@@ -10101,221 +10274,56 @@ def downsample_mesh_complete(input_file_path, target_vertex_count, output_file_p
         - colors: np.array of vertex colors (None if no colors)
         - mesh_info: dict with mesh properties
     """
-    
-    # Initialize PyMeshLab
-    ms = pymeshlab.MeshSet()
-    
-    try:
-        # Load the mesh with all attributes
-        print(f"Loading mesh from: {input_file_path}")
-        ms.load_new_mesh(input_file_path)
-        
-        # Get initial mesh info
-        initial_mesh = ms.current_mesh()
-        initial_vertex_count = initial_mesh.vertex_number()
-        initial_face_count = initial_mesh.face_number()
-        
-        print(f"Initial mesh: {initial_vertex_count} vertices, {initial_face_count} faces")
-        
-        # Check if downsampling is needed
-        if initial_vertex_count <= target_vertex_count:
-            print(f"Mesh already has {initial_vertex_count} vertices (<= target {target_vertex_count})")
-            vertices = initial_mesh.vertex_matrix()
-            faces = initial_mesh.face_matrix() if initial_mesh.face_number() > 0 else None
-            colors = initial_mesh.vertex_color_matrix() if initial_mesh.has_vertex_color() else None
-            
-            mesh_info = {
-                'has_colors': initial_mesh.has_vertex_color(),
-                'has_faces': initial_mesh.face_number() > 0,
-                'has_normals': initial_mesh.has_vertex_normal(),
-                'original_vertex_count': initial_vertex_count,
-                'final_vertex_count': initial_vertex_count
-            }
-            
-            return vertices, faces, colors, mesh_info
-        
-        # Check mesh properties
-        has_vertex_colors = initial_mesh.has_vertex_color()
-        has_face_colors = initial_mesh.has_face_color()
-        has_vertex_normals = initial_mesh.has_vertex_normal()
-        has_faces = initial_mesh.face_number() > 0
-        
-        print(f"Mesh properties:")
-        print(f"  - Vertex colors: {has_vertex_colors}")
-        print(f"  - Face colors: {has_face_colors}")
-        print(f"  - Vertex normals: {has_vertex_normals}")
-        print(f"  - Has faces: {has_faces}")
-        
-        if not has_faces:
-            # Handle point cloud case
-            print("Detected point cloud (no faces) - using point cloud downsampling")
-            return _downsample_point_cloud(ms, target_vertex_count, preserve_colors)
-        
-        # Method 1: Try Quadric Edge Collapse (best quality, preserves attributes)
-        try:
-            print("Attempting Quadric Edge Collapse decimation...")
-            
-            # Calculate target face count (rough estimation)
-            target_face_count = max(int(target_vertex_count * 1.8), target_vertex_count)
-            
-            ms.apply_filter(
-                'meshing_decimation_quadric_edge_collapse',
-                targetfacenum=target_face_count,
-                qualitythr=0.3,
-                preserveboundary=True,
-                preservetopology=False,
-                optimalplacement=True,
-                planarquadric=False,
-                preservenormal=preserve_normals,
-                preservecolor=preserve_colors
-            )
-            
-            decimated_mesh = ms.current_mesh()
-            final_vertex_count = decimated_mesh.vertex_number()
-            print(f"Quadric decimation result: {final_vertex_count} vertices")
-            
-        except Exception as e:
-            print(f"Quadric Edge Collapse failed: {e}")
-            print("Trying alternative method...")
-            
-            # Method 2: Clustering decimation
-            try:
-                ms.apply_filter(
-                    'meshing_decimation_clustering',
-                    threshold=pymeshlab.Percentage(target_vertex_count / initial_vertex_count * 100)
-                )
-                decimated_mesh = ms.current_mesh()
-                final_vertex_count = decimated_mesh.vertex_number()
-                print(f"Clustering decimation result: {final_vertex_count} vertices")
-                
-            except Exception as e2:
-                print(f"Clustering decimation failed: {e2}")
-                print("Using uniform subsampling as fallback...")
-                
-                # Method 3: Uniform vertex subsampling (fallback)
-                vertices = initial_mesh.vertex_matrix()
-                if len(vertices) > target_vertex_count:
-                    step = len(vertices) // target_vertex_count
-                    indices = np.arange(0, len(vertices), step)[:target_vertex_count]
-                    # Add random selection if we're short
-                    if len(indices) < target_vertex_count:
-                        remaining = target_vertex_count - len(indices)
-                        available = np.setdiff1d(np.arange(len(vertices)), indices)
-                        additional = np.random.choice(available, remaining, replace=False)
-                        indices = np.concatenate([indices, additional])
-                    
-                    subsampled_vertices = vertices[indices]
-                    colors = initial_mesh.vertex_color_matrix()[indices] if has_vertex_colors else None
-                    
-                    mesh_info = {
-                        'has_colors': has_vertex_colors,
-                        'has_faces': False,  # Fallback loses faces
-                        'has_normals': False,
-                        'original_vertex_count': initial_vertex_count,
-                        'final_vertex_count': len(subsampled_vertices)
-                    }
-                    
-                    return subsampled_vertices, None, colors, mesh_info
-        
-        # Fine-tune to exact vertex count if needed
-        current_vertex_count = decimated_mesh.vertex_number()
-        if abs(current_vertex_count - target_vertex_count) > target_vertex_count * 0.1:
-            print(f"Fine-tuning vertex count from {current_vertex_count} to {target_vertex_count}")
-            
-            if current_vertex_count > target_vertex_count * 1.2:
-                # Need more aggressive decimation
-                try:
-                    reduction_ratio = target_vertex_count / current_vertex_count
-                    ms.apply_filter(
-                        'meshing_decimation_quadric_edge_collapse',
-                        targetperc=reduction_ratio,
-                        preservecolor=preserve_colors,
-                        preservenormal=preserve_normals
-                    )
-                    decimated_mesh = ms.current_mesh()
-                except:
-                    print("Fine-tuning failed, using current result")
-        
-        # Extract final results
-        vertices = decimated_mesh.vertex_matrix()
-        faces = decimated_mesh.face_matrix() if decimated_mesh.face_number() > 0 else None
-        colors = decimated_mesh.vertex_color_matrix() if decimated_mesh.has_vertex_color() else None
-        
-        final_vertex_count = len(vertices)
-        print(f"Final result: {final_vertex_count} vertices (target: {target_vertex_count})")
-        
-        # Save to file if requested
-        if output_file_path:
-            print(f"Saving downsampled mesh to: {output_file_path}")
-            ms.save_current_mesh(output_file_path)
-        
-        mesh_info = {
-            'has_colors': decimated_mesh.has_vertex_color(),
-            'has_faces': decimated_mesh.face_number() > 0,
-            'has_normals': decimated_mesh.has_vertex_normal(),
-            'original_vertex_count': initial_vertex_count,
-            'final_vertex_count': final_vertex_count,
-            'decimation_ratio': final_vertex_count / initial_vertex_count
-        }
-        
-        return vertices, faces, colors, mesh_info
-        
-    except Exception as e:
-        print(f"PyMeshLab processing failed: {e}")
-        print("Falling back to Open3D...")
-        return _fallback_open3d_downsampling(input_file_path, target_vertex_count)
+    mesh = o3d.io.read_triangle_mesh(input_file_path, enable_post_processing=False)
+    if mesh.is_empty():
+        raise ValueError(f"Open3D could not load mesh: {input_file_path}")
 
-def _downsample_point_cloud(ms, target_vertex_count, preserve_colors=True):
-    """Handle point cloud downsampling using PyMeshLab."""
-    
-    mesh = ms.current_mesh()
-    vertices = mesh.vertex_matrix()
-    colors = mesh.vertex_color_matrix() if mesh.has_vertex_color() else None
-    
-    if len(vertices) <= target_vertex_count:
-        mesh_info = {
-            'has_colors': mesh.has_vertex_color(),
-            'has_faces': False,
-            'has_normals': mesh.has_vertex_normal(),
-            'original_vertex_count': len(vertices),
-            'final_vertex_count': len(vertices)
-        }
-        return vertices, None, colors, mesh_info
-    
-    # Use Poisson disk sampling for point clouds
-    try:
-        # Estimate radius for Poisson disk sampling
-        bbox_diagonal = np.linalg.norm(vertices.max(axis=0) - vertices.min(axis=0))
-        sample_ratio = target_vertex_count / len(vertices)
-        radius = bbox_diagonal * np.sqrt(sample_ratio) * 0.1
-        
-        ms.apply_filter(
-            'generate_sampling_poisson_disk',
-            samplenum=target_vertex_count,
-            radius=pymeshlab.AbsoluteValue(radius)
-        )
-        
-        sampled_mesh = ms.current_mesh()
-        vertices = sampled_mesh.vertex_matrix()
-        colors = sampled_mesh.vertex_color_matrix() if sampled_mesh.has_vertex_color() else None
-        
-    except Exception as e:
-        print(f"Poisson disk sampling failed: {e}, using uniform sampling")
-        # Fallback to uniform sampling
-        step = len(vertices) // target_vertex_count
-        indices = np.arange(0, len(vertices), step)[:target_vertex_count]
+    initial_vertex_count = len(mesh.vertices)
+    initial_face_count = len(mesh.triangles)
+    has_colors = mesh.has_vertex_colors()
+
+    print(f"Initial mesh: {initial_vertex_count} vertices, {initial_face_count} faces")
+
+    if initial_vertex_count > target_vertex_count and initial_face_count > 0:
+        target_triangles = max(target_vertex_count * 2, 4)
+        mesh = mesh.simplify_quadric_decimation(target_number_of_triangles=target_triangles)
+        mesh.remove_degenerate_triangles()
+        mesh.remove_duplicated_triangles()
+        mesh.remove_duplicated_vertices()
+        mesh.remove_non_manifold_edges()
+    elif initial_vertex_count > target_vertex_count:
+        pcd = o3d.geometry.PointCloud()
+        pcd.points = mesh.vertices
+        if has_colors:
+            pcd.colors = mesh.vertex_colors
+        voxel_size = 0.01 * (initial_vertex_count / target_vertex_count) ** (1 / 3)
+        pcd = pcd.voxel_down_sample(voxel_size=voxel_size)
+        mesh = make_o3d_triangle_mesh(np.asarray(pcd.points))
+        if pcd.has_colors():
+            mesh.vertex_colors = pcd.colors
+
+    vertices = np.asarray(mesh.vertices)
+    if len(vertices) > target_vertex_count:
+        indices = np.linspace(0, len(vertices) - 1, target_vertex_count, dtype=int)
         vertices = vertices[indices]
-        colors = colors[indices] if colors is not None else None
-    
+        colors_out = np.asarray(mesh.vertex_colors)[indices] if mesh.has_vertex_colors() else None
+        faces = None
+    else:
+        colors_out = np.asarray(mesh.vertex_colors) if mesh.has_vertex_colors() else None
+        faces = np.asarray(mesh.triangles) if len(mesh.triangles) > 0 else None
+
     mesh_info = {
-        'has_colors': colors is not None,
-        'has_faces': False,
-        'has_normals': False,
-        'original_vertex_count': len(mesh.vertex_matrix()),
+        'has_colors': colors_out is not None,
+        'has_faces': faces is not None,
+        'has_normals': mesh.has_vertex_normals(),
+        'original_vertex_count': initial_vertex_count,
         'final_vertex_count': len(vertices)
     }
-    
-    return vertices, None, colors, mesh_info
+
+    if output_file_path is not None:
+        o3d.io.write_triangle_mesh(output_file_path, mesh)
+
+    return vertices, faces, colors_out, mesh_info
 
 def _fallback_open3d_downsampling(input_file_path, target_vertex_count):
     """Fallback method using Open3D."""

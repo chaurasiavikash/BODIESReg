@@ -15,7 +15,10 @@ project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
 from utils_python.utils_main import *
-from pipeline_runner import run_pipeline
+try:
+    from .pipeline_runner import run_pipeline
+except ImportError:
+    from pipeline_runner import run_pipeline
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -34,7 +37,7 @@ SORTED_LIST_PATH = os.path.join(IMAR_DIR, 'processed_files_sorted_by_error.txt')
 
 # Pipeline settings
 VERBOSE = True  # Show intermediate steps
-NUM_ITERATIONS = 3000  # Registration iterations
+NUM_ITERATIONS = 30  # Registration iterations
 DOWNSAMPLING = None  # Point count (None = no downsampling)
 
 # Job selection

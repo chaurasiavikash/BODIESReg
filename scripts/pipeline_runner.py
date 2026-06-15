@@ -20,7 +20,6 @@ Usage:
 import os
 import sys
 import torch
-import trimesh
 import numpy as np
 
 # Add project root to path for imports (to find utils_python)
@@ -33,7 +32,7 @@ from utils_python.utils_pose_editor import *
 from utils_python.utils_vertex_selection import *
 
 
-def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, downsampling=None):
+def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, downsampling=None, runtime_config=None):
     """
     Unified pipeline runner.
 
@@ -43,12 +42,22 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         config (Config): Configuration object with paths and model settings
         num_iterations (int): Number of optimization iterations
         downsampling (int or None): Target point count for downsampling (None = no downsampling)
+        runtime_config (RuntimeConfig or None): Hardware-aware runtime settings
     """
     if config is None:
         raise ValueError("config object required")
 
     if mode not in ('auto', 'manual'):
         raise ValueError(f"mode must be 'auto' or 'manual', got '{mode}'")
+
+    if runtime_config is None:
+        runtime_config = make_runtime_config()
+        apply_runtime_thread_settings(runtime_config)
+
+    active_downsampling = runtime_config.downsampling if downsampling is None else downsampling
+
+    if verbose:
+        print_runtime_config(runtime_config)
 
     # ─── Step 1: Load model and parameters ──────────────────────────────────
     if verbose:
@@ -62,11 +71,6 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     if verbose:
         print("Template prepared")
 
-    # Handle downsampling
-    if downsampling is not None:
-        downsample_mesh(config.obj_file, downsampling, config.downsampled_file)
-        config.obj_file = config.downsampled_file
-
     # ─── Step 2: Align input mesh to template ───────────────────────────────
     if verbose:
         print("################################")
@@ -74,22 +78,26 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         print("################################")
 
     aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = \
-        load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices0)
+        load_align_and_transform_mesh_with_mass_preservation(
+            config,
+            smpl_vertices0,
+            target_count=active_downsampling or 10000
+        )
 
     smpl_vertices = smpl_vertices0
 
     # ─── Step 3-5: Pose estimation (mode-specific) ──────────────────────────
     if mode == 'auto':
-        _run_auto_pose_estimation(
+        optimized_params = _run_auto_pose_estimation(
             verbose, config, transformed_mesh, original_faces,
             aligned_input_vertices, body_params, bm, faces,
             smpl_vertices0
         )
-        optimized_params = body_params  # Will be set in the function
     else:  # mode == 'manual'
         optimized_params, transformation_UI = _run_manual_pose_editing(
             verbose, config, transformed_mesh, aligned_input_vertices,
-            smpl_vertices0, body_params, bm, faces
+            smpl_vertices0, body_params, bm, faces,
+            target_count=active_downsampling or 10000
         )
         transformation = transformation_UI if transformation_UI else transformation
 
@@ -105,16 +113,13 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         bm,
         config.to_optimize['first_stage'],
         num_iterations=num_iterations,
-        learning_rate=0.005
+        learning_rate=0.005,
+        runtime_config=runtime_config
     )
 
     body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]),
-        faces=faces,
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
-    smpl_vertices = optimized_mesh.vertices
+    optimized_mesh = make_o3d_triangle_mesh(body_output.v[0], faces, colors['red'])
+    smpl_vertices = open3d_mesh_vertices(optimized_mesh)
 
     if verbose:
         visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
@@ -149,12 +154,8 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     )
 
     body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]),
-        faces=faces,
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
-    smpl_vertices = optimized_mesh.vertices
+    optimized_mesh = make_o3d_triangle_mesh(body_output.v[0], faces, colors['red'])
+    smpl_vertices = open3d_mesh_vertices(optimized_mesh)
 
     # Save parameters
     if verbose:
@@ -254,18 +255,11 @@ def _run_auto_pose_estimation(verbose, config, transformed_mesh, original_faces,
         device=comp_device
     )
 
-    body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]),
-        faces=faces,
-        vertex_colors=np.tile(colors['red'], (6890, 1))
-    )
-
     return optimized_params
 
 
 def _run_manual_pose_editing(verbose, config, transformed_mesh, aligned_input_vertices,
-                              smpl_vertices0, body_params, bm, faces):
+                              smpl_vertices0, body_params, bm, faces, target_count=10000):
     """
     Manual mode: Use GUI for vertex and joint selection.
     """
@@ -278,7 +272,7 @@ def _run_manual_pose_editing(verbose, config, transformed_mesh, aligned_input_ve
     aligned_input_vertices, transformation_UI = aligner.run()
 
     transformed_mesh, aligned_input_vertices = apply_transformation_to_mesh_UI(
-        config, transformed_mesh, transformation_UI, target_count=10000
+        config, transformed_mesh, transformation_UI, target_count=target_count
     )
     save_vertices_numpy(aligned_input_vertices, config.aligned_vertices)
 
@@ -311,13 +305,6 @@ def _run_manual_pose_editing(verbose, config, transformed_mesh, aligned_input_ve
         body_params,
         config,
         device=comp_device
-    )
-
-    body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]),
-        faces=faces,
-        vertex_colors=np.tile(colors['red'], (6890, 1))
     )
 
     return optimized_params, transformation_UI
