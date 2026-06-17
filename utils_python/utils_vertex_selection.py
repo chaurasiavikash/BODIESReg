@@ -5,6 +5,7 @@ from matplotlib.widgets import LassoSelector, Button
 from matplotlib.path import Path
 from mpl_toolkits.mplot3d import Axes3D   # noqa: F401  (registers 3d projection)
 import matplotlib.colors as mcolors
+import gc
 
 class CorrespondenceSelector:
     def __init__(self, points1, points2, aspect_blend=0.6):
@@ -307,7 +308,14 @@ class CorrespondenceSelector:
                    title='Correspondence pairs', title_fontsize=11,
                    bbox_to_anchor=(0.5, 0.01))
 
-        plt.show()
+        try:
+            plt.show()
+        finally:
+            try:
+                plt.close(fig)
+            except Exception:
+                pass
+            gc.collect()
 
     # ── Plot update ──────────────────────────────────────────────────────────
 
@@ -462,8 +470,25 @@ class CorrespondenceSelector:
                                 color='darkred',  rotation=90, labelpad=5)
 
     def run(self):
-        plt.show()
-        return self.correspondence_pairs
+        try:
+            plt.show()
+            return self.correspondence_pairs
+        finally:
+            for attr in (
+                'lasso1_xz', 'lasso1_yz', 'lasso1_xy',
+                'lasso2_xz', 'lasso2_yz', 'lasso2_xy',
+            ):
+                selector = getattr(self, attr, None)
+                if selector is not None:
+                    try:
+                        selector.disconnect_events()
+                    except Exception:
+                        pass
+            try:
+                plt.close(self.fig)
+            except Exception:
+                pass
+            gc.collect()
 
 
 # ── Quick smoke test ─────────────────────────────────────────────────────────

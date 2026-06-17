@@ -1,0 +1,71 @@
+# FastReg Session Handoff
+
+Date: 2026-06-16
+
+## Current State
+
+- `scripts/main_test4.py` is running successfully with Open3D-only mesh handling.
+- `scripts/main.py` now runs through `scripts.pipeline_runner` and uses the flexible runtime profile.
+- Runtime detection is centralized in `utils_python/utils_main.py`.
+- CPU default is conservative: `smpl_to_scan` Chamfer, smaller chunks, safe thread caps.
+- CUDA default is accuracy-oriented: bidirectional Chamfer, larger chunks, balanced thread caps.
+- MPS remains opt-in via `FASTREG_DEVICE=mps`.
+
+## Important Changes Made
+
+- Removed active `trimesh` and `pymeshlab` usage from the main tested paths.
+- Added Open3D helpers:
+  - `make_o3d_triangle_mesh`
+  - `load_mesh_open3d`
+  - `open3d_mesh_vertices`
+- Added `RuntimeConfig` and env overrides:
+  - `FASTREG_DEVICE`
+  - `FASTREG_THREAD_MODE`
+  - `FASTREG_CHAMFER_DIRECTION`
+  - `FASTREG_CHAMFER_SCAN_TO_SMPL_WEIGHT`
+  - `FASTREG_CHAMFER_CHUNK_SIZE`
+  - `FASTREG_DOWNSAMPLING`
+  - `FASTREG_FINAL_BIDIR_FRACTION`
+  - `FASTREG_FINAL_SCAN_TO_SMPL_WEIGHT`
+- Extended Chamfer loss to support:
+  - `smpl_to_scan`
+  - `scan_to_smpl`
+  - `bidirectional`
+  - weighted bidirectional
+- Guarded CUDA-only memory cleanup in `utils_python/utils_pose_correction.py` so CPU-only Torch builds do not call `.cuda()`.
+- Fixed `python -m scripts.main` by using a relative import fallback for `pipeline_runner`.
+
+## Key Discussion Decisions
+
+- Do not use KD-tree correspondence. Prior experiments showed it gives wrong results.
+- Keep PyTorch autograd for differentiable SMPL fitting.
+- Avoid numerical gradients and scalar-only Levenberg-Marquardt.
+- Keep optimizer/loss behavior unchanged for now, except runtime Chamfer direction support.
+- Current safe default on CPU should remain `SMPL -> scan`.
+
+## Known Details
+
+- `scripts/main_test4.py` has its own `NUM_ITERATIONS`.
+- `scripts/main.py` has a separate `NUM_ITERATIONS`, currently independent of `main_test4.py`.
+- `scripts/pipeline_runner.py` also has Step 8 fine tuning hard-coded to `1000` iterations.
+- If the full pipeline seems to run too long, check both:
+  - `scripts/main.py: NUM_ITERATIONS`
+  - `scripts/pipeline_runner.py: finetune_optimized_body_parameters(..., num_iterations=1000)`
+
+## Suggested Next Steps
+
+- Make Step 8 fine-tuning iterations configurable, probably with `FINE_TUNE_ITERATIONS` in `scripts/main.py` and an optional `fine_tune_iterations` argument in `run_pipeline`.
+- Add a printed line before Step 6 and Step 8 showing the exact iteration count.
+- Consider adding a quick `FASTREG_NUM_ITERATIONS` env override for reproducible command-line tests.
+- After that, run:
+  - `python -m scripts.main`
+  - `python scripts/main_test4.py`
+
+## Commands That Were Useful
+
+```bash
+python -m scripts.main
+python scripts/main_test4.py
+FASTREG_CHAMFER_DIRECTION=bidirectional python -m scripts.main
+FASTREG_FINAL_BIDIR_FRACTION=0.1 FASTREG_FINAL_SCAN_TO_SMPL_WEIGHT=0.1 python -m scripts.main
+```

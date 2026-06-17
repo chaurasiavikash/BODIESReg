@@ -9,6 +9,7 @@ from matplotlib.offsetbox import OffsetImage, AnnotationBbox
 from PIL import Image
 import os
 import threading
+import gc
 
 class InteractiveJointEditor:
 
@@ -1813,8 +1814,21 @@ class InteractiveJointEditor:
     
     def run(self):
         """Run the interactive editor"""
-        plt.show(block=True)
-        return self.get_edited_landmarks()
+        try:
+            plt.show(block=True)
+            return self.get_edited_landmarks()
+        finally:
+            timer = getattr(self, 'control_hide_timer', None)
+            if timer is not None:
+                try:
+                    timer.cancel()
+                except Exception:
+                    pass
+            try:
+                plt.close(self.fig)
+            except Exception:
+                pass
+            gc.collect()
 
 
 
@@ -1961,5 +1975,11 @@ def edit_smpl_joints(point_cloud_vertices=None, downsampling=None, smpl_landmark
         figsize=figsize
     )
     
-    edited_landmarks = editor.run()
-    return edited_landmarks
+    try:
+        return editor.run()
+    finally:
+        try:
+            plt.close(editor.fig)
+        except Exception:
+            pass
+        gc.collect()

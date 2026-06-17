@@ -55,6 +55,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         apply_runtime_thread_settings(runtime_config)
 
     active_downsampling = runtime_config.downsampling if downsampling is None else downsampling
+    show_debug_plots = os.getenv("FASTREG_SHOW_DEBUG_PLOTS", "0") == "1"
 
     if verbose:
         print_runtime_config(runtime_config)
@@ -85,6 +86,8 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         )
 
     smpl_vertices = smpl_vertices0
+    transformation_UI = False
+    manual_correspondences = None
 
     # ─── Step 3-5: Pose estimation (mode-specific) ──────────────────────────
     if mode == 'auto':
@@ -94,18 +97,39 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
             smpl_vertices0
         )
     else:  # mode == 'manual'
-        optimized_params, transformation_UI = _run_manual_pose_editing(
+        optimized_params, transformation_UI, transformed_mesh, aligned_input_vertices = _run_manual_pose_editing(
             verbose, config, transformed_mesh, aligned_input_vertices,
             smpl_vertices0, body_params, bm, faces,
             target_count=active_downsampling or 10000
         )
-        transformation = transformation_UI if transformation_UI else transformation
+        body_output = bm(**optimized_params)
+        optimized_mesh = make_o3d_triangle_mesh(body_output.v[0], faces, colors['red'])
+        smpl_vertices = open3d_mesh_vertices(optimized_mesh)
+
+        if verbose and show_debug_plots:
+            visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
+        if verbose:
+            print("################################")
+            print('Step 5. Establishing manual correspondence groups')
+            print("################################")
+
+        selector = CorrespondenceSelector(aligned_input_vertices, smpl_vertices)
+        manual_correspondences = selector.run()
 
     # ─── Step 6: Optimize full body parameters ──────────────────────────────
     if verbose:
         print("################################")
         print('Step 6. Optimizing full body parameters')
         print("################################")
+
+    optimize_kwargs = {}
+    if mode == 'manual':
+        optimize_kwargs = {
+            'segmentation_indices': None,
+            'register': 'full',
+            'correspondences': manual_correspondences,
+            'param_weights': config.param_weights,
+        }
 
     optimized_params = optimize_body_parameters(
         aligned_input_vertices,
@@ -114,14 +138,15 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         config.to_optimize['first_stage'],
         num_iterations=num_iterations,
         learning_rate=0.005,
-        runtime_config=runtime_config
+        runtime_config=runtime_config,
+        **optimize_kwargs
     )
 
     body_output = bm(**optimized_params)
     optimized_mesh = make_o3d_triangle_mesh(body_output.v[0], faces, colors['red'])
     smpl_vertices = open3d_mesh_vertices(optimized_mesh)
 
-    if verbose:
+    if verbose and show_debug_plots:
         visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
 
     # ─── Step 7: Establish correspondence ───────────────────────────────────
@@ -162,7 +187,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         print(f'Saving parameters to {config.parameter_file}')
     torch.save(optimized_params, config.parameter_file)
 
-    if verbose:
+    if verbose and show_debug_plots:
         visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,
                                         shift_distance=0, verbose=verbose)
 
@@ -182,7 +207,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     smpl_to_original(
         bm, optimized_params, smpl_vertices, aligned_input_vertices,
         original_target_vertices, correspondence, transformation, config,
-        transformation_UI=False, verbose=verbose
+        transformation_UI=transformation_UI, verbose=verbose
     )
 
     if verbose:
@@ -271,9 +296,10 @@ def _run_manual_pose_editing(verbose, config, transformed_mesh, aligned_input_ve
     aligner = VertexAlignerGUI(aligned_input_vertices, smpl_vertices0)
     aligned_input_vertices, transformation_UI = aligner.run()
 
-    transformed_mesh, aligned_input_vertices = apply_transformation_to_mesh_UI(
-        config, transformed_mesh, transformation_UI, target_count=target_count
-    )
+    if transformation_UI:
+        transformed_mesh, aligned_input_vertices = apply_transformation_to_mesh_UI(
+            config, transformed_mesh, transformation_UI, target_count=target_count
+        )
     save_vertices_numpy(aligned_input_vertices, config.aligned_vertices)
 
     if verbose:
@@ -307,4 +333,4 @@ def _run_manual_pose_editing(verbose, config, transformed_mesh, aligned_input_ve
         device=comp_device
     )
 
-    return optimized_params, transformation_UI
+    return optimized_params, transformation_UI, transformed_mesh, aligned_input_vertices

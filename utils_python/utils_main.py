@@ -3880,6 +3880,7 @@ def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, verbose
     """
     import numpy as np
     import matplotlib.pyplot as plt
+    import gc
     
     # Ensure inputs are proper numpy arrays with correct shape
     input_1 = np.asarray(input_1)
@@ -3983,6 +3984,18 @@ def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, verbose
             plt.show()
         except Exception as e:
             print(f"Could not display interactive plot: {e}")
+        finally:
+            try:
+                plt.close(fig)
+            except Exception:
+                pass
+            gc.collect()
+    else:
+        try:
+            plt.close(fig)
+        except Exception:
+            pass
+        gc.collect()
     
     return output_path
 
@@ -7369,6 +7382,7 @@ import tkinter as tk
 from tkinter import ttk
 import time
 import os
+import gc
 
 class VertexAlignerGUI:
     def __init__(self, source_vertices, target_vertices, downsample_voxel = None):
@@ -7763,28 +7777,50 @@ if os.path.exists("exit_visualization.signal"):
         self.status_label.config(text="Status: Reset to original")
     
     def apply_transformation(self):
-        # Create exit signal for visualizer
-        if hasattr(self, 'vis_process'):
-            # Signal the visualizer to exit
-            with open("exit_visualization.signal", "w") as f:
-                f.write("exit")
-        
-        # Close the window
-        self.window.destroy()
+        self.close()
     
     def on_closing(self):
-        # Create exit signal for visualizer
+        self.close()
+
+    def close(self):
         if hasattr(self, 'vis_process'):
-            # Signal the visualizer to exit
-            with open("exit_visualization.signal", "w") as f:
-                f.write("exit")
-        
-        # Close the window
-        self.window.destroy()
+            try:
+                with open("exit_visualization.signal", "w") as f:
+                    f.write("exit")
+                self.vis_process.wait(timeout=3)
+            except Exception:
+                try:
+                    self.vis_process.terminate()
+                    self.vis_process.wait(timeout=2)
+                except Exception:
+                    try:
+                        self.vis_process.kill()
+                    except Exception:
+                        pass
+
+        for path in ("target_vertices.npy", "working_vertices.npy", "view_direction.txt", "exit_visualization.signal", "visualizer.py"):
+            try:
+                if os.path.exists(path):
+                    os.remove(path)
+            except Exception:
+                pass
+
+        try:
+            self.window.quit()
+        except Exception:
+            pass
+        try:
+            self.window.destroy()
+        except Exception:
+            pass
+        gc.collect()
     
     def run(self):
         # Start the Tkinter main loop
-        self.window.mainloop()
+        try:
+            self.window.mainloop()
+        finally:
+            self.close()
         
         # Return the final transformed vertices and parameters
         transformation = {
