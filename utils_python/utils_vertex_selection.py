@@ -21,6 +21,7 @@ class CorrespondenceSelector:
         self.current_selection1 = []
         self.current_selection2 = []
         self.correspondence_pairs = []
+        self._show_review_after_close = False
 
         self.PC_COLOR_NEG = "#809799"
         self.PC_COLOR_POS =  "#809799"# "#A59744"
@@ -214,9 +215,46 @@ class CorrespondenceSelector:
         print("\nFinal correspondence pairs:")
         for i, (idx1, idx2) in enumerate(self.correspondence_pairs):
             print(f"  Pair {i+1}: Cloud1={len(idx1)} pts  Cloud2={len(idx2)} pts")
-        plt.close(self.fig)
-        if self.correspondence_pairs:
-            self._show_review_window()
+        self._show_review_after_close = bool(self.correspondence_pairs)
+        self._close_figure_now(self.fig)
+
+    def _disconnect_lasso_selectors(self):
+        for attr in (
+            'lasso1_xz', 'lasso1_yz', 'lasso1_xy',
+            'lasso2_xz', 'lasso2_yz', 'lasso2_xy',
+        ):
+            selector = getattr(self, attr, None)
+            if selector is not None:
+                try:
+                    selector.disconnect_events()
+                except Exception:
+                    pass
+
+    def _close_figure_now(self, fig):
+        if fig is None:
+            return
+        try:
+            fig.canvas.flush_events()
+        except Exception:
+            pass
+        try:
+            plt.close(fig)
+        except Exception:
+            pass
+        try:
+            manager = getattr(fig.canvas, "manager", None)
+            if manager is not None and hasattr(manager, "destroy"):
+                manager.destroy()
+        except Exception:
+            pass
+        try:
+            fig.canvas.flush_events()
+        except Exception:
+            pass
+        try:
+            plt.pause(0.001)
+        except Exception:
+            pass
 
     # ── 3-D review window ────────────────────────────────────────────────────
 
@@ -311,10 +349,7 @@ class CorrespondenceSelector:
         try:
             plt.show()
         finally:
-            try:
-                plt.close(fig)
-            except Exception:
-                pass
+            self._close_figure_now(fig)
             gc.collect()
 
     # ── Plot update ──────────────────────────────────────────────────────────
@@ -472,23 +507,15 @@ class CorrespondenceSelector:
     def run(self):
         try:
             plt.show()
-            return self.correspondence_pairs
         finally:
-            for attr in (
-                'lasso1_xz', 'lasso1_yz', 'lasso1_xy',
-                'lasso2_xz', 'lasso2_yz', 'lasso2_xy',
-            ):
-                selector = getattr(self, attr, None)
-                if selector is not None:
-                    try:
-                        selector.disconnect_events()
-                    except Exception:
-                        pass
-            try:
-                plt.close(self.fig)
-            except Exception:
-                pass
+            self._disconnect_lasso_selectors()
+            self._close_figure_now(self.fig)
             gc.collect()
+
+        if self._show_review_after_close and self.correspondence_pairs:
+            self._show_review_window()
+
+        return self.correspondence_pairs
 
 
 # ── Quick smoke test ─────────────────────────────────────────────────────────

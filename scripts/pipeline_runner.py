@@ -27,6 +27,7 @@ project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
 from utils_python.utils_main import *
+from utils_python.utils_aligner import VertexAlignerGUI
 from utils_python.utils_pose_correction import *
 from utils_python.utils_pose_editor import *
 from utils_python.utils_vertex_selection import *
