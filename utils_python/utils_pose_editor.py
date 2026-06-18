@@ -10,6 +10,7 @@ from PIL import Image
 import os
 import threading
 import gc
+from utils_python.utils_window_sizing import get_adaptive_figure_size
 
 class InteractiveJointEditor:
 
@@ -230,7 +231,7 @@ class InteractiveJointEditor:
     ### init and other main functions start below.       
     def __init__(self, point_cloud_vertices=None, smpl_landmarks=None, 
                  xz_image_path=None, yz_image_path=None,
-                 confidence_threshold=0.1, figsize=(16, 10)):
+                 confidence_threshold=0.1, figsize=None):
         """
         Interactive editor for SMPL joint landmarks with optional background images.
         
@@ -246,7 +247,7 @@ class InteractiveJointEditor:
         self.original_landmarks = copy.deepcopy(smpl_landmarks)
         self.smpl_landmarks = copy.deepcopy(smpl_landmarks)
         self.confidence_threshold = confidence_threshold
-        self.figsize = figsize
+        self.figsize = figsize if figsize is not None else get_adaptive_figure_size()
         self.xz_image_path = xz_image_path
         self.yz_image_path = yz_image_path
 
@@ -1945,7 +1946,7 @@ def farthest_point_downsample(vertices, n_samples, return_indices=True):
     return result_vertices
 
 def edit_smpl_joints(point_cloud_vertices=None, downsampling=None, smpl_landmarks=None, xz_image_path=None, yz_image_path=None,
-                   confidence_threshold=0.1, figsize=(16, 12)):
+                   confidence_threshold=0.1, figsize=None):
     """
     Launch the interactive joint editor and return the edited joint positions.
     

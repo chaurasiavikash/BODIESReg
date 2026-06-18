@@ -1,15 +1,11 @@
 import gc
-import subprocess
 
 import numpy as np
 import open3d as o3d
 
+from utils_python.utils_window_sizing import get_adaptive_window_size
 
-ALIGNER_WINDOW_WIDTH_FRACTION = 0.58
-ALIGNER_WINDOW_HEIGHT_FRACTION = 0.68
-ALIGNER_WINDOW_MIN_SIZE = (900, 640)
-ALIGNER_WINDOW_MAX_SIZE = (1400, 980)
-ALIGNER_WINDOW_FALLBACK_SIZE = (1100, 780)
+
 ALIGNER_PANEL_WIDTH_FRACTION = 0.30
 ALIGNER_PANEL_MIN_WIDTH = 300
 ALIGNER_PANEL_MAX_WIDTH = 430
@@ -62,41 +58,7 @@ class VertexAlignerGUI:
 
     @staticmethod
     def _get_initial_window_size():
-        screen_size = VertexAlignerGUI._detect_screen_size()
-        if screen_size is None:
-            return ALIGNER_WINDOW_FALLBACK_SIZE
-
-        screen_width, screen_height = screen_size
-        width = int(screen_width * ALIGNER_WINDOW_WIDTH_FRACTION)
-        height = int(screen_height * ALIGNER_WINDOW_HEIGHT_FRACTION)
-        return (
-            min(max(width, ALIGNER_WINDOW_MIN_SIZE[0]), ALIGNER_WINDOW_MAX_SIZE[0]),
-            min(max(height, ALIGNER_WINDOW_MIN_SIZE[1]), ALIGNER_WINDOW_MAX_SIZE[1]),
-        )
-
-    @staticmethod
-    def _detect_screen_size():
-        try:
-            from AppKit import NSScreen
-
-            frame = NSScreen.mainScreen().visibleFrame()
-            return int(frame.size.width), int(frame.size.height)
-        except Exception:
-            pass
-
-        try:
-            script = 'tell application "Finder" to get bounds of window of desktop'
-            result = subprocess.run(
-                ["osascript", "-e", script],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=2,
-            )
-            left, top, right, bottom = [int(value.strip()) for value in result.stdout.split(",")]
-            return right - left, bottom - top
-        except Exception:
-            return None
+        return get_adaptive_window_size()
 
     def _build_control_panel(self):
         gui = self.gui

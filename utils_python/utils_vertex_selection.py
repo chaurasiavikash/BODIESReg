@@ -6,6 +6,7 @@ from matplotlib.path import Path
 from mpl_toolkits.mplot3d import Axes3D   # noqa: F401  (registers 3d projection)
 import matplotlib.colors as mcolors
 import gc
+from utils_python.utils_window_sizing import get_adaptive_figure_size
 
 class CorrespondenceSelector:
     def __init__(self, points1, points2, aspect_blend=0.6):
@@ -78,7 +79,8 @@ class CorrespondenceSelector:
         # Safety: never taller than the golden-ratio portrait inverse (φ:1)
         fig_h        = min(fig_h, fig_w * PHI / 2)
 
-        self.fig = plt.figure(figsize=(fig_w, fig_h))
+        figure_dpi = float(plt.rcParams.get("figure.dpi", 100.0))
+        self.fig = plt.figure(figsize=get_adaptive_figure_size(dpi=figure_dpi))
         gs = gridspec.GridSpec(
             2, 3,
             width_ratios=col_h_spans,
@@ -275,7 +277,8 @@ class CorrespondenceSelector:
         fig_w  = 2 * col_w + 0.6           # two subplots + small gap
         fig_h  = col_w * (box_asp[2] / box_asp[0]) + 1.0   # height from aspect + legend
 
-        fig = plt.figure(figsize=(max(fig_w, 10), max(fig_h, 5)))
+        figure_dpi = float(plt.rcParams.get("figure.dpi", 100.0))
+        fig = plt.figure(figsize=get_adaptive_figure_size(dpi=figure_dpi))
         fig.suptitle(' Input (left)  |  SMPL (right)',
                      fontsize=13, fontweight='bold', y=0.98, color='white')
 
