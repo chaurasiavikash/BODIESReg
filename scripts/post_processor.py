@@ -7,11 +7,18 @@ Edit the USER SETTINGS block below to choose which quantities to compute
 and whether to show debug visualisations.
 """
 
-import numpy as np
-import json
 import os
+import sys
+import json
 import time
 
+# Add project root to path for imports when running as:
+#     python scripts/post_processor.py
+project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
+
+import numpy as np
 import open3d as o3d
 
 from utils_python.utils_main import *
@@ -110,22 +117,6 @@ CROSS_SECTION_REQUESTS = {
 #     print(f"Line {line_number} not found in {SORTED_LIST_PATH}")
 #     return None
 
-
- 
-import os
-import sys
-
-# Add project root to path for imports (to find utils_python)
-project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, project_root)
-
-from utils_python.utils_main import *
- 
-
-try:
-    from .pipeline_runner import run_pipeline
-except ImportError:
-    from pipeline_runner import run_pipeline
 
 # ──────────────────────────────────────────────────────────────────────────────
 # USER CONFIGURATION

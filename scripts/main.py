@@ -12,7 +12,8 @@ import sys
 
 # Add project root to path for imports (to find utils_python)
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, project_root)
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
 
 from utils_python.utils_main import *
  
@@ -32,7 +33,7 @@ MODEL_NAME = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 # Paths (adjust to your dataset)
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
-OBJ_FILE_NAME = "s03_Kick_17_person0_frame0.obj"  # Example OBJ file name (without path)
+OBJ_FILE_NAME = "3DScan_058_01_mesh_open.obj"  # Example OBJ file name (without path)
 GENDER = "neutral"
 
 # Pipeline settings

@@ -15,6 +15,7 @@ import numpy as np
 from scipy.spatial import Delaunay, ConvexHull
 from scipy.spatial.distance import euclidean
 import matplotlib.pyplot as plt
+from matplotlib.path import Path
 from mpl_toolkits.mplot3d import Axes3D          # noqa: F401 (needed for 3-D projection)
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 import json
@@ -303,6 +304,220 @@ def _tetrahedralise_volume(points):
 # Cross-section area  →  cm²
 # ────────────────
 
+_LIMB_PARTS = {
+    "leftUpLeg", "rightUpLeg", "leftLeg", "rightLeg",
+    "leftFoot", "rightFoot",
+    "leftArm", "rightArm", "leftForeArm", "rightForeArm",
+    "leftHand", "rightHand",
+}
+
+
+def _segment_radius_multiplier(body_part):
+    return 1.3 if body_part in _LIMB_PARTS else 2.0
+
+
+def _axis_distance_and_axial(points, joint1, unit_vec):
+    axial = np.dot(points - joint1, unit_vec)
+    perp = points - joint1 - np.outer(axial, unit_vec)
+    return np.linalg.norm(perp, axis=1), axial
+
+
+def _filter_competing_segments(candidate_indices, original_vertices, target_distances,
+                               body_part, segmentation, bp_to_joints,
+                               joints_data, registered_vertices):
+    """
+    Remove scan vertices that are spatially more consistent with a different
+    segmented body-part axis than with the requested body part.
+    """
+    if len(candidate_indices) == 0:
+        return candidate_indices, 0
+
+    candidate_vertices = original_vertices[candidate_indices]
+    keep = np.ones(len(candidate_indices), dtype=bool)
+    competitor_margin = 0.90
+
+    for other_part, other_indices in segmentation.items():
+        if other_part == body_part or other_part not in bp_to_joints:
+            continue
+
+        joint1_name = bp_to_joints[other_part].get("joint1")
+        joint2_name = bp_to_joints[other_part].get("joint2")
+        if joint1_name is None or joint2_name is None:
+            continue
+        if joint1_name not in joints_data or joint2_name not in joints_data:
+            continue
+
+        other_joint1 = np.asarray(joints_data[joint1_name])
+        other_joint2 = np.asarray(joints_data[joint2_name])
+        other_direction = other_joint2 - other_joint1
+        other_len = np.linalg.norm(other_direction)
+        if other_len <= 1e-12:
+            continue
+
+        other_unit = other_direction / other_len
+        other_seg = registered_vertices[np.asarray(other_indices)]
+        if len(other_seg) < 3:
+            continue
+
+        other_seg_dist, other_seg_axial = _axis_distance_and_axial(
+            other_seg, other_joint1, other_unit
+        )
+        axial_pad = other_seg_axial.ptp() * 0.05
+        axial_lo = other_seg_axial.min() - axial_pad
+        axial_hi = other_seg_axial.max() + axial_pad
+        other_radius = other_seg_dist.max() * _segment_radius_multiplier(other_part)
+
+        candidate_dist, candidate_axial = _axis_distance_and_axial(
+            candidate_vertices, other_joint1, other_unit
+        )
+        in_other_axial_range = (candidate_axial >= axial_lo) & (candidate_axial <= axial_hi)
+        in_other_tube = candidate_dist <= other_radius
+        closer_to_other = candidate_dist < (target_distances * competitor_margin)
+
+        keep &= ~(in_other_axial_range & in_other_tube & closer_to_other)
+
+    filtered_indices = candidate_indices[keep]
+    return filtered_indices, int(len(candidate_indices) - len(filtered_indices))
+
+
+def _filter_by_registered_slice_prior(cs_verts, proj_2d, seg_coarse, position,
+                                      unit_vec, tangent1, tangent2, epsilon,
+                                      body_part, expansion=None):
+    """
+    Keep scan cross-section points near the same 2-D slice of the requested
+    registered segment. This removes spatial spillover from nearby body parts.
+    """
+    if len(cs_verts) < 3 or len(seg_coarse) < 3:
+        return cs_verts, proj_2d, 0
+
+    coarse_proj_len = np.dot(seg_coarse - position, unit_vec)
+    coarse_mask = np.abs(coarse_proj_len) < max(epsilon * 1.5, 1e-8)
+    coarse_slice = seg_coarse[coarse_mask]
+
+    if len(coarse_slice) < 3:
+        coarse_mask = np.abs(coarse_proj_len) < max(epsilon * 3.0, 1e-8)
+        coarse_slice = seg_coarse[coarse_mask]
+
+    if len(coarse_slice) < 3:
+        return cs_verts, proj_2d, 0
+
+    coarse_vecs = coarse_slice - position
+    coarse_proj_2d = np.column_stack([coarse_vecs @ tangent1, coarse_vecs @ tangent2])
+
+    try:
+        coarse_hull = ConvexHull(coarse_proj_2d)
+    except Exception:
+        return cs_verts, proj_2d, 0
+
+    center = coarse_proj_2d.mean(axis=0)
+    hull_pts = coarse_proj_2d[coarse_hull.vertices]
+    if expansion is None:
+        expansion = 1.80 if body_part in _LIMB_PARTS else 2.50
+    expanded_hull = center + (hull_pts - center) * expansion
+    inside = Path(expanded_hull).contains_points(proj_2d)
+
+    if inside.sum() < 3:
+        return cs_verts, proj_2d, 0
+
+    return cs_verts[inside], proj_2d[inside], int(len(cs_verts) - inside.sum())
+
+
+def _convex_hull_area(points_2d):
+    try:
+        hull = ConvexHull(points_2d)
+        return hull, hull.volume
+    except Exception:
+        lo, hi = points_2d.min(axis=0), points_2d.max(axis=0)
+        return None, float(np.prod(hi - lo))
+
+
+def _make_cross_section_candidate(vertices, joint1, unit_vec, position,
+                                  t1, t2, seg_coarse, body_part,
+                                  axial_extent, seg_len,
+                                  axial_scale, length_scale,
+                                  prior_expansion):
+    epsilon = max(axial_extent * axial_scale, seg_len * length_scale)
+    target = np.dot(position - joint1, unit_vec)
+    proj_len = np.dot(vertices - joint1, unit_vec)
+    mask = np.abs(proj_len - target) < epsilon
+    cs_verts = vertices[mask]
+
+    if len(cs_verts) < 3:
+        return None
+
+    vecs_2d = cs_verts - position
+    proj_2d = np.column_stack([vecs_2d @ t1, vecs_2d @ t2])
+    cs_verts, proj_2d, slice_reject_count = _filter_by_registered_slice_prior(
+        cs_verts,
+        proj_2d,
+        seg_coarse,
+        position,
+        unit_vec,
+        t1,
+        t2,
+        epsilon,
+        body_part,
+        expansion=prior_expansion,
+    )
+
+    if len(cs_verts) < 3:
+        return None
+
+    hull, area = _convex_hull_area(proj_2d)
+    return {
+        "epsilon": epsilon,
+        "cs_verts": cs_verts,
+        "proj_2d": proj_2d,
+        "slice_reject_count": slice_reject_count,
+        "hull": hull,
+        "area": area,
+        "settings": (axial_scale, length_scale, prior_expansion),
+    }
+
+
+def _choose_cross_section_candidate(vertices, joint1, unit_vec, position,
+                                    t1, t2, seg_coarse, body_part,
+                                    axial_extent, seg_len):
+    if body_part in _LIMB_PARTS:
+        settings = [
+            (0.05, 0.035, 1.80),
+            (0.06, 0.045, 2.20),
+            (0.08, 0.055, 2.60),
+        ]
+        area_jump_limit = 1.8
+    else:
+        settings = [
+            (0.03, 0.02, 2.50),
+            (0.06, 0.05, 2.50),
+        ]
+        area_jump_limit = 2.5
+
+    best_candidate = None
+    previous_area = None
+    for setting in settings:
+        candidate = _make_cross_section_candidate(
+            vertices, joint1, unit_vec, position,
+            t1, t2, seg_coarse, body_part,
+            axial_extent, seg_len,
+            axial_scale=setting[0],
+            length_scale=setting[1],
+            prior_expansion=setting[2],
+        )
+        if candidate is None:
+            continue
+
+        if previous_area is not None and candidate["area"] > previous_area * area_jump_limit:
+            break
+
+        best_candidate = candidate
+        previous_area = candidate["area"]
+
+    if best_candidate is None:
+        raise ValueError("Not enough cross-section vertices even with adaptive filtering.")
+
+    return best_candidate
+
+
 def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_json_path,
                              segmentation_json_path, original_vertices, registered_vertices,
                              distance, key_measure="relative", debug=False):
@@ -402,24 +617,36 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
     orig_perp_from_axis = np.linalg.norm(orig_perp, axis=1)
 
     # Limbs (arms/legs) sit entirely around the axis, so the SMPL radius
-    # already covers the full circumference → a tight 1.3× multiplier
-    # prevents bleeding into adjacent limbs.
-    # Torso / spine / hips have SMPL vertices only on one side (posterior),
-    # so we need a generous 2.0× to capture the anterior surface.
-    _LIMB_PARTS = {
-        "leftUpLeg", "rightUpLeg", "leftLeg", "rightLeg",
-        "leftFoot",  "rightFoot",
-        "leftArm",   "rightArm",   "leftForeArm", "rightForeArm",
-        "leftHand",  "rightHand",
-    }
-    perp_multiplier = 1.3 if body_part in _LIMB_PARTS else 2.0
+    # already covers the full circumference -> a tight multiplier prevents
+    # bleeding into adjacent limbs. Torso/spine/hips need a wider multiplier
+    # because SMPL vertices can sit mostly on one side of the segment axis.
+    perp_multiplier = _segment_radius_multiplier(body_part)
     perp_mask       = orig_perp_from_axis <= max_perp_from_axis * perp_multiplier
 
-    vertices = original_vertices[axial_mask & perp_mask]
+    segment_tube_mask = axial_mask & perp_mask
+    segment_tube_indices = np.where(segment_tube_mask)[0]
+    filtered_indices, competitor_reject_count = _filter_competing_segments(
+        segment_tube_indices,
+        original_vertices,
+        orig_perp_from_axis[segment_tube_indices],
+        body_part,
+        segmentation,
+        bp_to_joints,
+        joints_data,
+        registered_vertices,
+    )
+
+    vertices = original_vertices[filtered_indices]
     if len(vertices) < 3:
-        # Last-resort fallback
-        _, vertices = map_to_high_resolution(registered_vertices, original_vertices,
-                                              indices, padding=0.30, debug=debug)
+        segment_tube_vertices = original_vertices[segment_tube_indices]
+        if len(segment_tube_vertices) >= 3:
+            print(f"  Note: competitor filtering left too few vertices for '{body_part}'; using segment tube only.")
+            vertices = segment_tube_vertices
+            competitor_reject_count = 0
+        else:
+            # Last-resort fallback
+            _, vertices = map_to_high_resolution(registered_vertices, original_vertices,
+                                                  indices, padding=0.30, debug=debug)
 
     if key_measure == "relative":
         if not (0.0 <= distance <= 1.0):
@@ -429,25 +656,6 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
         position = joint1 + distance * unit_vec
     else:
         raise ValueError("key_measure must be 'relative' or 'absolute'.")
-
-    # ── adaptive slab thickness ──────────────────────────────────────────────
-    # Base epsilon on the actual axial spread of the segment vertices rather
-    # than the joint-to-joint length.  For narrow limbs both are similar; for
-    # wide segments (hips, spine) the vertices span a much larger range along
-    # the axis, so this automatically gives a proportionally thicker slab.
-    proj_len     = np.dot(vertices - joint1, unit_vec)
-    target       = np.dot(position - joint1, unit_vec)
-    axial_extent = float(proj_len.ptp())                       # full axial span of vertices
-    epsilon      = max(axial_extent * 0.03, seg_len * 0.02)   # at least 2 % of bone length
-    mask         = np.abs(proj_len - target) < epsilon
-    cs_verts     = vertices[mask]
-
-    if len(cs_verts) < 3:
-        epsilon  = max(axial_extent * 0.06, seg_len * 0.05)
-        mask     = np.abs(proj_len - target) < epsilon
-        cs_verts = vertices[mask]
-        if len(cs_verts) < 3:
-            raise ValueError("Not enough cross-section vertices even with widened epsilon.")
 
     # ── 2-D projection ──────────────────────────
     if   np.abs(unit_vec[0]) < np.abs(unit_vec[1]) and np.abs(unit_vec[0]) < np.abs(unit_vec[2]):
@@ -459,18 +667,27 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
     t1 /= np.linalg.norm(t1)
     t2  = np.cross(unit_vec, t1)
 
-    vecs_2d = cs_verts - position
-    proj_2d = np.column_stack([vecs_2d @ t1, vecs_2d @ t2])
-
-    # ── area via convex hull ──────────
-    hull = None
-    try:
-        hull = ConvexHull(proj_2d)
-        area = hull.volume      # scipy: in 2-D, .volume == area
-    except Exception as e:
-        print(f"  ConvexHull failed ({e}); using bounding rectangle fallback.")
-        lo, hi = proj_2d.min(axis=0), proj_2d.max(axis=0)
-        area = float(np.prod(hi - lo))
+    # ── adaptive slab thickness and slice-prior filtering ───────────────────
+    proj_len = np.dot(vertices - joint1, unit_vec)
+    axial_extent = float(proj_len.ptp())
+    candidate = _choose_cross_section_candidate(
+        vertices,
+        joint1,
+        unit_vec,
+        position,
+        t1,
+        t2,
+        seg_coarse,
+        body_part,
+        axial_extent,
+        seg_len,
+    )
+    cs_verts = candidate["cs_verts"]
+    proj_2d = candidate["proj_2d"]
+    slice_prior_reject_count = candidate["slice_reject_count"]
+    hull = candidate["hull"]
+    area = candidate["area"]
+    epsilon = candidate["epsilon"]
 
     result = {
         "body_part":            body_part,
@@ -482,6 +699,10 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
         "key_measure":          key_measure,
         "cross_section_area":   area,
         "num_vertices_used":    int(len(cs_verts)),
+        "num_segment_tube_vertices": int(len(segment_tube_indices)),
+        "num_vertices_rejected_by_competitors": int(competitor_reject_count),
+        "num_vertices_rejected_by_slice_prior": int(slice_prior_reject_count),
+        "adaptive_slab_epsilon": float(epsilon),
     }
 
     if debug:
@@ -554,7 +775,7 @@ def calculate_cross_sections(original_vertices, registered_vertices,
                     debug=visualize,
                 )
                 cross_sections_cm2[key] = round(res["cross_section_area"] * to_cm2, 4)
-                print(f"  {key}: {cross_sections_cm2[key]:.4f} cm²")
+                print(f"  {key}: {cross_sections_cm2[key]:.4f} cm² (used {res['num_vertices_used']} vertices)")
             except Exception as e:
                 print(f"  WARNING – skipping {key}: {e}")
                 cross_sections_cm2[key] = None

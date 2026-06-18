@@ -1156,7 +1156,8 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         
         # Print the loss at regular intervals
         if iteration % 100 == 0:
-            print(f"Iteration {iteration}: Base Loss = {base_loss.item():.6f}, Reg Loss = {reg_loss.item():.6f}, Total = {loss.item():.6f}")
+            #print(f"Iteration {iteration}: Base Loss = {base_loss.item():.6f}, Reg Loss = {reg_loss.item():.6f}, Total = {loss.item():.6f}")
+            print(f"Iteration {iteration}: Base Loss = {base_loss.item():.6f} ")
         
         # Backpropagation and optimization step
         loss.backward()
