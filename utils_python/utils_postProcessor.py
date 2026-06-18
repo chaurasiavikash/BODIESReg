@@ -21,6 +21,8 @@ import json
 import os
 import time
 
+from utils_python.utils_window_sizing import get_adaptive_figure_size
+
 
 # ─────────────────────────────────────────────────
 # Kinematic skeleton definition  (SMPL-H / SMPL-X compatible)
@@ -636,7 +638,8 @@ def visualize_cross_section(vertices, cross_section_vertices,
        20: "left_arm", 21: "right_arm",
     }
 
-    fig = plt.figure(figsize=(16, 8), facecolor=_VIZ["bg_primary"])
+    figure_dpi = float(plt.rcParams.get("figure.dpi", 100.0))
+    fig = plt.figure(figsize=get_adaptive_figure_size(dpi=figure_dpi), facecolor=_VIZ["bg_primary"])
     fig.suptitle(f"Cross-section  ·  {body_part}", fontsize=_FS["title"] + 2,
                  fontweight="500", color=_VIZ["text"], y=0.97)
 

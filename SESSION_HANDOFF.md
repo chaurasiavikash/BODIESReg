@@ -57,6 +57,11 @@ Date: 2026-06-16
 - Make Step 8 fine-tuning iterations configurable, probably with `FINE_TUNE_ITERATIONS` in `scripts/main.py` and an optional `fine_tune_iterations` argument in `run_pipeline`.
 - Add a printed line before Step 6 and Step 8 showing the exact iteration count.
 - Consider adding a quick `FASTREG_NUM_ITERATIONS` env override for reproducible command-line tests.
+- Later, replace hard-coded iteration counts with adaptive stopping for Step 6 and Step 8:
+  - Use `base_loss` as the primary stopping and best-parameter-selection metric because it measures geometric mesh fit.
+  - Treat `reg_loss` as diagnostic/guardrail behavior because it penalizes deviation from the initial SMPL parameters.
+  - If `reg_loss_weight > 0`, optimization may still use `total_loss = base_loss + reg_loss_weight * reg_loss`, but early stopping and returned best parameters should be based on best `base_loss`.
+  - Track best base loss, best iteration, best parameter snapshot, patience/min-delta plateau logic, max iteration safety cap, and printed diagnostics for base/reg/total/best-base.
 - After that, run:
   - `python -m scripts.main`
   - `python scripts/main_test4.py`

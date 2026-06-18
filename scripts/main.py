@@ -37,7 +37,7 @@ GENDER = "neutral"
 
 # Pipeline settings
 VERBOSE = True  # Show intermediate steps
-NUM_ITERATIONS = 30  # Registration iterations
+NUM_ITERATIONS = 500 # Registration iterations
 DOWNSAMPLING = None  # Point count (None = no downsampling)
  
 config = Config(
@@ -55,7 +55,7 @@ def main():
 
     # Run pipeline in manual mode
     run_pipeline(
-        mode='manual',
+        mode='auto',
         verbose=VERBOSE,
         config=config,
         num_iterations=NUM_ITERATIONS,

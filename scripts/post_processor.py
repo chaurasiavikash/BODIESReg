@@ -111,59 +111,48 @@ CROSS_SECTION_REQUESTS = {
 #     return None
 
 
+ 
+import os
+import sys
 
-# ── BODIES dataset paths ────────────────────────────────────────────────
-INPUT_DIR           = '/home/vikash/Documents/FastReg/input/sit_pose/'
-OUTPUT_DIR          = '/home/vikash/Documents/FastReg/results/'
-PROCESSED_FILES_LOG = '/home/vikash/Documents/FastReg/input/sit_pose/processed_files.txt'
-SEGMENTATION_JSON   = '/home/vikash/Documents/FastReg/support_data/json_files/smpl_vert_segmentation.json'
-GENDER              = 'male'
-MODEL_NAME          = 'smplh'
+# Add project root to path for imports (to find utils_python)
+project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, project_root)
 
-SORTED_LIST_PATH = PROCESSED_FILES_LOG
+from utils_python.utils_main import *
+ 
+
+try:
+    from .pipeline_runner import run_pipeline
+except ImportError:
+    from pipeline_runner import run_pipeline
 
 # ──────────────────────────────────────────────────────────────────────────────
+# USER CONFIGURATION
+# ──────────────────────────────────────────────────────────────────────────────
 
+# Body model type
+MODEL_NAME = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
-def load_config_from_line(line_number):
-    """
-    Load config from a specific line in processed_files_sorted_by_error.txt.
-    Each line is an OBJ file name (with or without .obj extension).
+# Paths (adjust to your dataset)
+INPUT_DIR = "./data/"
+OUTPUT_DIR = "./results/"
+OBJ_FILE_NAME = "s03_Kick_17_person0_frame0.obj"  # Example OBJ file name (without path)
+GENDER = "neutral"
+SEGMENTATION_JSON   = './support_data/json_files/smpl_vert_segmentation.json'
 
-    Args:
-        line_number: Line number (1-indexed) in processed_files_sorted_by_error.txt
-
-    Returns:
-        config: Config object for that job, or None on failure
-    """
-    if not os.path.exists(SORTED_LIST_PATH):
-        print(f"ERROR: sorted list not found: {SORTED_LIST_PATH}")
-        return None
-
-    with open(SORTED_LIST_PATH, "r") as f:
-        for i, line in enumerate(f, start=1):
-            if i == line_number:
-                obj_file_name = line.strip()
-                if not obj_file_name.endswith('.obj'):
-                    obj_file_name += '.obj'
-
-                print(f"Loading job from line {line_number}: {obj_file_name}")
-
-                try:
-                    cfg = Config(
-                        obj_file_name=obj_file_name,
-                        input_dir=INPUT_DIR,
-                        output_dir=OUTPUT_DIR,
-                        gender=GENDER,
-                        model_name=MODEL_NAME
-                    )
-                    return cfg
-                except Exception as e:
-                    print(f"Error creating config for {obj_file_name}: {e}")
-                    return None
-
-    print(f"Line {line_number} not found in {SORTED_LIST_PATH}")
-    return None
+# Pipeline settings
+VERBOSE = True  # Show intermediate steps
+NUM_ITERATIONS = 1# Registration iterations
+DOWNSAMPLING = None  # Point count (None = no downsampling)
+ 
+config = Config(
+        obj_file_name=OBJ_FILE_NAME,
+        input_dir=INPUT_DIR,
+        output_dir=OUTPUT_DIR,
+        gender=GENDER,
+        model_name=MODEL_NAME
+    ) 
 
 #config.transformed_smpl_vertices
 
@@ -221,10 +210,7 @@ def main(cfg):
 # ────────
 # Run
 # ──────────────────────
-
-LINE_NUMBER = 1  # 1-indexed line in processed_files_sorted_by_error.txt
-
-config = load_config_from_line(LINE_NUMBER)
+ 
 config.template_segmentation = SEGMENTATION_JSON
 
 t0 = time.time()
