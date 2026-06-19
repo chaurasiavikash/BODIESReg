@@ -33,7 +33,9 @@ from utils_python.utils_pose_editor import *
 from utils_python.utils_vertex_selection import *
 
 
-def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, downsampling=None, runtime_config=None):
+def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, downsampling=None,
+                 runtime_config=None, optimization_config=None, adam_iterations=None,
+                 lbfgs_iterations=None, fine_tune_iterations=None):
     """
     Unified pipeline runner.
 
@@ -44,6 +46,10 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         num_iterations (int): Number of optimization iterations
         downsampling (int or None): Target point count for downsampling (None = no downsampling)
         runtime_config (RuntimeConfig or None): Hardware-aware runtime settings
+        optimization_config (OptimizationConfig or None): Opt-in optimizer/performance settings
+        adam_iterations (int or None): Number of Adam iterations in Step 6
+        lbfgs_iterations (int or None): Number of LBFGS iterations in Step 6
+        fine_tune_iterations (int or None): Step 8 iteration override
     """
     if config is None:
         raise ValueError("config object required")
@@ -54,12 +60,24 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     if runtime_config is None:
         runtime_config = make_runtime_config()
         apply_runtime_thread_settings(runtime_config)
+    if optimization_config is None:
+        optimization_config = make_optimization_config()
+    if adam_iterations is not None:
+        optimization_config.adam_iterations = adam_iterations
+    if lbfgs_iterations is not None:
+        optimization_config.lbfgs_iterations = lbfgs_iterations
 
     active_downsampling = runtime_config.downsampling if downsampling is None else downsampling
+    active_fine_tune_iterations = (
+        optimization_config.fine_tune_iterations
+        if fine_tune_iterations is None
+        else fine_tune_iterations
+    )
     show_debug_plots = os.getenv("FASTREG_SHOW_DEBUG_PLOTS", "0") == "1"
 
     if verbose:
         print_runtime_config(runtime_config)
+        print_optimization_config(optimization_config)
 
     # ─── Step 1: Load model and parameters ──────────────────────────────────
     if verbose:
@@ -140,6 +158,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         num_iterations=num_iterations,
         learning_rate=0.005,
         runtime_config=runtime_config,
+        optimization_config=optimization_config,
         **optimize_kwargs
     )
 
@@ -167,7 +186,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     # ─── Step 8: Fine-tune with correspondence ──────────────────────────────
     if verbose:
         print("################################")
-        print('Step 8. Fine-tuning with correspondence')
+        print(f'Step 8. Fine-tuning with correspondence ({active_fine_tune_iterations} iterations)')
         print("################################")
 
     optimized_params = finetune_optimized_body_parameters(
@@ -175,8 +194,9 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         optimized_params,
         bm,
         config.to_optimize['first_stage'],
-        num_iterations=1000,
-        learning_rate=0.005
+        num_iterations=active_fine_tune_iterations,
+        learning_rate=0.005,
+        optimization_config=optimization_config
     )
 
     body_output = bm(**optimized_params)

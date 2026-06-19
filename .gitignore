@@ -86,3 +86,7 @@ input/
 *.out
 support_data_2.7z
 debug/
+
+# Local Codex/session artifacts
+.pycache_tmp/
+QUALITY_ROADMAP.md

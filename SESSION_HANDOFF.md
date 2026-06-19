@@ -54,6 +54,28 @@ Date: 2026-06-16
 
 ## Suggested Next Steps
 
+- Long-term quality goal:
+  - See `QUALITY_ROADMAP.md` for the plan to bring FastReg to a publication-quality and portfolio-quality engineering standard after the current feature/fix pass is complete.
+  - The goal is for the code to demonstrate serious human-modeling engineering quality, suitable for research publication, collaboration, and future high-level technical job applications.
+- Publication-level cleanup pass for the current core workflow:
+  - Make the current `auto`, `manual`, and `post_processor` code paths clean, consistent, and publication-ready.
+  - Add professional file headers/license/copyright notices where appropriate. Use the MPG/SMPL-style header as a reference pattern, but verify what text is legally appropriate for FastReg before copying third-party wording directly.
+  - Standardize script entry points so users can run direct commands such as `python scripts/main.py` and `python scripts/post_processor.py`.
+  - Keep the core implementation organized around the current files:
+    - `scripts/main.py`
+    - `scripts/pipeline_runner.py`
+    - `scripts/post_processor.py`
+    - `utils_python/utils_main.py`
+    - `utils_python/utils_aligner.py`
+    - `utils_python/utils_pose_editor.py`
+    - `utils_python/utils_vertex_selection.py`
+    - `utils_python/utils_postProcessor.py`
+- Extras folder cleanup and coordination:
+  - Add or polish utilities for custom pose creation.
+  - Add or polish visualization of the registered mesh.
+  - Add or polish Blender visualization/export helpers.
+  - Add or polish registration/error calculation tools.
+  - Reuse the user's existing working scripts from different locations, then coordinate naming, imports, config paths, and outputs so they fit the main FastReg workflow.
 - Make Step 8 fine-tuning iterations configurable, probably with `FINE_TUNE_ITERATIONS` in `scripts/main.py` and an optional `fine_tune_iterations` argument in `run_pipeline`.
 - Add a printed line before Step 6 and Step 8 showing the exact iteration count.
 - Consider adding a quick `FASTREG_NUM_ITERATIONS` env override for reproducible command-line tests.

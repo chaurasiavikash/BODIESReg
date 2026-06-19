@@ -118,6 +118,13 @@ def _env_float(name, default):
     return float(value)
 
 
+def _env_bool(name, default):
+    value = os.getenv(name)
+    if value in (None, ''):
+        return default
+    return value.lower() in ('1', 'true', 'yes', 'on')
+
+
 @dataclass
 class RuntimeConfig:
     device: torch.device
@@ -128,6 +135,16 @@ class RuntimeConfig:
     thread_mode: str
     final_bidirectional_fraction: float = 0.0
     final_scan_to_smpl_weight: float = 0.1
+
+
+@dataclass
+class OptimizationConfig:
+    log_interval: int = 100
+    record_loss_history: bool = False
+    use_torch_compile: bool = False
+    adam_iterations: Optional[int] = None
+    lbfgs_iterations: Optional[int] = None
+    fine_tune_iterations: int = 1000
 
 
 def make_runtime_config(device=None):
@@ -168,6 +185,21 @@ def make_runtime_config(device=None):
     )
 
 
+def make_optimization_config():
+    log_interval = max(1, _env_int('FASTREG_LOG_INTERVAL', 100))
+    adam_value = os.getenv('FASTREG_ADAM_ITERATIONS')
+    lbfgs_value = os.getenv('FASTREG_LBFGS_ITERATIONS')
+
+    return OptimizationConfig(
+        log_interval=log_interval,
+        record_loss_history=_env_bool('FASTREG_RECORD_LOSS_HISTORY', False),
+        use_torch_compile=_env_bool('FASTREG_USE_TORCH_COMPILE', False),
+        adam_iterations=None if adam_value in (None, '') else int(adam_value),
+        lbfgs_iterations=None if lbfgs_value in (None, '') else int(lbfgs_value),
+        fine_tune_iterations=_env_int('FASTREG_FINE_TUNE_ITERATIONS', 1000),
+    )
+
+
 def apply_runtime_thread_settings(runtime_config):
     thread_mode = runtime_config.thread_mode
     if thread_mode == 'safe':
@@ -195,6 +227,16 @@ def print_runtime_config(runtime_config):
     print(f"  chamfer_scan_to_smpl_weight: {runtime_config.chamfer_scan_to_smpl_weight}")
     print(f"  chamfer_chunk_size: {runtime_config.chamfer_chunk_size}")
     print(f"  downsampling: {runtime_config.downsampling}")
+
+
+def print_optimization_config(optimization_config):
+    print("Optimization profile:")
+    print(f"  log_interval: {optimization_config.log_interval}")
+    print(f"  record_loss_history: {optimization_config.record_loss_history}")
+    print(f"  use_torch_compile: {optimization_config.use_torch_compile}")
+    print(f"  adam_iterations: {optimization_config.adam_iterations}")
+    print(f"  lbfgs_iterations: {optimization_config.lbfgs_iterations}")
+    print(f"  fine_tune_iterations: {optimization_config.fine_tune_iterations}")
 
 
 
@@ -865,7 +907,7 @@ def pose_correction( bm , body_params):
 
 
 def _chunk_min_distances(source_vertices, target_vertices, chunk_size=1024):
-    """Return nearest-neighbor distances without allocating the full pairwise matrix."""
+    """Return minimum pairwise distances without allocating the full pairwise matrix."""
     if len(source_vertices) == 0 or len(target_vertices) == 0:
         return torch.empty(0, dtype=source_vertices.dtype, device=source_vertices.device)
 
@@ -1010,7 +1052,8 @@ def chamfer_distance(
 def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize, segmentation_indices=None, register="full", correspondences=None,
                            num_iterations=3000, learning_rate=0.01, param_weights=None,
                            runtime_config=None, chamfer_direction=None,
-                           chamfer_scan_to_smpl_weight=None, chamfer_chunk_size=None):
+                           chamfer_scan_to_smpl_weight=None, chamfer_chunk_size=None,
+                           optimization_config=None):
     """
     Optimizes the SMPL parameters to fit the input point cloud with parameter-specific penalties.
     
@@ -1030,6 +1073,7 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         chamfer_direction: Override for 'bidirectional', 'smpl_to_scan', or 'scan_to_smpl'
         chamfer_scan_to_smpl_weight: Weight for the scan-to-SMPL term in bidirectional mode
         chamfer_chunk_size: Chunk size for differentiable pairwise distance blocks
+        optimization_config: OptimizationConfig controlling opt-in faster profiles
     
     Returns:
         optimized_params: Dictionary of optimized parameters
@@ -1042,6 +1086,8 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     start_time = time.time()
     if runtime_config is None:
         runtime_config = make_runtime_config(comp_device)
+    if optimization_config is None:
+        optimization_config = make_optimization_config()
     active_chamfer_direction = chamfer_direction or runtime_config.chamfer_direction
     active_scan_to_smpl_weight = (
         runtime_config.chamfer_scan_to_smpl_weight
@@ -1049,6 +1095,16 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         else chamfer_scan_to_smpl_weight
     )
     active_chunk_size = chamfer_chunk_size or runtime_config.chamfer_chunk_size
+    adam_iterations = (
+        num_iterations
+        if optimization_config.adam_iterations is None
+        else max(0, min(num_iterations, optimization_config.adam_iterations))
+    )
+    lbfgs_iterations = (
+        max(0, num_iterations - adam_iterations)
+        if optimization_config.lbfgs_iterations is None
+        else max(0, optimization_config.lbfgs_iterations)
+    )
     
     # Set default parameter weights if not provided
     if param_weights is None:
@@ -1067,6 +1123,13 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     print(f"  direction: {active_chamfer_direction}")
     print(f"  scan_to_smpl_weight: {active_scan_to_smpl_weight}")
     print(f"  chunk_size: {active_chunk_size}")
+    print("  backend: chunked torch.cdist Chamfer")
+    print("Optimization settings:")
+    print(f"  total_iterations: {num_iterations}")
+    print(f"  adam_iterations: {adam_iterations}")
+    print(f"  lbfgs_iterations: {lbfgs_iterations}")
+    print(f"  log_interval: {optimization_config.log_interval}")
+    print(f"  record_loss_history: {optimization_config.record_loss_history}")
     
     # When segmentation is not provided
     if segmentation_indices is None:
@@ -1100,68 +1163,110 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
             print(f"Warning: Parameter '{param_name}' not found in body parameters.")
     
     # Set up the optimizer
-    optimizer = optim.Adam(parameters, lr=learning_rate)
-    
-    # Optimization loop
     losses = []
-    for iteration in range(num_iterations):
-        optimizer.zero_grad()
-        
+
+    def compute_loss(active_input_vertices, iteration, total_iterations):
         # Update the parameters dictionary with current values
         for param_name, param in zip(param_names, parameters):
             params_copy[param_name] = param
-        
+
         # Forward pass through the body model
         body_output = bm(**params_copy)
-        
-        # Extract vertices
-        model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
-        
+        model_vertices = body_output.v[0]
+
         iteration_chamfer_direction = active_chamfer_direction
         iteration_scan_to_smpl_weight = active_scan_to_smpl_weight
         if (
             runtime_config.final_bidirectional_fraction > 0
             and active_chamfer_direction == 'smpl_to_scan'
-            and iteration >= int(num_iterations * (1.0 - runtime_config.final_bidirectional_fraction))
+            and iteration >= int(total_iterations * (1.0 - runtime_config.final_bidirectional_fraction))
         ):
             iteration_chamfer_direction = 'bidirectional'
             iteration_scan_to_smpl_weight = runtime_config.final_scan_to_smpl_weight
 
-        # Compute the base loss (chamfer distance between model and target vertices)
         base_loss = chamfer_distance(
             model_vertices[segmentation_indices],
-            input_vertices,
+            active_input_vertices,
             register,
             correspondences,
             chunk_size=active_chunk_size,
             direction=iteration_chamfer_direction,
             scan_to_smpl_weight=iteration_scan_to_smpl_weight,
         )
-        
-        # Add parameter-specific regularization terms
-        reg_loss = 0.0
-        for i, (param_name, param) in enumerate(zip(param_names, parameters)):
-            # Calculate deviation from initial parameter value
+
+        reg_loss = torch.tensor(0.0, dtype=base_loss.dtype, device=base_loss.device)
+        for param_name, param in zip(param_names, parameters):
             if param_name in initial_params:
-                # Apply parameter-specific weight
                 weight = param_weights.get(param_name, 1.0)
-                param_deviation = torch.norm(param - initial_params[param_name]) * weight
-                reg_loss += param_deviation
-        
-        # Combine losses
+                reg_loss = reg_loss + torch.norm(param - initial_params[param_name]) * weight
+
         reg_loss_weight = 0   # for no pose aware initialization
-        #reg_loss_weight = 0.001   # for pose aware initialization
-        loss = base_loss + reg_loss * reg_loss_weight  # Scale regularization to be comparable to base loss
-        losses.append(loss.item())
-        
-        # Print the loss at regular intervals
-        if iteration % 100 == 0:
-            #print(f"Iteration {iteration}: Base Loss = {base_loss.item():.6f}, Reg Loss = {reg_loss.item():.6f}, Total = {loss.item():.6f}")
-            print(f"Iteration {iteration}: Base Loss = {base_loss.item():.6f} ")
-        
-        # Backpropagation and optimization step
-        loss.backward()
-        optimizer.step()
+        loss = base_loss + reg_loss * reg_loss_weight
+        return loss, base_loss, reg_loss
+
+    if optimization_config.use_torch_compile and hasattr(torch, "compile"):
+        try:
+            compute_loss = torch.compile(compute_loss)
+            print("torch.compile enabled for Step 6 loss function.")
+        except Exception as exc:
+            print(f"torch.compile setup failed ({exc}); continuing without compilation.")
+
+    def maybe_record_loss(loss):
+        if optimization_config.record_loss_history:
+            losses.append(float(loss.detach().cpu()))
+
+    def run_adam_stage(stage_name, active_input_vertices, iterations, lr):
+        if iterations <= 0:
+            return
+        optimizer = optim.Adam(parameters, lr=lr)
+        stage_start = time.time()
+        print(f"{stage_name}: Adam for {iterations} iterations on {len(active_input_vertices)} points (lr={lr})")
+        for iteration in range(iterations):
+            optimizer.zero_grad()
+            loss, base_loss, reg_loss = compute_loss(active_input_vertices, iteration, iterations)
+            maybe_record_loss(loss)
+
+            if iteration % optimization_config.log_interval == 0 or iteration == iterations - 1:
+                print(
+                    f"{stage_name} iter {iteration}: "
+                    f"Base Loss = {base_loss.item():.6f}, "
+                    f"Reg Loss = {reg_loss.item():.6f}, "
+                    f"Total = {loss.item():.6f}"
+                )
+
+            loss.backward()
+            optimizer.step()
+        print(f"{stage_name}: Adam completed in {time.time() - stage_start:.2f} seconds")
+
+    def run_lbfgs_stage(stage_name, active_input_vertices, iterations):
+        if iterations <= 0:
+            return
+        optimizer = optim.LBFGS(
+            parameters,
+            lr=1.0,
+            max_iter=iterations,
+            line_search_fn='strong_wolfe',
+        )
+        stage_start = time.time()
+        print(f"{stage_name}: LBFGS finisher for up to {iterations} steps on {len(active_input_vertices)} points")
+
+        def closure():
+            optimizer.zero_grad()
+            loss, _, _ = compute_loss(active_input_vertices, iterations - 1, iterations)
+            loss.backward()
+            return loss
+
+        final_loss = optimizer.step(closure)
+        maybe_record_loss(final_loss)
+        with torch.no_grad():
+            _, final_base_loss, final_reg_loss = compute_loss(active_input_vertices, iterations - 1, iterations)
+        print(
+            f"{stage_name}: LBFGS completed in {time.time() - stage_start:.2f} seconds "
+            f"(Base Loss = {final_base_loss.item():.6f}, Reg Loss = {final_reg_loss.item():.6f})"
+        )
+
+    run_adam_stage("Step 6 Adam", input_vertices, adam_iterations, learning_rate)
+    run_lbfgs_stage("Step 6 LBFGS", input_vertices, lbfgs_iterations)
     
     # End timing
     end_time = time.time()
@@ -1473,8 +1578,9 @@ def optimize_body_parameters_hand(input_vertices, body_params, bm, params_to_opt
     
     return optimized_params
 
-def finetune_optimized_body_parameters(input_vertices, body_params, bm, params_to_optimize, 
-                            num_iterations=3000, learning_rate=0.01):
+def finetune_optimized_body_parameters(input_vertices, body_params, bm, params_to_optimize,
+                            num_iterations=3000, learning_rate=0.01,
+                            optimization_config=None):
     """
     Optimizes the SMPL parameters to fit the input point cloud.
     
@@ -1495,6 +1601,8 @@ def finetune_optimized_body_parameters(input_vertices, body_params, bm, params_t
     
     # Start timing
     start_time = time.time()
+    if optimization_config is None:
+        optimization_config = make_optimization_config()
     
     # Convert input vertices to a PyTorch tensor if not already
     if not isinstance(input_vertices, torch.Tensor):
@@ -1534,10 +1642,11 @@ def finetune_optimized_body_parameters(input_vertices, body_params, bm, params_t
         
         # Compute the loss (chamfer distance between model and target vertices)
         loss = torch.mean((model_vertices - input_vertices) ** 2)
-        losses.append(loss.item())
+        if optimization_config.record_loss_history:
+            losses.append(float(loss.detach().cpu()))
         
         # Print the loss at regular intervals
-        if iteration % 100 == 0:
+        if iteration % optimization_config.log_interval == 0 or iteration == num_iterations - 1:
             print(f"Iteration {iteration}: Loss = {loss.item():.6f}")
         
         # Backpropagation and optimization step
@@ -9416,6 +9525,3 @@ def evaluate_registration_overlap_orientation(smpl_vertices, scan_vertices, num_
     print(f"  Details: {detail}")
     
     return registration_score
-
-
- 

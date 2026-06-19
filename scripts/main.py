@@ -33,12 +33,14 @@ MODEL_NAME = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 # Paths (adjust to your dataset)
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
-OBJ_FILE_NAME = "3DScan_058_01_mesh_open.obj"  # Example OBJ file name (without path)
+OBJ_FILE_NAME = "s04_HoldingHands_3_person1_frame0.obj"  # Example OBJ file name (without path)
 GENDER = "neutral"
-
+MODE = "manual"  # 'auto' for automatic registration, 'manual' for step-by-step control
 # Pipeline settings
 VERBOSE = True  # Show intermediate steps
-NUM_ITERATIONS = 500 # Registration iterations
+NUM_ITERATIONS = 500  # Step 6 total registration iterations
+NUM_ADAM_ITERATIONS = 10  # Remaining Step 6 iterations use LBFGS
+FINE_TUNE_ITERATIONS = 100  # Step 8 correspondence fine-tuning iterations
 DOWNSAMPLING = None  # Point count (None = no downsampling)
  
 config = Config(
@@ -56,10 +58,13 @@ def main():
 
     # Run pipeline in manual mode
     run_pipeline(
-        mode='auto',
+        mode=MODE,
         verbose=VERBOSE,
         config=config,
         num_iterations=NUM_ITERATIONS,
+        adam_iterations=NUM_ADAM_ITERATIONS,
+        lbfgs_iterations=max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS),
+        fine_tune_iterations=FINE_TUNE_ITERATIONS,
         downsampling=DOWNSAMPLING
     )
 
