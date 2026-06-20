@@ -43,8 +43,9 @@ gc.collect()
 
 # GPU setup and memory monitoring
 def setup_device(device_preference=None):
-    """Configure device: CUDA > CPU, with optional MPS for M1/M2."""
+    """Configure device: CUDA > MPS > CPU, with explicit override support."""
     device_preference = (device_preference or os.getenv('FASTREG_DEVICE', 'auto')).lower()
+    mps_disabled = os.getenv('FASTREG_DISABLE_MPS', '0').lower() in ('1', 'true', 'yes', 'on')
 
     if device_preference == 'cpu':
         print("Using CPU device by FASTREG_DEVICE override")
@@ -60,6 +61,9 @@ def setup_device(device_preference=None):
         return torch.device('cpu')
 
     if device_preference == 'mps':
+        if mps_disabled:
+            print("FASTREG_DEVICE=mps requested but FASTREG_DISABLE_MPS=1. Falling back to CPU.")
+            return torch.device('cpu')
         if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
             try:
                 torch.zeros(1, device='mps')
@@ -77,18 +81,17 @@ def setup_device(device_preference=None):
             print(f"GPU {i}: {torch.cuda.get_device_name(i)}")
         return torch.device('cuda')
 
-    # MPS is experimental—users must explicitly enable via environment variable
-    if os.getenv('FASTREG_USE_MPS') == '1':
+    if not mps_disabled:
         if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
             try:
-                test_tensor = torch.zeros(1, device='mps')
-                print("Using Metal Performance Shaders (MPS) for macOS M1/M2 (experimental)")
+                torch.zeros(1, device='mps')
+                print("Using Metal Performance Shaders (MPS) automatically. Set FASTREG_DISABLE_MPS=1 to force CPU.")
                 return torch.device('mps')
             except Exception as e:
                 print(f"MPS failed ({e}), falling back to CPU")
                 return torch.device('cpu')
 
-    print("Using CPU device. (Set FASTREG_USE_MPS=1 to try experimental MPS on M1/M2)")
+    print("Using CPU device.")
     return torch.device('cpu')
 
 def print_gpu_memory():
@@ -97,6 +100,16 @@ def print_gpu_memory():
         for i in range(torch.cuda.device_count()):
             print(f"GPU {i} memory allocated: {torch.cuda.memory_allocated(i) / 1024**2:.2f} MB")
             print(f"GPU {i} memory cached: {torch.cuda.memory_reserved(i) / 1024**2:.2f} MB")
+    elif (
+        hasattr(torch, "mps")
+        and hasattr(torch.backends, "mps")
+        and torch.backends.mps.is_available()
+        and comp_device.type == 'mps'
+    ):
+        try:
+            print(f"MPS memory allocated: {torch.mps.current_allocated_memory() / 1024**2:.2f} MB")
+        except Exception:
+            print("MPS memory monitoring unavailable.")
     else:
         print("No GPU available to monitor memory.")
 
@@ -245,7 +258,7 @@ def print_optimization_config(optimization_config):
 # Get the current working directory
  
 
-from utils_python.body_model import BodyModel  # ✅ Also works
+from utils_python.body_model import BodyModel, resolve_body_model_file  
 
 
 # Import the modules globally
@@ -343,7 +356,7 @@ class Config:
         # Data and model files
         self.amass_npz_fname = os.path.join(self.support_dir,  'pretrained_models', 'dmpl_sample.npz')
         self.vposer_expr_dir = os.path.join(self.support_dir,    'vposer_v2_05')
-        self.vposer_body_model_dir = os.path.join(self.support_dir, 'body_models', model_name, gender, 'model.npz')
+        self.vposer_body_model_dir = resolve_body_model_file(self.support_dir, model_name, gender)
         self.pose_detection_model = os.path.join(self.support_dir,  'pretrained_models', 'pose_landmarker_heavy.task')
         self.template_segmentation =os.path.join(self.support_dir,  'json_files',  'smpl_vert_segmentation.json')
         self.body_parts_joints_path  = os.path.join(self.support_dir,  'json_files', 'body_parts_to_joints.json')
@@ -540,8 +553,7 @@ def load_body_model(config):
         body_model: The loaded body model
         faces: Face indices for the model mesh
     """
-    # Construct paths to model files
-    bm_fname = osp.join(config.support_dir, f'body_models/{config.model_name}/{config.subject_gender}/model.npz')
+    bm_fname = resolve_body_model_file(config.support_dir, config.model_name, config.subject_gender)
 
     # DMPLs are only supported by SMPL/SMPLH – skip entirely for smplx
     if config.model_name == 'smplx':
@@ -594,18 +606,29 @@ def load_amass_parameters(config, bm):
     # Load AMASS motion data
     bdata = np.load(config.amass_npz_fname)
     print(f"AMASS data keys: {list(bdata.keys())}")
+
+    pose_hand_dim = int(getattr(bm, 'init_pose_hand', torch.zeros(1, 0)).shape[1])
+    pose_hand_values = np.zeros((1, pose_hand_dim), dtype=np.float32)
+    if pose_hand_dim > 0 and bdata['poses'].shape[1] > 66:
+        available_pose_hand = bdata['poses'][0:1, 66:66 + pose_hand_dim]
+        pose_hand_values[:, :available_pose_hand.shape[1]] = available_pose_hand
+
+    betas = _load_betas(bdata['betas'], bm.num_betas, comp_device)
     
     # Extract parameters for frame 0 only
     body_params = {
         'root_orient': torch.Tensor(bdata['poses'][0:1, :3]).to(comp_device),          # Global root orientation
         'pose_body': torch.Tensor(bdata['poses'][0:1, 3:66]).to(comp_device),          # Body joint rotations
-        'pose_hand': torch.Tensor(bdata['poses'][0:1, 66:]).to(comp_device),           # Hand joint rotations
+        'pose_hand': torch.Tensor(pose_hand_values).to(comp_device),                   # Hand joint rotations
         'trans': torch.Tensor(bdata['trans'][0:1]).to(comp_device),                    # Global body translation
-        'betas': torch.Tensor(bdata['betas'][:config.num_betas]).unsqueeze(0).to(comp_device),  # Body shape parameters
+        'betas': betas,                                                                # Body shape parameters
     }
     # DMPLs only for SMPL/SMPLH – smplx doesn't support them
-    if config.model_name != 'smplx' and 'dmpls' in bdata:
-        body_params['dmpls'] = torch.Tensor(bdata['dmpls'][0:1, :config.num_dmpls]).to(comp_device)
+    if config.model_name != 'smplx' and 'dmpls' in bdata and bm.num_dmpls is not None:
+        dmpls = np.zeros((1, bm.num_dmpls), dtype=np.float32)
+        available_dmpls = bdata['dmpls'][0:1, :bm.num_dmpls]
+        dmpls[:, :available_dmpls.shape[1]] = available_dmpls
+        body_params['dmpls'] = torch.Tensor(dmpls).to(comp_device)
     
     # Generate the body model output
     body_output = bm(**body_params)
@@ -637,7 +660,7 @@ def load_MRI_parameters(config):
     """
     # Load AMASS motion data
     # Construct paths to model files
-    bm_fname = osp.join(config.support_dir, f'body_models/{config.model_name}/{config.subject_gender}/model.npz')
+    bm_fname = resolve_body_model_file(config.support_dir, config.model_name, config.subject_gender)
     dmpl_fname = osp.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
     
     ## load the MRI pose 
@@ -1837,9 +1860,8 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
     import torch.optim as optim
     import numpy as np
     
-    # Ensure we have a computation device
-    if comp_device is None:
-        comp_device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    # Use the module runtime device by default so CUDA/MPS/CPU stay consistent.
+    active_device = torch.device(comp_device if comp_device is not None else globals().get("comp_device", "cpu"))
     
     # Helper function to compute loss between model joints and target landmarks
     def compute_joint_landmark_loss(model_joints, target_landmarks, relevant_indices):
@@ -1848,7 +1870,10 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
         
         # Convert target landmarks to tensor if it's not already
         if isinstance(target_landmarks, np.ndarray):
-            target_landmarks = torch.tensor(target_landmarks, dtype=torch.float32).to(comp_device)
+            target_landmarks = torch.tensor(target_landmarks, dtype=torch.float32, device=active_device)
+        else:
+            target_landmarks = target_landmarks.to(active_device)
+        relevant_model_joints = relevant_model_joints.to(active_device)
             
         # Compute MSE loss
         loss = torch.mean((relevant_model_joints - target_landmarks) ** 2)
@@ -1865,7 +1890,7 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
     target_points = []
     for idx in relevant_indices:
         target_points.append(smpl_landmarks['points'][idx])
-    target_landmarks = torch.tensor(target_points, dtype=torch.float32).to(comp_device)
+    target_landmarks = torch.tensor(target_points, dtype=torch.float32, device=active_device)
     
     # Create a working copy of the parameters
     params_copy = {k: v.clone() for k, v in body_params.items()}

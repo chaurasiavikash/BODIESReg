@@ -28,7 +28,7 @@ except ImportError:
 # ──────────────────────────────────────────────────────────────────────────────
 
 # Body model type
-MODEL_NAME = 'smplx'  # Options: 'smpl', 'smplx', 'smplh'
+MODEL_NAME = 'smpl'  # Options: 'smpl', 'smplx', 'smplh'
 
 # Paths (adjust to your dataset)
 INPUT_DIR = "./data/"
@@ -38,8 +38,8 @@ GENDER = "neutral"
 MODE = "auto"  # 'auto' for automatic registration, 'manual' for step-by-step control
 # Pipeline settings
 VERBOSE = False  # Show intermediate steps
-NUM_ITERATIONS = 50  # Step 6 total registration iterations
-NUM_ADAM_ITERATIONS = 10  # Remaining Step 6 iterations use LBFGS
+NUM_ITERATIONS = 200  # Step 6 total registration iterations
+NUM_ADAM_ITERATIONS = 100  # Remaining Step 6 iterations use LBFGS
 FINE_TUNE_ITERATIONS = 100  # Step 8 correspondence fine-tuning iterations
 DOWNSAMPLING = None  # Point count (None = no downsampling)
  
@@ -53,9 +53,7 @@ config = Config(
 def main():
     # Load config
   
-    if VERBOSE:
-        print(f"Config loaded: {config.obj_file}")
-
+     
     # Run pipeline in manual mode
     run_pipeline(
         mode=MODE,

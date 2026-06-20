@@ -2,7 +2,7 @@ import numpy as np
 import torch
 
 from utils_python.ik_engine import IK_Engine
-from utils_python.body_model import BodyModel
+from utils_python.body_model import BodyModel, resolve_body_model_file
 from colour import Color
 from torch import nn
  
@@ -22,8 +22,7 @@ def load_body_model_for_vposer(config, comp_device):
         body_model: The loaded body model
         faces: Face indices for the model mesh
     """
-    # Construct paths to model files
-    bm_fname = osp.join(config.support_dir, f'body_models/{config.model_name}/{config.subject_gender}/model.npz')
+    bm_fname = resolve_body_model_file(config.support_dir, config.model_name, config.subject_gender)
 
     # DMPLs are only supported by SMPL/SMPLH – skip for smplx
     if config.model_name == 'smplx':
@@ -46,7 +45,7 @@ def load_body_model_for_vposer(config, comp_device):
     
     return body_model 
 
-def load_amass_parameters_for_vposer(config,  comp_device):
+def load_amass_parameters_for_vposer(config, comp_device, bm=None):
     """
     Load motion parameters from AMASS dataset for a single frame (index 0).
     
@@ -63,22 +62,33 @@ def load_amass_parameters_for_vposer(config,  comp_device):
     bdata = np.load(config.amass_npz_fname)
     print(f"AMASS data keys: {list(bdata.keys())}")
 
-    # Load enough betas to cover any model; we'll truncate to the model's actual
-    # num_betas later.  SMPL/SMPLH use 10 shape betas, SMPL-X uses 16.
-    max_betas_in_file = bdata['betas'].shape[0]
-    betas_to_load = min(16, max_betas_in_file)
+    if bm is None:
+        bm = load_body_model_for_vposer(config, comp_device)
+
+    pose_hand_dim = int(getattr(bm, 'init_pose_hand', torch.zeros(1, 0)).shape[1])
+    pose_hand_values = np.zeros((1, pose_hand_dim), dtype=np.float32)
+    if pose_hand_dim > 0 and bdata['poses'].shape[1] > 66:
+        available_pose_hand = bdata['poses'][0:1, 66:66 + pose_hand_dim]
+        pose_hand_values[:, :available_pose_hand.shape[1]] = available_pose_hand
+
+    betas = np.zeros((1, bm.num_betas), dtype=np.float32)
+    available_betas = bdata['betas'][:bm.num_betas]
+    betas[:, :available_betas.shape[0]] = available_betas
     
     # Extract parameters for frame 0 only
     body_params = {
         'root_orient': torch.Tensor(bdata['poses'][0:1, :3]).to(comp_device),          # Global root orientation
         'pose_body': torch.Tensor(bdata['poses'][0:1, 3:66]).to(comp_device),          # Body joint rotations
-        'pose_hand': torch.Tensor(bdata['poses'][0:1, 66:]).to(comp_device),           # Hand joint rotations
+        'pose_hand': torch.Tensor(pose_hand_values).to(comp_device),                   # Hand joint rotations
         'trans': torch.Tensor(bdata['trans'][0:1]).to(comp_device),                    # Global body translation
-        'betas': torch.Tensor(bdata['betas'][:betas_to_load]).unsqueeze(0).to(comp_device),  # Body shape parameters
+        'betas': torch.Tensor(betas).to(comp_device),                                  # Body shape parameters
     }
     # DMPLs only for SMPL/SMPLH – smplx doesn't support them
-    if config.model_name != 'smplx' and 'dmpls' in bdata:
-        body_params['dmpls'] = torch.Tensor(bdata['dmpls'][0:1, :8]).to(comp_device)  # Soft tissue dynamics
+    if config.model_name != 'smplx' and 'dmpls' in bdata and bm.num_dmpls is not None:
+        dmpls = np.zeros((1, bm.num_dmpls), dtype=np.float32)
+        available_dmpls = bdata['dmpls'][0:1, :bm.num_dmpls]
+        dmpls[:, :available_dmpls.shape[1]] = available_dmpls
+        body_params['dmpls'] = torch.Tensor(dmpls).to(comp_device)  # Soft tissue dynamics
     
      
     
@@ -142,7 +152,7 @@ def estimate_pose_and_update_body_params_LBFGS(smpl_landmarks, input_params, con
     bm_fname = load_body_model_for_vposer(config,device)
     
     ## loading default parameters 
-    body_params =load_amass_parameters_for_vposer(config,   device)
+    body_params = load_amass_parameters_for_vposer(config, device, bm_fname)
 
     # modifying the pose parameters of body_params
     #body_params['pose_body'] = input_params['pose_body'].to(device)

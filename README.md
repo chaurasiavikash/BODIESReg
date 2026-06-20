@@ -1,133 +1,205 @@
-# 🧑‍🔬 FastReg: Efficient Human Mesh Registration
+# BODIESReg: Human Body Model Registration
 
-## 📌 Overview
+## Overview
 
-FastReg is an advanced human mesh registration framework designed to accurately align 3D human scans with parametric body models. The project leverages state-of-the-art techniques in computer vision and geometric processing to provide robust mesh alignment.
+BODIESReg registers 3D human scans to parametric body models such as SMPL, SMPL-H, and SMPL-X. The pipeline supports automatic registration and manual correction tools for difficult scans and poses.
 
-## 🚀 Key Features
+The priority is reliability. Defaults are conservative so the code runs on typical research workstations and laptops. Users can enable faster hardware settings when their machine is stable.
 
-### Comprehensive Registration Pipeline
-1. **Input Flexibility**: 
-   - Accept clean 3D human scans in any pose
-   - Specify gender: Male, Female, or Neutral
+## Key Features
 
-2. **Advanced Processing Steps**:
-   - Intelligent model selection based on gender
-   - Precise scaling and orientation alignment
-   - Multi-view projection analysis
-   - Pose detection using MediaPipe
-   - Advanced keypoint transformation
+- Auto and manual registration workflows.
+- SMPL, SMPL-H, and SMPL-X model loading.
+- Open3D-based mesh handling and visualization.
+- Chunked `torch.cdist` Chamfer loss for differentiable fitting.
+- Optional Adam plus LBFGS optimization schedule.
+- Post-processing tools for body measurements.
+- CPU, CUDA, and Apple Silicon MPS runtime support.
 
-3. **Optimization Techniques**:
-   - Two-stage optimization process
-     - Pose correction
-     - Full mesh alignment
-   - Efficient vertex correspondence establishment
+## Basic Usage
 
-## 🛠️ Technical Workflow
+Edit user settings in:
 
-### Detailed Registration Process
-
-1. 3D Scan Input
-   - User provides a high-resolution 3D human scan
-
-2. Model Selection
-   - Load appropriate SMPL model based on specified gender
-
-3. Projection and Pose Analysis
-   - Generate XZ and YZ plane projections
-   - Detect pose using MediaPipe
-
-4. Keypoint Transformation
-   - Convert MediaPipe keypoints to SMPL kinematic chain
-   - Extract 3D joint coordinates
-
-5. Optimization Stages
-   - **Stage 1**: Pose Parameter Optimization
-     - Deform SMPL mesh to match detected pose
-   - **Stage 2**: Full Model Optimization
-     - Align SMPL mesh with entire 3D scan
-
-6. Vertex Correspondence
-   - Efficient nearest-vertex matching
-   - Masked domain search for performance
-
-## 🌟 Advantages
-
-- 🚀 **Fast Convergence**: 
-  - Pose correction provides an excellent initial guess
-  - Prevents optimization from getting stuck in local extrema
-
-- 🎯 **Accurate Alignment**: 
-  - Sophisticated two-stage optimization
-  - Robust to variations in pose and scan quality
-
-## 🔍 Limitations
-
-- Currently supports registration of 6,890 vertices
-- Designed for SMPL model resolution
-- May not capture full detail of high-resolution scans (500,000+ vertices)
-
-## 🔗 Model Dependencies
-
-- [SMPL Model](https://smpl.is.tue.mpg.de/)
-- [SMPLH Model](https://mano.is.tue.mpg.de/)
-- [SMPLX Model](https://github.com/vchoutas/smplx)
-
-## 📦 Installation
-
-### Prerequisites
-- Python 3.10+
-- pip
-- Virtual environment recommended
-
-### Setup
 ```bash
-# Clone the repository
-git clone https://github.com/chaurasiavikash/FastReg.git
+scripts/main.py
+```
 
-# Create virtual environment
-python3 -m venv venv
-source venv/bin/activate
+Then run:
 
-# Install dependencies
+```bash
+conda activate FastReg
+python scripts/main.py
+```
+
+Post-processing:
+
+```bash
+python scripts/post_processor.py
+```
+
+## Hardware Selection
+
+BODIESReg chooses a device automatically:
+
+1. CUDA GPU, if available.
+2. Apple MPS, if available on Apple Silicon.
+3. CPU fallback.
+
+Environment variables currently use the `FASTREG_` prefix for backward compatibility.
+
+Default:
+
+```bash
+python scripts/main.py
+```
+
+Force CPU:
+
+```bash
+FASTREG_DEVICE=cpu python scripts/main.py
+```
+
+Force CUDA:
+
+```bash
+FASTREG_DEVICE=cuda python scripts/main.py
+```
+
+Force MPS:
+
+```bash
+FASTREG_DEVICE=mps python scripts/main.py
+```
+
+Disable MPS and fall back to CPU when CUDA is unavailable:
+
+```bash
+FASTREG_DISABLE_MPS=1 python scripts/main.py
+```
+
+MPS can be fast on Apple Silicon, but some PyTorch operations may behave differently across versions. If a machine shows instability, use CPU.
+
+## Thread Modes
+
+`FASTREG_THREAD_MODE` controls CPU thread usage.
+
+Safe mode:
+
+```bash
+FASTREG_THREAD_MODE=safe python scripts/main.py
+```
+
+Uses one CPU thread. Most stable. Best option if segmentation faults or native GUI/threading issues appear.
+
+Balanced mode:
+
+```bash
+FASTREG_THREAD_MODE=balanced python scripts/main.py
+```
+
+Uses up to four CPU threads. Faster on many machines, usually still conservative.
+
+Max mode:
+
+```bash
+FASTREG_THREAD_MODE=max python scripts/main.py
+```
+
+Uses all CPU cores. Best for benchmarking. Higher risk of thread contention or native-library instability.
+
+Recommended policy:
+
+- Use default settings first.
+- If you need more speed, try `FASTREG_THREAD_MODE=balanced`.
+- If segmentation faults occur, use `FASTREG_THREAD_MODE=safe`.
+- Use `max` only for controlled experiments.
+
+## Optimization Settings
+
+Step 6 registration settings live in `scripts/main.py`:
+
+```python
+NUM_ITERATIONS = 500
+NUM_ADAM_ITERATIONS = 450
+FINE_TUNE_ITERATIONS = 1000
+```
+
+Meaning:
+
+```text
+LBFGS iterations = NUM_ITERATIONS - NUM_ADAM_ITERATIONS
+```
+
+Examples:
+
+```python
+NUM_ITERATIONS = 500
+NUM_ADAM_ITERATIONS = 500
+```
+
+Adam only.
+
+```python
+NUM_ITERATIONS = 500
+NUM_ADAM_ITERATIONS = 450
+```
+
+450 Adam iterations, then 50 LBFGS iterations.
+
+Users should tune these values based on scan quality, pose difficulty, and visual inspection.
+
+## Model Files
+
+Place body model files under `support_data/body_models`.
+
+Each model and gender folder should contain exactly one model file:
+
+- `.npz` for SMPL-H and SMPL-X style models.
+- `.pkl` for classic SMPL models.
+
+Examples:
+
+```text
+support_data/body_models/smplh/neutral/model.npz
+support_data/body_models/smplx/male/model.npz
+support_data/body_models/smpl/models/female/basicmodel_f_lbs_10_207_0_v1.1.0.pkl
+```
+
+If multiple model files exist in one model/gender folder, BODIESReg stops with a clear error.
+
+## Installation
+
+Create and activate the environment:
+
+```bash
+conda activate FastReg
 pip install -r requirements.txt
 ```
 
-## 🧪 Usage Example
+Model files are not redistributed with this project. Obtain SMPL, SMPL-H, and SMPL-X models from their official sources and follow their licenses.
 
-```python
-from fastmesh import register_scan
+## Notes On Data Transfers
 
-# Basic usage
-scan_path = 'path/to/3d_scan.obj'
-gender = 'male'  # or 'female', 'neutral'
+Some transfers between PyTorch tensors and NumPy arrays are unavoidable because Open3D and GUI tools operate on NumPy data. These transfers are acceptable at pipeline boundaries.
 
-# Perform mesh registration
-registered_mesh = register_scan(scan_path, gender)
-```
+Avoid adding tensor-to-NumPy conversions inside optimization loops. Device synchronization inside loops can slow CUDA or MPS execution.
 
-## 🤝 Contributing
+## Dependencies
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+- PyTorch
+- Open3D
+- NumPy
+- SciPy
+- MediaPipe
+- Matplotlib
 
-## 📞 Contact
+## Acknowledgments
 
-- **Vikash Chaurasia**
-  - 📧 Email: [chaurasiavik@gmail.com](mailto:chaurasiavik@gmail.com)
-  - 🔗 GitHub: [chaurasiavikash](https://github.com/chaurasiavikash)
+- SMPL, SMPL-H, and SMPL-X model authors.
+- AMASS project.
+- Open3D project.
+- MediaPipe team.
 
-## 📜 License
+## License
 
-[Insert License Information]
-
-## 🙏 Acknowledgments
-
-Special thanks to:
-- [AMASS Project](https://github.com/nghorbani/amass)
-- Micheal Black Research Group
-- MediaPipe Team
-
----
-
-**Note**: This project is a research implementation and may require academic or commercial licensing for certain model components.
+Check repository license and third-party model licenses before academic or commercial use.
