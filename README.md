@@ -114,6 +114,31 @@ Recommended policy:
 - If segmentation faults occur, use `FASTREG_THREAD_MODE=safe`.
 - Use `max` only for controlled experiments.
 
+## Troubleshooting
+
+### Stale Python Cache
+
+If code was recently edited and Python still appears to run old behavior, for example an old GUI message or an old traceback line, remove stale bytecode caches:
+
+```bash
+find . -type d -name "__pycache__" -prune -exec rm -rf {} +
+find . -type f -name "*.pyc" -delete
+```
+
+Then run normally:
+
+```bash
+python scripts/main.py
+```
+
+During active development, this can also be used as a temporary check:
+
+```bash
+python -B scripts/main.py
+```
+
+`-B` tells Python not to use or write bytecode cache files. It should not be required for normal use after caches are cleaned.
+
 ## Optimization Settings
 
 Step 6 registration settings live in `scripts/main.py`:

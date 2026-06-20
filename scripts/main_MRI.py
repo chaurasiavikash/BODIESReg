@@ -102,7 +102,7 @@ from utils_python.utils_vertex_selection import CorrespondenceSelector
 
 def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, downsampling=None,
                  runtime_config=None, optimization_config=None, adam_iterations=None,
-                 lbfgs_iterations=None, fine_tune_iterations=None, custom_parameters=None):
+                 lbfgs_iterations=None, fine_tune_iterations=None, custom_parameters=None, custom_transformation=None, custom_transformation_UI=None):
     """
     Unified pipeline runner.
 
@@ -117,6 +117,8 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         adam_iterations (int or None): Number of Adam iterations in Step 6
         lbfgs_iterations (int or None): Number of LBFGS iterations in Step 6
         fine_tune_iterations (int or None): Step 8 iteration override
+        custom_transformation (any or None): Custom transformation parameters to apply before optimization (for testing/debugging)
+        custom_transformation_UI (any or None): Custom UI transformation parameters to apply before optimization (for testing/debugging)
     """
     if config is None:
         raise ValueError("config object required")
@@ -167,27 +169,30 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     print("################################")
     print('Step 2. Aligning input mesh to template mesh')
     print("################################")
+    
 
-    aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = \
-        load_align_and_transform_mesh_with_mass_preservation(
+    if custom_transformation is not None:
+        print("Applying custom transformation to input mesh")
+        aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = load_and_apply_transformation(config, smpl_vertices, custom_transformation, custom_transformation_UI, target_count=active_downsampling or 10000)
+    else:
+        aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation =  load_align_and_transform_mesh_with_mass_preservation(
             config,
             smpl_vertices,
             target_count=active_downsampling or 10000
         )
+ 
    
+    visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
     transformation_UI = False
     manual_correspondences = None
 
     # ─── Step 3-5: Pose estimation (mode-specific) ──────────────────────────
-    if mode == 'auto' and custom_parameters is None:
+    if mode == 'auto':
         optimized_params = _run_auto_pose_estimation(
             verbose, config, transformed_mesh, original_faces,
             aligned_input_vertices, body_params, bm, faces,
             smpl_vertices
         )
-    elif mode == 'auto' and custom_parameters is not None:
-        optimized_params =  body_params
-
     elif mode == 'manual':
         optimized_params, transformation_UI, transformed_mesh, aligned_input_vertices = _run_manual_pose_editing(
             verbose, config, transformed_mesh, aligned_input_vertices,

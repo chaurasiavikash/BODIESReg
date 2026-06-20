@@ -420,6 +420,8 @@ class Config:
 
         ## saving transformation from original to smpl so that we can apply inverse of it to the smpl vertices and joints to get them in the original space
         self.transformation_path = os.path.join(object_dir, "transformation.json")    # transformation from original to smpl space , we will apply inverse of this transformation to the smpl vertices and joints to get them in the original space
+        self.transformation_UI_path = os.path.join(object_dir, "transformation_UI.json")    # transformation from original to smpl space , we will apply inverse of this transformation to the smpl vertices and joints to get them in the original space
+
         ## correspondence between smpl and original vertices
         self.correspondence_original_smpl = os.path.join(object_dir, "correspondence_original_smpl.npy")  # correspondence between original vertices and smpl vertices (index of smpl vertex for each original target vertex)
         ## correspondence between smpl and aligned vertices
@@ -2330,18 +2332,18 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
     transformed_vertices = vertices.copy()
     
 
-    # Step 1: Check if transformation from UI is present 
-    # Step 1: Check if transformation from UI is present 
+    # Step 1: Undo UI transformation. Forward UI order is scale -> rotation -> translation.
     if transform_UI is not False:
         # Extract transformation parameters
         ui_params = transform_UI
 
-        # Get the centroid for rotation/scaling operations
-        centroid = np.mean(transformed_vertices, axis=0)
-
         # 1. Inverse of translation (subtract instead of add)
         if 'translation' in ui_params and any(t != 0 for t in ui_params['translation']):
             transformed_vertices -= np.array(ui_params['translation'])
+
+        # Forward rotation/scaling are centered before translation, so compute centroid
+        # after undoing translation.
+        centroid = np.mean(transformed_vertices, axis=0)
 
         # 2. Inverse of rotation
         if 'rotation' in ui_params and any(r != 0 for r in ui_params['rotation']):
@@ -2820,6 +2822,140 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, 
     print("Pipeline completed successfully!")
     return aligned_vertices, original_vertices, original_colors, transformed_mesh, original_faces, transform_params
 
+
+def load_and_apply_transformation(config, smpl_vertices, transformation, target_count=10000):
+    """
+    Optimized version that eliminates redundant downsampling operations.
+    
+    Pipeline:
+    1. Load original mesh (high resolution)
+    2. Downsample once for alignment calculation 
+    3. Calculate alignment parameters using downsampled data
+    4. Apply transformation to original high-res mesh
+    5. Downsample the transformed mesh to get final aligned vertices
+    
+    Args:
+        config: Configuration object
+        smpl_vertices: Vertices of the SMPL mesh for alignment
+        
+    Returns:
+        aligned_input_vertices: Final downsampled aligned vertices
+        original_vertices: Original untransformed vertices
+        transformed_mesh: Open3D mesh object with all transformations applied
+        transformation_params: Combined transformation parameters
+    """
+    import open3d as o3d
+    import numpy as np
+    from scipy.spatial import ConvexHull
+    
+    print(f"Loading mesh file: {config.obj_file}")
+    
+    # Step 1: Load original mesh (high resolution)
+    extension = config.obj_file.split('.')[-1].lower()
+    
+    if extension in ['obj', 'ply', 'stl', 'off', 'gltf', 'glb']:
+        original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+        original_vertices = np.asarray(original_mesh.vertices)
+        original_faces = np.asarray(original_mesh.triangles)
+        
+        # Handle colors
+        has_colors = original_mesh.has_vertex_colors()
+        if has_colors:
+            print(f"Original {extension} mesh has vertex colors - these will be preserved")
+            original_colors = np.asarray(original_mesh.vertex_colors)
+        else:
+            print(f"Original {extension} mesh does not have vertex colors")
+            original_colors = None
+    else:
+        raise ValueError(f"Unsupported file format: {extension}")
+
+    input_count = len(original_vertices)
+    target_count = target_count or 10000  ## we register against downsampled version first for a faster optimization. So instead of working with the 1 million vertices, we will work with a smaller set for the alignment and transformation calculation. After we get the transformation parameters, we will apply it to the original high resolution mesh and then downsample it to get the final aligned vertices.
+
+    print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
+    
+    # Step 2: Downsample ONCE for alignment calculation (if needed)
+    # Only downsample if the mesh is significantly larger than the target count (>15000 vertices).
+    # Meshes close to the target count (e.g. ~10k-15k) are used as-is to preserve resolution.
+    if input_count > target_count and input_count > 15000:
+        print("Downsampling for alignment calculation...")
+        downsampled_for_alignment = downsample_original_vertices(
+            original_vertices, config, input_count, target_count
+        )
+    else:
+        print(f"Skipping downsampling (input_count={input_count} not significantly above target={target_count})")
+        downsampled_for_alignment = original_vertices.copy()
+    
+    # Step 3: Calculate alignment parameters using downsampled data
+    print("Calculating alignment parameters...")
+    aligned_vertices_temp, transform_params = align_and_get_transform(
+        downsampled_for_alignment, smpl_vertices
+    )
+    
+    # Step 4: Apply mass-preserving scaling calculation
+    print("Calculating mass-preserving scaling...")
+    try:
+        input_hull = ConvexHull(aligned_vertices_temp)
+        target_hull = ConvexHull(smpl_vertices)
+        
+        volume_ratio = target_hull.volume / input_hull.volume
+        mass_scale_factor = volume_ratio ** (1/3)
+        print(f"Volume-preserving scale factor: {mass_scale_factor:.4f}")
+        
+        # Store mass-preserving parameters
+        transform_params['mass_scale_factor'] = mass_scale_factor
+        transform_params['mass_volume_ratio'] = volume_ratio
+        
+    except Exception as e:
+        print(f"Convex hull calculation failed: {e}, using bounding box method")
+        
+        # Fallback to bounding box method
+        input_volume = np.prod(np.max(aligned_vertices_temp, axis=0) - np.min(aligned_vertices_temp, axis=0))
+        target_volume = np.prod(np.max(smpl_vertices, axis=0) - np.min(smpl_vertices, axis=0))
+        
+        volume_ratio = target_volume / input_volume
+        mass_scale_factor = volume_ratio ** (1/3)
+        
+        transform_params['mass_scale_factor'] = mass_scale_factor
+        transform_params['mass_volume_ratio'] = volume_ratio
+        transform_params['mass_method'] = 'bounding_box'
+    
+    # Step 5: Apply ALL transformations to original high-resolution mesh
+    print("Applying complete transformation to high-resolution mesh...")
+    transformed_vertices = apply_full_transformation(original_vertices, transform_params, smpl_vertices)
+    
+    # Step 6: Create transformed mesh with high resolution
+    transformed_mesh = o3d.geometry.TriangleMesh()
+    transformed_mesh.vertices = o3d.utility.Vector3dVector(transformed_vertices)
+    transformed_mesh.triangles = original_mesh.triangles
+    
+    # Copy all mesh properties
+    copy_mesh_properties(original_mesh, transformed_mesh, original_colors)
+    
+    # Step 7: Final downsample of transformed mesh to get aligned vertices
+    # Only downsample if the mesh is significantly larger than the target count (>15000 vertices).
+    print("Final downsampling of transformed mesh...")
+
+    num_original_vertices = len(transformed_vertices)   ## number of vertices in the original mesh
+
+    if num_original_vertices > target_count and num_original_vertices > 15000:
+        aligned_vertices = downsample_original_vertices(
+            transformed_mesh, config, num_original_vertices, target_count
+        )
+    else:
+        print(f"Skipping final downsampling (input_count={num_original_vertices} not significantly above target={target_count})")
+        aligned_vertices = np.asarray(transformed_mesh.vertices)
+    
+    ## if the original mesh is too dense, we dont need faces for creating solid images. so we will pass none in that case 
+    if  num_original_vertices > 30000:
+        original_faces = None
+     
+
+    # recalculating source centroid 
+    transform_params ['source_centroid']=  np.mean(original_vertices,axis=0)
+
+    print("Pipeline completed successfully!")
+    return aligned_vertices, original_vertices, original_colors, transformed_mesh, original_faces, transform_params
 
 def apply_full_transformation(vertices, transform_params, smpl_vertices):
     """
@@ -8267,17 +8403,20 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
             transformed_joints = joints.copy()
 
         # centroid alignment and vertex-0 pinning (always applied regardless of transformation)
-        transformed_smpl_vertices, transformed_joints = translate_to_match_centroid(transformed_smpl_vertices, transformed_joints, original_target_vertices)
+        #transformed_smpl_vertices, transformed_joints = translate_to_match_centroid(transformed_smpl_vertices, transformed_joints, original_target_vertices)
 
         # final adjustment to match the original target vertices since they have different centroids
         # Explanation: Due to different distribution of vertices in the original target and the smpl mesh, even after applying the inverse transformation, there can still be a noticeable offset between the two. This is because the original target vertices may have a different centroid (center of mass) compared to the smpl vertices. To address this, we calculate the centroid of both the transformed smpl vertices and the original target vertices, and then translate the transformed smpl vertices and joints so that their centroid matches that of the original target. This final adjustment helps to ensure that the registered smpl mesh is properly aligned with the original target in terms of position, which can improve the accuracy of any subsequent analysis or visualization.
         # since matching the centroid does not necessarily mean that the smpl vertices will be perfectly aligned with the original target vertices.
-        transformed_smpl_vertices = transformed_smpl_vertices - transformed_smpl_vertices[0] + original_target_vertices[0]
+        adjusted_centroid = original_target_vertices[0] -transformed_smpl_vertices[0]  # Using the first vertex of the original target as the reference point
+        transformed_smpl_vertices = transformed_smpl_vertices + adjusted_centroid   
+        transformed_joints = transformed_joints + adjusted_centroid
 
         ## saving transformation from original to smpl (save None-safe JSON; skipped if no transformation)
         if transformation is not None:
             save_transformation_json(transformation, config.transformation_path)
-
+        if transformation_UI is not False:
+            save_transformation_json(transformation_UI, config.transformation_UI_path)
         save_vertices_numpy(transformed_smpl_vertices, config.transformed_smpl_vertices)  ## transformed smpl vertices in the original space
         save_joints_to_json(transformed_joints, config.joints_original_path)
 

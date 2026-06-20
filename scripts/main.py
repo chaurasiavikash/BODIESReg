@@ -15,14 +15,6 @@ project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-from utils_python.utils_main import *
- 
-
-try:
-    from .pipeline_runner import run_pipeline
-except ImportError:
-    from pipeline_runner import run_pipeline
-
 # ──────────────────────────────────────────────────────────────────────────────
 # USER CONFIGURATION
 # ──────────────────────────────────────────────────────────────────────────────
@@ -38,12 +30,25 @@ GENDER = "neutral"
 MODE = "manual"  # 'auto' for automatic registration, 'manual' for step-by-step control
 # Pipeline settings
 VERBOSE = False  # Show intermediate steps
-NUM_ITERATIONS = 200  # Step 6 total registration iterations
+NUM_ITERATIONS = 100  # Step 6 total registration iterations
 NUM_ADAM_ITERATIONS = 100  # Remaining Step 6 iterations use LBFGS
 FINE_TUNE_ITERATIONS = 100  # Step 8 correspondence fine-tuning iterations
 DOWNSAMPLING = None  # Point count (None = no downsampling)
 CUSTOM_PARAMETERS = None  # Set to True to run custom pose creation instead of full pipeline
  
+if MODE == "manual" and "FASTREG_DEVICE" not in os.environ:
+    os.environ["FASTREG_DEVICE"] = "cpu"
+    os.environ["FASTREG_DISABLE_MPS"] = "1"
+    os.environ.setdefault("FASTREG_THREAD_MODE", "safe")
+
+from utils_python.utils_main import *
+
+
+try:
+    from .pipeline_runner import run_pipeline
+except ImportError:
+    from pipeline_runner import run_pipeline
+
 config = Config(
         obj_file_name=OBJ_FILE_NAME,
         input_dir=INPUT_DIR,
