@@ -89,7 +89,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     print("################################")
 
     bm, faces = load_body_model(config)
-    body_params, _, smpl_vertices = load_amass_parameters(config, bm)
+    body_params,   smpl_vertices = load_amass_parameters(config, bm)
 
     print("Template prepared")
 

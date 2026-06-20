@@ -642,10 +642,10 @@ def load_amass_parameters(config, bm):
     # Extract vertices
     vertices = open3d_mesh_vertices(body_mesh)
     
-    return body_params, body_mesh, vertices
+    return body_params,  vertices
 
 
-def load_MRI_parameters(config):
+def load_custom_parameters(config):
     """
     Load motion parameters from AMASS dataset for a single frame (index 0).
     

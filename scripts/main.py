@@ -35,13 +35,14 @@ INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
 OBJ_FILE_NAME = "s04_HoldingHands_3_person1_frame0.obj"  # Example OBJ file name (without path)
 GENDER = "neutral"
-MODE = "auto"  # 'auto' for automatic registration, 'manual' for step-by-step control
+MODE = "manual"  # 'auto' for automatic registration, 'manual' for step-by-step control
 # Pipeline settings
 VERBOSE = False  # Show intermediate steps
 NUM_ITERATIONS = 200  # Step 6 total registration iterations
 NUM_ADAM_ITERATIONS = 100  # Remaining Step 6 iterations use LBFGS
 FINE_TUNE_ITERATIONS = 100  # Step 8 correspondence fine-tuning iterations
 DOWNSAMPLING = None  # Point count (None = no downsampling)
+CUSTOM_PARAMETERS = None  # Set to True to run custom pose creation instead of full pipeline
  
 config = Config(
         obj_file_name=OBJ_FILE_NAME,
