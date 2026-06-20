@@ -357,10 +357,6 @@ class Config:
         self.subject_gender = gender
         self.model_name = model_name
         self.learning_rate = 0.01
-        self.iterations = {
-            'first_stage': 3000,
-            'second_stage': 10000
-        }
         # Build the optimisation parameter list: exclude 'dmpls' for smplx
         _first_stage_params = ['root_orient', 'pose_body', 'betas', 'trans', 'pose_hand']
         if model_name != 'smplx':
@@ -481,12 +477,11 @@ class Config:
         Returns:
             Dictionary of optimization parameters
         """
-        if stage not in self.iterations:
+        if stage not in self.to_optimize:
             raise ValueError(f"Stage {stage} not recognized. Use 'first_stage' or 'second_stage'")
         
         return {
             'learning_rate': self.learning_rate,
-            'iterations': self.iterations[stage],
             'beta_loss_weight': 0.1 if stage == 'first_stage' else 1.0,
             'pose_loss_weight': 0.1 if stage == 'first_stage' else 10.0,
             'joint_loss_weight': 10.0,
@@ -508,7 +503,7 @@ class Config:
             },
             'optimization': {
                 'learning_rate': self.learning_rate,
-                'iterations': self.iterations
+                'to_optimize': self.to_optimize
             },
             'paths': {
                 'object_file': self.obj_file,

@@ -1,4 +1,7 @@
 import gc
+import multiprocessing as mp
+import queue
+import time
 
 import numpy as np
 import open3d as o3d
@@ -10,6 +13,90 @@ ALIGNER_PANEL_WIDTH_FRACTION = 0.30
 ALIGNER_PANEL_MIN_WIDTH = 300
 ALIGNER_PANEL_MAX_WIDTH = 430
 ALIGNER_SCENE_MIN_WIDTH = 480
+
+
+def cleanup_gui_resources(label=None, sleep_seconds=0.2):
+    try:
+        import matplotlib.pyplot as plt
+        plt.close("all")
+    except Exception:
+        pass
+
+    try:
+        from open3d.visualization import gui
+        gui.Application.instance.quit()
+    except Exception:
+        pass
+
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+    gc.collect()
+    if sleep_seconds:
+        time.sleep(sleep_seconds)
+
+
+def _vertex_aligner_worker(result_queue, source_vertices, target_vertices, downsample_voxel):
+    try:
+        aligner = VertexAlignerGUI(source_vertices, target_vertices, downsample_voxel=downsample_voxel)
+        working_vertices, transformation = aligner.run()
+        result_queue.put({
+            "ok": True,
+            "working_vertices": working_vertices,
+            "transformation": transformation,
+        })
+    except BaseException as exc:
+        result_queue.put({
+            "ok": False,
+            "error": repr(exc),
+        })
+    finally:
+        cleanup_gui_resources("vertex aligner child", sleep_seconds=0.1)
+
+
+def run_vertex_aligner_subprocess(source_vertices, target_vertices, downsample_voxel=None):
+    ctx = mp.get_context("spawn")
+    result_queue = ctx.Queue()
+    process = ctx.Process(
+        target=_vertex_aligner_worker,
+        args=(
+            result_queue,
+            np.asarray(source_vertices, dtype=np.float64),
+            np.asarray(target_vertices, dtype=np.float64),
+            downsample_voxel,
+        ),
+    )
+    process.start()
+
+    result = None
+    while result is None:
+        try:
+            result = result_queue.get(timeout=0.1)
+        except queue.Empty:
+            if not process.is_alive():
+                process.join()
+                break
+
+    process.join()
+
+    if process.exitcode != 0:
+        raise RuntimeError(
+            f"Vertex aligner crashed with exit code {process.exitcode}. "
+            "Please rerun manual mode."
+        )
+
+    if result is None:
+        raise RuntimeError("Vertex aligner closed without returning a result. Please rerun manual mode.")
+
+    if not result.get("ok"):
+        raise RuntimeError(f"Vertex aligner failed: {result.get('error')}")
+
+    cleanup_gui_resources("vertex aligner parent", sleep_seconds=0.1)
+    return result["working_vertices"], result["transformation"]
 
 
 class VertexAlignerGUI:
@@ -322,11 +409,24 @@ class VertexAlignerGUI:
 
     def _on_close(self):
         self._closed = True
+        self._release_scene()
         gc.collect()
         return True
 
+    def _release_scene(self):
+        try:
+            scene_widget = getattr(self, "scene_widget", None)
+            if scene_widget is not None and scene_widget.scene is not None:
+                scene_widget.scene.clear_geometry()
+        except Exception:
+            pass
+        self.target_cloud = None
+        self.working_cloud = None
+        self.coordinate_frame = None
+
     def close(self):
         self._closed = True
+        self._release_scene()
         try:
             self.window.close()
         except Exception:
@@ -335,6 +435,9 @@ class VertexAlignerGUI:
             self.app.quit()
         except Exception:
             pass
+        self.scene_widget = None
+        self.window = None
+        self.panel = None
         gc.collect()
 
     def run(self):
@@ -342,6 +445,7 @@ class VertexAlignerGUI:
             self.app.run()
         finally:
             self._closed = True
+            self._release_scene()
             gc.collect()
 
         transformation = {

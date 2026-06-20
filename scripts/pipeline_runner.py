@@ -27,7 +27,7 @@ project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
 from utils_python.utils_main import *
-from utils_python.utils_aligner import VertexAlignerGUI
+from utils_python.utils_aligner import cleanup_gui_resources, run_vertex_aligner_subprocess
 from utils_python.utils_pose_correction import *
 from utils_python.utils_pose_editor import *
 from utils_python.utils_vertex_selection import *
@@ -80,31 +80,28 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         print_optimization_config(optimization_config)
 
     # ─── Step 1: Load model and parameters ──────────────────────────────────
-    if verbose:
-        print("################################")
-        print('Step 1. Loading body model and parameters')
-        print("################################")
+
+    print("################################")
+    print('Step 1. Loading body model and parameters')
+    print("################################")
 
     bm, faces = load_body_model(config)
-    body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
+    body_params, _, smpl_vertices = load_amass_parameters(config, bm)
 
-    if verbose:
-        print("Template prepared")
+    print("Template prepared")
 
     # ─── Step 2: Align input mesh to template ───────────────────────────────
-    if verbose:
-        print("################################")
-        print('Step 2. Aligning input mesh to template mesh')
-        print("################################")
+    print("################################")
+    print('Step 2. Aligning input mesh to template mesh')
+    print("################################")
 
     aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = \
         load_align_and_transform_mesh_with_mass_preservation(
             config,
-            smpl_vertices0,
+            smpl_vertices,
             target_count=active_downsampling or 10000
         )
 
-    smpl_vertices = smpl_vertices0
     transformation_UI = False
     manual_correspondences = None
 
@@ -113,12 +110,12 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         optimized_params = _run_auto_pose_estimation(
             verbose, config, transformed_mesh, original_faces,
             aligned_input_vertices, body_params, bm, faces,
-            smpl_vertices0
+            smpl_vertices
         )
     else:  # mode == 'manual'
         optimized_params, transformation_UI, transformed_mesh, aligned_input_vertices = _run_manual_pose_editing(
             verbose, config, transformed_mesh, aligned_input_vertices,
-            smpl_vertices0, body_params, bm, faces,
+            smpl_vertices, body_params, bm, faces,
             target_count=active_downsampling or 10000
         )
         body_output = bm(**optimized_params)
@@ -127,19 +124,18 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
 
         if verbose and show_debug_plots:
             visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
-        if verbose:
-            print("################################")
-            print('Step 5. Establishing manual correspondence groups')
-            print("################################")
+        print("################################")
+        print('Step 5. Establishing manual correspondence groups')
+        print("################################")
 
         selector = CorrespondenceSelector(aligned_input_vertices, smpl_vertices)
         manual_correspondences = selector.run()
+        cleanup_gui_resources("correspondence selector", sleep_seconds=0.2)
 
     # ─── Step 6: Optimize full body parameters ──────────────────────────────
-    if verbose:
-        print("################################")
-        print('Step 6. Optimizing full body parameters')
-        print("################################")
+    print("################################")
+    print('Step 6. Optimizing full body parameters')
+    print("################################")
 
     optimize_kwargs = {}
     if mode == 'manual':
@@ -170,10 +166,9 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
 
     # ─── Step 7: Establish correspondence ───────────────────────────────────
-    if verbose:
-        print("################################")
-        print('Step 7. Establishing correspondence between meshes')
-        print("################################")
+    print("################################")
+    print('Step 7. Establishing correspondence between meshes')
+    print("################################")
 
     dense_aligned_input_vertices = np.asarray(transformed_mesh.vertices)
     correspondence = spatial_filter_correspondence(
@@ -184,10 +179,9 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     target_vertices = dense_aligned_input_vertices[correspondence]
 
     # ─── Step 8: Fine-tune with correspondence ──────────────────────────────
-    if verbose:
-        print("################################")
-        print(f'Step 8. Fine-tuning with correspondence ({active_fine_tune_iterations} iterations)')
-        print("################################")
+    print("################################")
+    print(f'Step 8. Fine-tuning with correspondence ({active_fine_tune_iterations} iterations)')
+    print("################################")
 
     optimized_params = finetune_optimized_body_parameters(
         target_vertices,
@@ -204,8 +198,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     smpl_vertices = open3d_mesh_vertices(optimized_mesh)
 
     # Save parameters
-    if verbose:
-        print(f'Saving parameters to {config.parameter_file}')
+    print(f'Saving parameters to {config.parameter_file}')
     torch.save(optimized_params, config.parameter_file)
 
     if verbose and show_debug_plots:
@@ -213,10 +206,9 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
                                         shift_distance=0, verbose=verbose)
 
     # ─── Step 9: Evaluate and save ──────────────────────────────────────────
-    if verbose:
-        print("################################")
-        print('Step 9. Evaluating correspondence quality')
-        print("################################")
+    print("################################")
+    print('Step 9. Evaluating correspondence quality')
+    print("################################")
 
     correspondence = spatial_filter_correspondence(
         smpl_vertices,
@@ -231,8 +223,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         transformation_UI=transformation_UI, verbose=verbose
     )
 
-    if verbose:
-        print("Correspondence saved")
+    print("Correspondence saved")
 
     visualize_correspondence_quality(
         smpl_vertices,
@@ -242,8 +233,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         verbose=verbose
     )
 
-    if verbose:
-        print("Pipeline completed successfully")
+    print("Pipeline completed successfully")
 
     return optimized_params, correspondence
 
@@ -314,8 +304,11 @@ def _run_manual_pose_editing(verbose, config, transformed_mesh, aligned_input_ve
         print('Step 3. Manual alignment with GUI')
         print("################################")
 
-    aligner = VertexAlignerGUI(aligned_input_vertices, smpl_vertices0)
-    aligned_input_vertices, transformation_UI = aligner.run()
+    aligned_input_vertices, transformation_UI = run_vertex_aligner_subprocess(
+        aligned_input_vertices,
+        smpl_vertices0
+    )
+    cleanup_gui_resources("vertex aligner", sleep_seconds=0.2)
 
     if transformation_UI:
         transformed_mesh, aligned_input_vertices = apply_transformation_to_mesh_UI(
@@ -335,6 +328,7 @@ def _run_manual_pose_editing(verbose, config, transformed_mesh, aligned_input_ve
         point_cloud_vertices=aligned_input_vertices,
         smpl_landmarks=smpl_landmarks
     )
+    cleanup_gui_resources("pose editor", sleep_seconds=0.2)
 
     if verbose:
         print("Edited joint positions:")

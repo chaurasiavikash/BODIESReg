@@ -28,17 +28,17 @@ except ImportError:
 # ──────────────────────────────────────────────────────────────────────────────
 
 # Body model type
-MODEL_NAME = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
+MODEL_NAME = 'smplx'  # Options: 'smpl', 'smplx', 'smplh'
 
 # Paths (adjust to your dataset)
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
 OBJ_FILE_NAME = "s04_HoldingHands_3_person1_frame0.obj"  # Example OBJ file name (without path)
 GENDER = "neutral"
-MODE = "manual"  # 'auto' for automatic registration, 'manual' for step-by-step control
+MODE = "auto"  # 'auto' for automatic registration, 'manual' for step-by-step control
 # Pipeline settings
-VERBOSE = True  # Show intermediate steps
-NUM_ITERATIONS = 500  # Step 6 total registration iterations
+VERBOSE = False  # Show intermediate steps
+NUM_ITERATIONS = 50  # Step 6 total registration iterations
 NUM_ADAM_ITERATIONS = 10  # Remaining Step 6 iterations use LBFGS
 FINE_TUNE_ITERATIONS = 100  # Step 8 correspondence fine-tuning iterations
 DOWNSAMPLING = None  # Point count (None = no downsampling)
