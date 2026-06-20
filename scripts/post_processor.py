@@ -22,7 +22,6 @@ import numpy as np
 import open3d as o3d
 
 from utils_python.utils_main import *
-from utils_python.utils_pose_correction import *
 from utils_python.utils_postProcessor import (
     calculate_segment_lengths,
     calculate_segment_volumes,

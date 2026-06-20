@@ -1,85 +1,82 @@
 """
-FastReg Pipeline - Auto Mode
+BODIESReg custom pose creator.
 
-Automatic mesh registration with projection-based pose estimation.
+Loads a default body model, opens the joint editor, optimizes SMPL parameters to
+the edited joints, and saves the resulting parameters and mesh.
 
-Configure settings below, then run:
-    python scripts/main.py
+Run:
+    python scripts/create_new_pose.py
 """
 
 import os
 import sys
-import trimesh
-# Add project root to path for imports (to find utils_python)
+
+import open3d as o3d
+import torch
+
+
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-from utils_python.utils_main import *
-from utils_python.utils_pose_editor import * 
-from utils_python.utils_aligner import *
-from utils_python.utils_pose_correction import *
-try:
-    from .pipeline_runner import run_pipeline
-except ImportError:
-    from pipeline_runner import run_pipeline
+from utils_python.utils_aligner import cleanup_gui_resources
+from utils_python.utils_main import (
+    Config,
+    colors,
+    comp_device,
+    load_amass_parameters,
+    load_body_model,
+    make_o3d_triangle_mesh,
+    open3d_mesh_vertices,
+    visualize_two_point_clouds_plain,
+)
+from utils_python.utils_pose_correction import (
+    estimate_pose_and_update_body_params_LBFGS,
+    run_with_memory_cleanup,
+)
+from utils_python.utils_pose_editor import create_smpl_dictionary, edit_smpl_joints
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 # USER CONFIGURATION
 # ──────────────────────────────────────────────────────────────────────────────
 
-# Body model type
 MODEL_NAME = 'smpl'  # Options: 'smpl', 'smplx', 'smplh'
-
-# Paths (adjust to your dataset)
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
-OBJ_FILE_NAME = "s04_HoldingHands_3_person1_frame0.obj"  # Example OBJ file name (without path)
+OBJ_FILE_NAME = "s04_HoldingHands_3_person1_frame0.obj"
 GENDER = "neutral"
-MODE = "auto"  # 'auto' for automatic registration, 'manual' for step-by-step control
-# Pipeline settings
-VERBOSE = False  # Show intermediate steps
-NUM_ITERATIONS = 200  # Step 6 total registration iterations
-NUM_ADAM_ITERATIONS = 100  # Remaining Step 6 iterations use LBFGS
-FINE_TUNE_ITERATIONS = 100  # Step 8 correspondence fine-tuning iterations
-DOWNSAMPLING = None  # Point count (None = no downsampling)
- 
-config = Config(
-        obj_file_name=OBJ_FILE_NAME,
-        input_dir=INPUT_DIR,
-        output_dir=OUTPUT_DIR,
-        gender=GENDER,
-        model_name=MODEL_NAME
-    ) 
 
-def main():
-    # Load model
+SAVE_NAME = "custom_pose"
+
+
+def run_custom_pose_creator(config, save_name=SAVE_NAME):
+    print("################################")
+    print("Step 1. Loading body model and default parameters")
+    print("################################")
+
     bm, faces = load_body_model(config)
-    
-
-    ### 1.  Load parameters
-    print("################################")
-    print('Step 1.  loading parameters')
-    print("################################")
     body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
-    
+
+    print("################################")
+    print("Step 2. Editing joints")
+    print("################################")
+
     body_output = bm(**body_params)
     smpl_landmarks = create_smpl_dictionary(body_output)
 
     edited_landmarks = edit_smpl_joints(
         point_cloud_vertices=smpl_vertices0,
-        smpl_landmarks=smpl_landmarks
+        smpl_landmarks=smpl_landmarks,
     )
     cleanup_gui_resources("pose editor", sleep_seconds=0.2)
 
-    
     print("Edited joint positions:")
     for idx, point in edited_landmarks['points'].items():
         print(f"  Joint {idx}: {point}")
 
-    
     print("################################")
-    print('Step 5. Optimizing with edited landmarks')
+    print("Step 3. Optimizing custom pose")
     print("################################")
 
     optimized_params = run_with_memory_cleanup(
@@ -87,25 +84,37 @@ def main():
         edited_landmarks,
         body_params,
         config,
-        device=comp_device
+        device=comp_device,
     )
-    
-    torch.save(optimized_params, os.path.join(OUTPUT_DIR, "custom_params.pt"))
-    # # Generate mesh with optimized parameters
+
     body_output = bm(**optimized_params)
-    optimized_mesh = trimesh.Trimesh(
-        vertices=c2c(body_output.v[0]), 
-        faces=faces, 
-        vertex_colors=np.tile(colors['red'], (6890, 1))
+    custom_mesh = make_o3d_triangle_mesh(body_output.v[0], faces, colors['red'])
+    custom_vertices = open3d_mesh_vertices(custom_mesh)
+
+    params_path = os.path.join(config.object_dir, f"{save_name}_params.pt")
+    mesh_path = os.path.join(config.object_dir, f"{save_name}.obj")
+
+    torch.save(optimized_params, params_path)
+    o3d.io.write_triangle_mesh(mesh_path, custom_mesh)
+
+    print(f"Saved custom pose parameters: {params_path}")
+    print(f"Saved custom pose mesh: {mesh_path}")
+
+    visualize_two_point_clouds_plain(smpl_vertices0, custom_vertices)
+
+    return optimized_params, custom_vertices
+
+
+def main():
+    config = Config(
+        obj_file_name=OBJ_FILE_NAME,
+        input_dir=INPUT_DIR,
+        output_dir=OUTPUT_DIR,
+        gender=GENDER,
+        model_name=MODEL_NAME,
     )
+    run_custom_pose_creator(config)
 
-
-    custom_vertices = optimized_mesh.vertices
-     
-    visualize_two_point_clouds_plain(smpl_vertices0, custom_vertices ) 
 
 if __name__ == "__main__":
     main()
- 
-
- 

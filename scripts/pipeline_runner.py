@@ -28,9 +28,12 @@ sys.path.insert(0, project_root)
 
 from utils_python.utils_main import *
 from utils_python.utils_aligner import cleanup_gui_resources, run_vertex_aligner_subprocess
-from utils_python.utils_pose_correction import *
-from utils_python.utils_pose_editor import *
-from utils_python.utils_vertex_selection import *
+from utils_python.utils_pose_correction import (
+    estimate_pose_and_update_body_params_LBFGS,
+    run_with_memory_cleanup,
+)
+from utils_python.utils_pose_editor import create_smpl_dictionary, edit_smpl_joints
+from utils_python.utils_vertex_selection import CorrespondenceSelector
 
 
 def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, downsampling=None,
