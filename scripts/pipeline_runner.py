@@ -36,9 +36,126 @@ from utils_python.utils_pose_editor import create_smpl_dictionary, edit_smpl_joi
 from utils_python.utils_vertex_selection import CorrespondenceSelector
 
 
+_PREFLIGHT_SHARED_CACHE = set()
+
+
+def _format_preflight_errors(errors):
+    message = ["Configuration check failed. Fix these before running pipeline:"]
+    message.extend(f"  - {error}" for error in errors)
+    return "\n".join(message)
+
+
+def _check_path_exists(errors, path, label):
+    if path is None:
+        return
+    if not isinstance(path, (str, os.PathLike)):
+        return
+    if not os.path.exists(path):
+        errors.append(f"{label} not found: {path}")
+
+
+def verify_pipeline_inputs(config, mode, custom_parameters=None,
+                           custom_transformation=None, custom_transformation_UI=None):
+    """
+    Check user-facing paths and settings before heavy pipeline work.
+    Shared checks are cached so batch mode does not repeat model/custom-file checks.
+    """
+    errors = []
+
+    if mode not in ('auto', 'manual'):
+        errors.append(f"MODE must be 'auto' or 'manual', got: {mode}")
+
+    _check_path_exists(errors, config.input_dir, "INPUT_DIR")
+    _check_path_exists(errors, config.obj_file, "input mesh")
+
+    shared_key = (
+        config.support_dir,
+        config.model_name,
+        config.subject_gender,
+        custom_parameters,
+        custom_transformation,
+        custom_transformation_UI,
+    )
+
+    if shared_key not in _PREFLIGHT_SHARED_CACHE:
+        if config.model_name not in ('smpl', 'smplh', 'smplx'):
+            errors.append(f"MODEL_NAME must be 'smpl', 'smplh', or 'smplx', got: {config.model_name}")
+
+        try:
+            resolve_body_model_file(config.support_dir, config.model_name, config.subject_gender)
+        except Exception as exc:
+            errors.append(str(exc))
+
+        if config.model_name != 'smplx':
+            dmpl_path = os.path.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
+            _check_path_exists(errors, dmpl_path, "DMPL model")
+
+        if custom_parameters is None:
+            _check_path_exists(errors, config.amass_npz_fname, "AMASS/default parameter file")
+        else:
+            _check_path_exists(errors, custom_parameters, "CUSTOM_PARAMETERS")
+
+        if custom_transformation_UI is not None and custom_transformation is None:
+            errors.append("CUSTOM_TRANSFORMATION_UI was provided but CUSTOM_TRANSFORMATION is None")
+
+        if custom_transformation is not None:
+            _check_path_exists(errors, custom_transformation, "CUSTOM_TRANSFORMATION")
+            try:
+                load_transformation_json(custom_transformation)
+            except Exception as exc:
+                errors.append(f"CUSTOM_TRANSFORMATION could not be loaded: {exc}")
+
+        if custom_transformation_UI is not None:
+            _check_path_exists(errors, custom_transformation_UI, "CUSTOM_TRANSFORMATION_UI")
+            try:
+                load_transformation_json(custom_transformation_UI)
+            except Exception as exc:
+                errors.append(f"CUSTOM_TRANSFORMATION_UI could not be loaded: {exc}")
+
+    if errors:
+        raise ValueError(_format_preflight_errors(errors))
+
+    _PREFLIGHT_SHARED_CACHE.add(shared_key)
+    print("Configuration check passed.")
+
+
+def verify_body_parameters_match_model(body_params, bm, model_name, parameter_path):
+    """Check saved body parameter tensor shapes before calling BodyModel."""
+    expected = {
+        'root_orient': (1, 3),
+        'pose_body': (1, 63),
+        'trans': (1, 3),
+        'betas': (1, int(bm.num_betas)),
+    }
+
+    pose_hand_dim = int(getattr(bm, 'init_pose_hand', torch.zeros(1, 0)).shape[1])
+    if pose_hand_dim > 0:
+        expected['pose_hand'] = (1, pose_hand_dim)
+
+    if model_name != 'smplx' and bm.num_dmpls is not None:
+        expected['dmpls'] = (1, int(bm.num_dmpls))
+
+    errors = []
+    for key, shape in expected.items():
+        if key not in body_params:
+            errors.append(f"{parameter_path}: missing parameter '{key}', expected shape {shape}")
+            continue
+        value = body_params[key]
+        if not torch.is_tensor(value):
+            errors.append(f"{parameter_path}: parameter '{key}' is not a torch tensor")
+            continue
+        if tuple(value.shape) != shape:
+            errors.append(
+                f"{parameter_path}: parameter '{key}' has shape {tuple(value.shape)}, expected {shape}"
+            )
+
+    if errors:
+        raise ValueError(_format_preflight_errors(errors))
+
+
 def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, downsampling=None,
                  runtime_config=None, optimization_config=None, adam_iterations=None,
-                 lbfgs_iterations=None, fine_tune_iterations=None):
+                 lbfgs_iterations=None, fine_tune_iterations=None, custom_parameters=None, custom_transformation=None, custom_transformation_UI=None):
     """
     Unified pipeline runner.
 
@@ -53,12 +170,22 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         adam_iterations (int or None): Number of Adam iterations in Step 6
         lbfgs_iterations (int or None): Number of LBFGS iterations in Step 6
         fine_tune_iterations (int or None): Step 8 iteration override
+        custom_transformation (any or None): Custom transformation parameters to apply before optimization (for testing/debugging)
+        custom_transformation_UI (any or None): Custom UI transformation parameters to apply before optimization (for testing/debugging)
     """
     if config is None:
         raise ValueError("config object required")
 
     if mode not in ('auto', 'manual'):
         raise ValueError(f"mode must be 'auto' or 'manual', got '{mode}'")
+
+    verify_pipeline_inputs(
+        config,
+        mode,
+        custom_parameters=custom_parameters,
+        custom_transformation=custom_transformation,
+        custom_transformation_UI=custom_transformation_UI,
+    )
 
     if runtime_config is None:
         runtime_config = make_runtime_config()
@@ -89,7 +216,14 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     print("################################")
 
     bm, faces = load_body_model(config)
-    body_params,   smpl_vertices = load_amass_parameters(config, bm)
+    if custom_parameters is not None:
+        print(f"Loading custom parameters from {custom_parameters}")
+        body_params = load_body_parameters_pt(custom_parameters, comp_device)
+        verify_body_parameters_match_model(body_params, bm, config.model_name, custom_parameters)
+        body_output = bm(**body_params)
+        smpl_vertices  = body_output.v[0].cpu().numpy()
+    else:
+        body_params, smpl_vertices = load_amass_parameters(config, bm)
 
     print("Template prepared")
 
@@ -98,14 +232,20 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     print('Step 2. Aligning input mesh to template mesh')
     print("################################")
 
-    aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = \
-        load_align_and_transform_mesh_with_mass_preservation(
+    if custom_transformation is not None or custom_transformation_UI is not None:
+        print("Applying custom transformation to input mesh")
+        transformation = load_transformation_json(custom_transformation)
+        transformation_UI = load_transformation_json(custom_transformation_UI)
+        aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = load_and_apply_transformation(config, smpl_vertices, transformation, transformation_UI, target_count=active_downsampling or 10000)
+    else:
+        aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation =  load_align_and_transform_mesh_with_mass_preservation(
             config,
             smpl_vertices,
             target_count=active_downsampling or 10000
         )
-    visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
-    transformation_UI = False
+        transformation_UI = False
+
+    #visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
     manual_correspondences = None
 
     # ─── Step 3-5: Pose estimation (mode-specific) ──────────────────────────

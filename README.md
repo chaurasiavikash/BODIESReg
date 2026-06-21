@@ -173,6 +173,70 @@ NUM_ADAM_ITERATIONS = 450
 
 Users should tune these values based on scan quality, pose difficulty, and visual inspection.
 
+## Batch Processing
+
+For sequential or parallel batch registration, edit:
+
+```text
+scripts/batch_processor.py
+```
+
+Then run:
+
+```bash
+python scripts/batch_processor.py
+```
+
+Useful settings:
+
+```python
+INPUT_DIR = "./data/"
+OUTPUT_DIR = "./results/"
+OBJ_FILE_NAME = ""          # empty means process every non-hidden file in INPUT_DIR
+BATCH_PARALLEL = True
+BATCH_WORKERS = None        # None uses automatic worker count
+BATCH_DEVICE = "cpu"        # most reliable for many parallel workers
+BATCH_THREAD_MODE = "safe"
+```
+
+Batch mode creates state files here:
+
+```text
+results/.batch_state/
+  file_list.txt
+  locks/
+  done/
+```
+
+Meaning:
+
+- `file_list.txt` records files discovered for batch.
+- `locks/` prevents two workers or two launched batch processors from running same file.
+- `done/` records successfully completed files, so reruns can skip completed work.
+
+If a hard crash or segmentation fault leaves stale locks, delete lock files:
+
+```bash
+rm results/.batch_state/locks/*.lock
+```
+
+Do not delete `done/` unless you want completed files to run again.
+
+For maximum hardware experiments:
+
+```python
+BATCH_DEVICE = "auto"       # or "cuda", "mps", "cpu"
+BATCH_THREAD_MODE = "balanced"
+BATCH_WORKERS = 4
+```
+
+If crashes happen, return to:
+
+```python
+BATCH_DEVICE = "cpu"
+BATCH_THREAD_MODE = "safe"
+```
+
 ## Model Files
 
 Place body model files under `support_data/body_models`.

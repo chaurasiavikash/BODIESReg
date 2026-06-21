@@ -1,10 +1,14 @@
 """
-FastReg Pipeline - Auto Mode
+BODIESReg main registration script.
 
-Automatic mesh registration with projection-based pose estimation.
-
-Configure settings below, then run:
+Edit USER CONFIGURATION below, then run:
     python scripts/main.py
+
+Common use:
+    1. Put scan mesh files in INPUT_DIR.
+    2. Choose OBJ_FILE_NAME for one scan, or leave it empty to process all files in INPUT_DIR.
+    3. Choose MODE = "auto" for automatic registration or MODE = "manual" for GUI-assisted registration.
+    4. Optional: provide saved parameters/transformations for fast batch processing in one scanner coordinate system.
 """
 
 import os
@@ -19,25 +23,76 @@ if project_root not in sys.path:
 # USER CONFIGURATION
 # ──────────────────────────────────────────────────────────────────────────────
 
-# Body model type
-MODEL_NAME = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
+# Body model family.
+# Options:
+#   "smpl"  - body only
+#   "smplh" - body + hands
+#   "smplx" - body + hands + face
+MODEL_NAME = 'smplh'
 
-# Paths (adjust to your dataset)
+# Input/output folders.
+# INPUT_DIR should contain mesh files such as .obj, .ply, .stl, .off, .gltf, or .glb.
+# OUTPUT_DIR receives one result folder per scan, named from mesh filename.
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
-OBJ_FILE_NAME = "s03_Kick_17_person0_frame0.obj"  # Example OBJ file name (without path)
+
+# Scan filename inside INPUT_DIR.
+# Use one filename, for example:
+#   OBJ_FILE_NAME = "subject01.obj"
+# Leave empty to process every non-hidden file in INPUT_DIR sequentially:
+#   OBJ_FILE_NAME = ""
+OBJ_FILE_NAME = "s04_HoldingHands_3_person1_frame0.obj"
+
+# Body model gender.
+# Must match available model folder under support_data/body_models.
+# Common options: "neutral", "male", "female".
 GENDER = "neutral"
-MODE = "auto"  # 'auto' for automatic registration, 'manual' for step-by-step control
-# Pipeline settings
-VERBOSE =  True  # Show intermediate steps
-NUM_ITERATIONS = 300  # Step 6 total registration iterations
-NUM_ADAM_ITERATIONS = 100  # Remaining Step 6 iterations use LBFGS
-FINE_TUNE_ITERATIONS = 100  # Step 8 correspondence fine-tuning iterations
-DOWNSAMPLING = None  # Point count (None = no downsampling)
- 
-CUSTOM_PARAMETERS =  "./results/s03_Kick_17_person0_frame0/parameters.pt"  # Set to True to run custom pose creation instead of full pipeline
-CUSTOM_TRANSFORMATION = "./results/s03_Kick_17_person0_frame0/transformation.json"  # Set to True to run custom transformation instead of full pipeline
-CUSTOM_TRANSFORMATION_UI = None  # "./results/s03_Kick_17_person0_frame0/transformation_UI.json"  # Set to True to run custom transformation UI instead of full pipeline
+
+# Registration mode.
+#   "auto"   - projection-based automatic pose estimate, no GUI selection
+#   "manual" - GUI vertex aligner, pose editor, and correspondence selector
+MODE = "auto"
+
+# Show intermediate point-cloud visualizations and extra progress output.
+VERBOSE = True
+
+# Step 6 optimizer budget.
+# NUM_ITERATIONS is total Step 6 iterations.
+# First NUM_ADAM_ITERATIONS use Adam.
+# Remaining iterations use LBFGS:
+#   LBFGS iterations = max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS)
+# For Adam-only behavior, set NUM_ADAM_ITERATIONS = NUM_ITERATIONS.
+NUM_ITERATIONS = 20
+NUM_ADAM_ITERATIONS = 10
+
+# Step 8 dense-correspondence fine-tuning iterations.
+# Increase for final publication-quality polish. Decrease for quick tests.
+FINE_TUNE_ITERATIONS = 100
+
+# Point count for registration.
+# None means use runtime default from hardware profile.
+# Use an integer such as 10000 for fixed downsampling.
+DOWNSAMPLING = None
+
+# Optional saved SMPL parameters.
+# Use None for normal initialization from AMASS/default pose:
+#   CUSTOM_PARAMETERS = None
+# Use path to a saved parameters.pt to start from an existing registration:
+#   CUSTOM_PARAMETERS = "./results/example/parameters.pt"
+CUSTOM_PARAMETERS =   None#"./results/s03_Kick_17_person0_frame0/parameters.pt"
+
+# Optional saved original-to-SMPL transform.
+# Use None to calculate Step 2 alignment from current scan:
+#   CUSTOM_TRANSFORMATION = None
+# Use path to a saved transformation.json for fast batch processing when scans share coordinate system:
+#   CUSTOM_TRANSFORMATION = "./results/example/transformation.json"
+CUSTOM_TRANSFORMATION = None#"./results/s03_Kick_17_person0_frame0/transformation.json"
+
+# Optional saved UI transform from manual vertex aligner.
+# Use None if no manual UI transform should be reused.
+# If provided, transformation order is:
+#   transformation first, then transformation_UI.
+CUSTOM_TRANSFORMATION_UI = None  # Example: "./results/example/transformation_UI.json"
  
 if MODE == "manual" and "FASTREG_DEVICE" not in os.environ:
     os.environ["FASTREG_DEVICE"] = "cpu"
@@ -59,7 +114,7 @@ config = Config(
         gender=GENDER,
         model_name=MODEL_NAME
     ) 
-def main():
+def main(config):
     # Load config
   
     print("################################")
@@ -79,5 +134,27 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
-    
+
+    if OBJ_FILE_NAME == "":
+        for file in sorted(os.listdir(INPUT_DIR)):
+            file_path = os.path.join(INPUT_DIR, file)
+            if file.startswith(".") or not os.path.isfile(file_path):
+                continue
+            print(f"Processing mesh: {file}")
+            config = Config(
+                obj_file_name=file,
+                input_dir=INPUT_DIR,
+                output_dir=OUTPUT_DIR,
+                gender=GENDER,
+                model_name=MODEL_NAME
+            )
+            main(config)
+    else:
+        config = Config(
+            obj_file_name=OBJ_FILE_NAME,
+            input_dir=INPUT_DIR,
+            output_dir=OUTPUT_DIR,
+            gender=GENDER,
+            model_name=MODEL_NAME
+        )
+        main(config)
