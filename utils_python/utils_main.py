@@ -1,5 +1,3 @@
-
-
 import os 
 import cv2
 import numpy as np
@@ -11,7 +9,7 @@ from mpl_toolkits.mplot3d import Axes3D
 from scipy.ndimage import gaussian_filter
 from scipy.ndimage import binary_fill_holes
 import cv2
- 
+
 
 ## mediapipe imports 
 import mediapipe as mp
@@ -1971,337 +1969,6 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
             optimized_params[param_name] = param.detach()
     
     return optimized_params
-### mesh preprocessing code 
-# def downsample_original_vertices(transformed_mesh, config, input_count, target_count):
-#     # Step 1: Downsample if needed
-#     if input_count > target_count:
-#         try:
-#             # Legacy decimation code removed from the active path.
-#             ms = None
-            
-#             # CHANGE: Create a mesh from Open3D data
-#             if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
-#                 vertices = np.asarray(transformed_mesh.vertices)
-#                 faces = np.asarray(transformed_mesh.triangles)
-#             else:  # It's a numpy array of vertices
-#                 vertices = transformed_mesh
-#                 # Load original mesh to get faces
-#                 original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
-#                 faces = np.asarray(original_mesh.triangles)
-            
-#             # Create mesh from vertices and faces
-#             m = None
-#             ms.add_mesh(m)
-            
-#             # Apply decimation
-#             ms.apply_filter(
-#                 'meshing_decimation_quadric_edge_collapse',
-#                 targetfacenum=target_count,
-#                 qualitythr=0.2,
-#                 preserveboundary=False,
-#                 preservetopology=False,
-#                 optimalplacement=True
-#             )
-            
-#             # Extract vertices directly
-#             mesh = ms.current_mesh()
-#             decimated_vertices = mesh.vertex_matrix()
-#             print(f"After decimation: {len(decimated_vertices)} vertices")
-            
-#         except Exception as e:
-#             print(f"Decimation failed: {e}")
-#             print("Using Open3D voxel downsampling instead")
-            
-#             # Create a point cloud for voxel downsampling
-#             temp_pcd = o3d.geometry.PointCloud()
-            
-#             # CHANGE: Handle both mesh and vertices input
-#             if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
-#                 temp_pcd.points = transformed_mesh.vertices
-#             else:  # It's a numpy array
-#                 temp_pcd.points = o3d.utility.Vector3dVector(transformed_mesh)
-            
-#             # Fallback to voxel downsampling
-#             voxel_size = 0.01 * (input_count / target_count)**(1/3)
-#             downsampled_pcd = temp_pcd.voxel_down_sample(voxel_size=voxel_size)
-#             decimated_vertices = np.asarray(downsampled_pcd.points)
-#             print(f"After voxel downsampling: {len(decimated_vertices)} vertices")
-#     else:
-#         # CHANGE: Handle both mesh and vertices input
-#         if hasattr(transformed_mesh, 'vertices'):  # It's an Open3D mesh
-#             decimated_vertices = np.asarray(transformed_mesh.vertices)
-#         else:  # It's a numpy array
-#             decimated_vertices = transformed_mesh
-    
-#     # Step 2: Exact point count matching
-#     current_count = len(decimated_vertices)
-    
-#     if current_count > target_count:
-#         # Downsample to exact count
-#         indices = np.linspace(0, current_count-1, target_count, dtype=int)
-#         matched_vertices = decimated_vertices[indices]
-#     elif current_count < target_count:
-#         # Upsample to exact count
-#         to_add = target_count - current_count
-#         indices = np.random.choice(current_count, to_add, replace=True)
-#         noise = np.random.normal(0, 0.001, (to_add, 3))
-#         extra_points = decimated_vertices[indices] + noise
-#         matched_vertices = np.vstack([decimated_vertices, extra_points])
-#     else:
-#         matched_vertices = decimated_vertices
-    
-#     return matched_vertices
-
-def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, target_count=10000):
-    """
-    Load a mesh file, align it with SMPL mesh, and create a transformed mesh
-    with mass preservation scaling.
-    
-    Args:
-        config: Configuration object
-        smpl_vertices: Vertices of the SMPL mesh for alignment
-        
-    Returns:
-        aligned_input_vertices: Aligned input vertices (point-to-point with SMPL)
-        original_vertices: Original untransformed vertices
-        transformed_mesh: Open3D mesh object with all transformations applied
-        transformation_params: Combined transformation parameters
-    """
-    import open3d as o3d
-    import numpy as np
-  
-    from scipy.spatial import ConvexHull
-    
-    print(f"Loading mesh file: {config.obj_file}")
-    
-
-
-    # Get file extension to determine file type
-    extension = config.obj_file.split('.')[-1].lower()  # Convert to lowercase for consistency
-    
-    
-    # Load the mesh based on file extension
-    if extension in ['obj', 'ply', 'stl', 'off', 'gltf', 'glb']:
-        # Open3D supports these formats natively
-
-         
-        original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
-        input_vertices = np.asarray(original_mesh.vertices)
-        faces = np.asarray(original_mesh.triangles)
-        original_vertices = input_vertices.copy()  # Save original vertices
-        
-
-        input_count = len(input_vertices)
-        target_count = target_count or 10000
-    
-        # Check if the mesh has vertex colors
-        # Note: Not all formats support vertex colors (e.g., STL doesn't)
-        has_colors = original_mesh.has_vertex_colors()
-        if has_colors:
-            print(f"Original {extension} mesh has vertex colors - these will be preserved")
-            original_colors = np.asarray(original_mesh.vertex_colors)
-        else:
-            print(f"Original {extension} mesh does not have vertex colors")
-            # If you need colors for your pipeline, you could set default ones here
-            # original_mesh.paint_uniform_color([0.5, 0.5, 0.5])  # Gray default
-            # original_colors = np.asarray(original_mesh.vertex_colors)
-    else:
-        print(f"Unsupported file format: {extension}")
-
-    
-    print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
-    
-    matched_vertices =input_vertices
-
-    matched_vertices = downsample_original_vertices(matched_vertices,config,input_count,target_count)
-    
-    # Step 2: Apply downsample to SMPL vertices
-    print("Applying downsample to SMPL vertices...")
-     
-    # Step 3: Alignment and get transformation parameters
-    ## centroid correction for downsampled vertices
-     
-    ## align vertices to SMPL orientation
-   
-
-    aligned_vertices, transform_params = align_and_get_transform(matched_vertices, smpl_vertices)
-    
-
-    #aligned_vertices = aligned_vertices - np.mean(aligned_vertices,axis=0) + np.mean(input_vertices,axis=0)
-
-    print(f"Aligned input to match SMPL orientation")
-    
-    # Step 4: Apply mass-preserving scaling to aligned vertices
-    print("Applying mass-preserving scaling...")
-    
-    # Calculate mass-preserving scale
-    try:
-        input_hull = ConvexHull(aligned_vertices)
-        target_hull = ConvexHull(smpl_vertices)
-        
-        # Get the volume ratio
-        volume_ratio = target_hull.volume / input_hull.volume
-        
-        # Scale factor is cube root of volume ratio (to convert 3D volume to 1D scale)
-        mass_scale_factor = volume_ratio ** (1/3)
-        print(f"Volume-preserving scale factor: {mass_scale_factor:.4f}")
-        
-        # Get original centroids
-        input_centroid = np.mean(aligned_vertices, axis=0)
-        target_centroid = np.mean(smpl_vertices, axis=0)
-        
-        # Apply the scaling (but not translation yet)
-        centered = aligned_vertices - input_centroid
-        scaled_aligned = centered * mass_scale_factor
-        
-        # Calculate final translation to match centroids
-        final_aligned = scaled_aligned + target_centroid
-        
-        # Verify alignment of centroids
-        final_centroid = np.mean(final_aligned, axis=0)
-        centroid_error = np.linalg.norm(final_centroid - target_centroid)
-        print(f"Centroid alignment error: {centroid_error:.9f}")
-        
-        # Store mass-preserving parameters in the transformation dict
-        transform_params['mass_scale_factor'] = mass_scale_factor
-        transform_params['mass_volume_ratio'] = volume_ratio
-        transform_params['mass_centroid_error'] = centroid_error
-        
-    except Exception as e:
-        print(f"Convex hull calculation failed: {e}")
-        print("Falling back to bounding box method")
-        
-        # Fallback to bounding box method
-        input_min = np.min(aligned_vertices, axis=0)
-        input_max = np.max(aligned_vertices, axis=0)
-        input_volume = np.prod(input_max - input_min)
-        
-        target_min = np.min(smpl_vertices, axis=0)
-        target_max = np.max(smpl_vertices, axis=0)
-        target_volume = np.prod(target_max - target_min)
-        
-        volume_ratio = target_volume / input_volume
-        mass_scale_factor = volume_ratio ** (1/3)
-        
-        input_centroid = (input_max + input_min) / 2
-        target_centroid = (target_max + target_min) / 2
-        
-        # Apply scaling
-        centered = aligned_vertices - input_centroid
-        scaled_aligned = centered * mass_scale_factor
-        
-        # Apply final translation
-        final_aligned = scaled_aligned + target_centroid
-        
-        # Store mass-preserving parameters in the transformation dict
-        transform_params['mass_scale_factor'] = mass_scale_factor
-        transform_params['mass_volume_ratio'] = volume_ratio
-        transform_params['mass_method'] = 'bounding_box'
-    
-    # Update aligned vertices with the mass-preserved version
-    aligned_vertices = final_aligned
-    
-    # Step 5: Update scale factor to include both alignment and mass-preservation
-    total_scale_factor = transform_params['scale_factor'] * mass_scale_factor
-    transform_params['total_scale_factor'] = total_scale_factor
-    
-    # Step 6: Apply all transformations to original mesh to create transformed mesh
-    print("Applying complete transformation to create transformed mesh...")
-    
-    # Extract transformation parameters
-    source_centroid = transform_params['source_centroid']
-    rotation_matrix1 = transform_params['rotation_matrix1']
-    rotation_matrix2 = transform_params['rotation_matrix2']
-    rotation_matrix3 = transform_params['rotation_matrix3']
-    scale_factor = transform_params['scale_factor']
-    
-    # Apply transformation steps to original vertices
-    # 1. Center vertices
-    centered_vertices = original_vertices - source_centroid
-    
-    # 2. Apply rotations
-    rotated_vertices = centered_vertices @ rotation_matrix1.T
-    twice_rotated_vertices = rotated_vertices @ rotation_matrix2.T
-    thrice_rotated_vertices = twice_rotated_vertices @ rotation_matrix3.T
-    
-    # 3. Apply original scaling
-    scaled_vertices = thrice_rotated_vertices * scale_factor
-    
-    # 4. Apply final translation based on alignment method
-    if 'minmax_translation' in transform_params:
-        # Using min-max centroid alignment
-        minmax_translation = transform_params['minmax_translation']
-        intermediate_vertices = scaled_vertices + minmax_translation
-        print(f"Using min-max centroid alignment with translation: {minmax_translation}")
-    elif 'min_values_offset' in transform_params and transform_params['min_values_offset'] is not None:
-        # Using min values alignment
-        min_values_offset = transform_params['min_values_offset']
-        intermediate_vertices = scaled_vertices + min_values_offset
-        print("Using min values alignment")
-    else:
-        # Using central axis alignment
-        if 'central_axis' in transform_params and 'alignment_offset' in transform_params:
-            central_axis = transform_params['central_axis']
-            alignment_offset = transform_params['alignment_offset']
-            offset_vector = alignment_offset * central_axis
-            intermediate_aligned = scaled_vertices + offset_vector
-        else:
-            # If using simplified alignment (just matching centroids)
-            intermediate_aligned = scaled_vertices
-            print("Using simplified centroid alignment")
-        
-        # Apply target centroid translation
-        target_centroid = transform_params['target_centroid']
-        intermediate_vertices = intermediate_aligned + target_centroid
-    
-    # 5. Apply any additional translations
-    if 'translations' in transform_params and transform_params['translations']:
-        print(f"Applying {len(transform_params['translations'])} additional translations")
-        
-        # Apply all translations in order
-        for i, translation in enumerate(transform_params['translations']):
-            translation_vector = translation['vector']
-            print(f"  Translation {i+1}: {translation_vector} (direction: {translation['direction']}, amount: {translation['amount']})")
-            intermediate_vertices = intermediate_vertices + translation_vector
-    
-    # 6. Apply mass-preserving scale transformation
-    intermediate_centroid = np.mean(intermediate_vertices, axis=0)
-    mass_centered = intermediate_vertices - intermediate_centroid
-    mass_scaled = mass_centered * mass_scale_factor
-    transformed_vertices = mass_scaled + 1*target_centroid
-     
-    # Create transformed mesh
-    transformed_mesh = o3d.geometry.TriangleMesh()
-    transformed_mesh.vertices = o3d.utility.Vector3dVector(transformed_vertices)
-    transformed_mesh.triangles = original_mesh.triangles
-    
-    # Copy texture information if available
-    if hasattr(original_mesh, 'triangle_uvs') and len(original_mesh.triangle_uvs) > 0:
-        transformed_mesh.triangle_uvs = original_mesh.triangle_uvs
-    if hasattr(original_mesh, 'triangle_material_ids') and len(original_mesh.triangle_material_ids) > 0:
-        transformed_mesh.triangle_material_ids = original_mesh.triangle_material_ids
-    if hasattr(original_mesh, 'textures') and len(original_mesh.textures) > 0:
-        transformed_mesh.textures = original_mesh.textures
-    
-    # Apply colors
-    if has_colors:
-        # Use original colors
-        transformed_mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
-    
-    # Compute normals
-    transformed_mesh.compute_vertex_normals()
-    
-    if has_colors == False:
-        # If no colors, set to gray
-        original_colors = transformed_mesh.paint_uniform_color([0.5, 0.5, 0.5])
-     
-    ## move aligned_vertices to transformed mesh vertices so that the key point detection from the mesh matches with the aligned vertices
-    aligned_vertices = downsample_original_vertices(transformed_mesh,config,input_count,target_count)
-
-
-    print()
-    return aligned_vertices, original_vertices, original_colors,transformed_mesh, faces, transform_params
-
 
 
 def apply_inverse_transformation(vertices, transform_params, transform_UI = False):
@@ -2333,8 +2000,10 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
     transformed_vertices = vertices.copy()
     
 
-    # Step 1: Undo UI transformation. Forward UI order is scale -> rotation -> translation.
-    if transform_UI is not False:
+    # Forward manual order is base transform first, then UI transform.
+    # Inverse order must therefore be UI inverse first, then base inverse.
+    # Forward UI order is scale -> rotation -> translation.
+    if transform_UI not in (False, None):
         # Extract transformation parameters
         ui_params = transform_UI
 
@@ -2342,9 +2011,12 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
         if 'translation' in ui_params and any(t != 0 for t in ui_params['translation']):
             transformed_vertices -= np.array(ui_params['translation'])
 
-        # Forward rotation/scaling are centered before translation, so compute centroid
-        # after undoing translation.
-        centroid = np.mean(transformed_vertices, axis=0)
+        # Forward UI rotation/scaling are centered on the mesh centroid used
+        # when applying transformation_UI. Reuse that same centroid for joints.
+        if 'centroid' in ui_params:
+            centroid = np.asarray(ui_params['centroid'], dtype=transformed_vertices.dtype)
+        else:
+            centroid = np.mean(transformed_vertices, axis=0)
 
         # 2. Inverse of rotation
         if 'rotation' in ui_params and any(r != 0 for r in ui_params['rotation']):
@@ -2383,6 +2055,11 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
 
         print("UI transformation inversions applied.")
 
+
+    if transform_params is None:
+        if is_tensor:
+            return torch.tensor(transformed_vertices, device=device)
+        return transformed_vertices
 
     ### Step 2: Inverse of transformation due to automatic alignment
     # Extract transformation parameters
@@ -2552,6 +2229,7 @@ def apply_transformation_to_mesh_UI(config,mesh, transformation,target_count=100
     
     # Calculate centroid once for use in rotation and scaling
     centroid = np.mean(vertices, axis=0)
+    transformation['centroid'] = centroid
     
     # Initialize transformed vertices with original
     transformed_vertices = vertices.copy()
@@ -2767,9 +2445,16 @@ def _downsample_mass_preservation_alignment_vertices(original_vertices, config, 
 
 def _calculate_mass_preservation_transform_params(downsampled_for_alignment, smpl_vertices):
     print("Calculating alignment parameters...")
-    aligned_vertices_temp, transform_params = align_and_get_transform(
-        downsampled_for_alignment, smpl_vertices
-    )
+    alignment_mode = 'full'  # Change to 'full' for full alignment, 'first_third' for faster partial alignment
+
+    if alignment_mode == 'full':
+        aligned_vertices_temp, transform_params = align_and_get_transform(
+            downsampled_for_alignment, smpl_vertices
+        )
+    else:
+        aligned_vertices_temp, transform_params = align_first_third_and_get_transform(
+            downsampled_for_alignment, smpl_vertices
+        )
 
     print("Skipping mass-preserving scaling after unit normalization.")
     transform_params['mass_scale_factor'] = 1.0
@@ -2865,7 +2550,7 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, 
     # recalculating source centroid 
     transform_params ['source_centroid']=  np.mean(original_vertices,axis=0)
 
-    print("Pipeline completed successfully!")
+    print("transformation of input to smpl complete. returning results.")
     return aligned_vertices, original_vertices, original_colors, transformed_mesh, original_faces, transform_params
 
 
@@ -3476,6 +3161,138 @@ def align_and_get_transform(source_points, target_points):
         'minmax_translation': minmax_translation
     }
     
+    return np.asarray(final_aligned_points), transform_params
+
+
+def align_first_third_and_get_transform(source_points, target_points):
+    """
+    Test alignment variant: align first and third PCA axes, not first and second.
+    Keeps the same transform_params keys as align_and_get_transform.
+    """
+    source_points = np.asarray(source_points)
+    target_points = np.asarray(target_points)
+
+    source_centroid = np.mean(source_points, axis=0)
+    target_centroid = np.mean(target_points, axis=0)
+
+    source_centered = source_points - source_centroid
+    target_centered = target_points - target_centroid
+
+    source_cov = np.cov(source_centered, rowvar=False)
+    target_cov = np.cov(target_centered, rowvar=False)
+
+    source_eigenvalues, source_eigenvectors = np.linalg.eigh(source_cov)
+    target_eigenvalues, target_eigenvectors = np.linalg.eigh(target_cov)
+
+    source_idx = np.argsort(source_eigenvalues)[::-1]
+    source_eigenvectors = source_eigenvectors[:, source_idx]
+
+    target_idx = np.argsort(target_eigenvalues)[::-1]
+    target_eigenvectors = target_eigenvectors[:, target_idx]
+
+    source_axes = source_eigenvectors.T
+    target_axes = target_eigenvectors.T
+
+    source_axis1 = source_axes[0] / np.linalg.norm(source_axes[0])
+    target_axis1 = target_axes[0] / np.linalg.norm(target_axes[0])
+
+    rotation_axis1 = np.cross(source_axis1, target_axis1)
+    if np.linalg.norm(rotation_axis1) < 1e-10:
+        if np.dot(source_axis1, target_axis1) < 0:
+            if abs(source_axis1[0]) < abs(source_axis1[1]):
+                perp = np.array([0, source_axis1[2], -source_axis1[1]])
+            else:
+                perp = np.array([source_axis1[2], 0, -source_axis1[0]])
+            rotation_axis1 = perp / np.linalg.norm(perp)
+            angle1 = np.pi
+        else:
+            rotation_axis1 = np.array([1, 0, 0])
+            angle1 = 0
+    else:
+        rotation_axis1 = rotation_axis1 / np.linalg.norm(rotation_axis1)
+        cos_angle = np.dot(source_axis1, target_axis1)
+        angle1 = np.arccos(np.clip(cos_angle, -1.0, 1.0))
+
+    K1 = np.array([
+        [0, -rotation_axis1[2], rotation_axis1[1]],
+        [rotation_axis1[2], 0, -rotation_axis1[0]],
+        [-rotation_axis1[1], rotation_axis1[0], 0]
+    ])
+    rotation_matrix1 = np.eye(3) + np.sin(angle1) * K1 + (1 - np.cos(angle1)) * (K1 @ K1)
+    rotated_source = source_centered @ rotation_matrix1.T
+
+    temp_cov = np.cov(rotated_source, rowvar=False)
+    temp_eigenvalues, temp_eigenvectors = np.linalg.eigh(temp_cov)
+    temp_idx = np.argsort(temp_eigenvalues)[::-1]
+    temp_eigenvectors = temp_eigenvectors[:, temp_idx]
+    rotated_source_axes = temp_eigenvectors.T
+
+    source_axis3 = rotated_source_axes[2] / np.linalg.norm(rotated_source_axes[2])
+    target_axis3 = target_axes[2] / np.linalg.norm(target_axes[2])
+
+    source_axis3 = source_axis3 - np.dot(source_axis3, target_axis1) * target_axis1
+    source_axis3 = source_axis3 / np.linalg.norm(source_axis3)
+
+    target_axis3 = target_axis3 - np.dot(target_axis3, target_axis1) * target_axis1
+    target_axis3 = target_axis3 / np.linalg.norm(target_axis3)
+
+    cos_angle2 = np.dot(source_axis3, target_axis3)
+    angle2 = np.arccos(np.clip(cos_angle2, -1.0, 1.0))
+
+    cross_prod = np.cross(source_axis3, target_axis3)
+    if np.dot(cross_prod, target_axis1) < 0:
+        angle2 = -angle2
+
+    K2 = np.array([
+        [0, -target_axis1[2], target_axis1[1]],
+        [target_axis1[2], 0, -target_axis1[0]],
+        [-target_axis1[1], target_axis1[0], 0]
+    ])
+    rotation_matrix2 = np.eye(3) + np.sin(angle2) * K2 + (1 - np.cos(angle2)) * (K2 @ K2)
+    twice_rotated_source = rotated_source @ rotation_matrix2.T
+
+    rotation_matrix3 = np.eye(3)
+    thrice_rotated_source = twice_rotated_source
+    print("Using first-third PCA alignment (no additional third-axis flip)")
+
+    central_axis = target_eigenvectors[:, 0]
+
+    scale_factor = 1.0
+    print(f"Height scaling factor disabled after unit normalization: {scale_factor:.4f}")
+
+    scaled_source = thrice_rotated_source * scale_factor
+    target_original = target_centered + target_centroid
+
+    source_min = np.min(scaled_source, axis=0)
+    source_max = np.max(scaled_source, axis=0)
+    target_min = np.min(target_original, axis=0)
+    target_max = np.max(target_original, axis=0)
+
+    source_minmax_centroid = (source_min + source_max) / 2
+    target_minmax_centroid = (target_min + target_max) / 2
+
+    print(f"Source min-max centroid: {source_minmax_centroid}")
+    print(f"Target min-max centroid: {target_minmax_centroid}")
+
+    minmax_translation = target_minmax_centroid - source_minmax_centroid
+    print(f"Min-max centroid translation: {minmax_translation}")
+
+    final_aligned_points = scaled_source + minmax_translation
+
+    transform_params = {
+        'source_centroid': source_centroid,
+        'target_centroid': target_centroid,
+        'rotation_matrix1': rotation_matrix1,
+        'rotation_matrix2': rotation_matrix2,
+        'rotation_matrix3': rotation_matrix3,
+        'scale_factor': scale_factor,
+        'central_axis': central_axis,
+        'source_minmax_centroid': source_minmax_centroid,
+        'target_minmax_centroid': target_minmax_centroid,
+        'minmax_translation': minmax_translation,
+        'alignment_axis_mode': 'first_third'
+    }
+
     return np.asarray(final_aligned_points), transform_params
 
 import numpy as np
@@ -6567,7 +6384,7 @@ def translate_landmarks_to_pointcloud_centroid_with_z_align(combined_landmarks, 
 
 
 def visualize_3d_landmarks_and_pointcloud(point_cloud_vertices, combined_landmarks, confidence_threshold=0.1, 
-                                         figsize=(12, 10), point_alpha=0.9, save_path=None):
+                                         figsize=(12, 10), point_alpha=0.9, save_path=None, title =None):
     """
     Visualize only the 3D view of the point cloud and combined landmarks with skeleton.
     
@@ -6642,6 +6459,8 @@ def visualize_3d_landmarks_and_pointcloud(point_cloud_vertices, combined_landmar
     
     # Create figure with only 3D view
     fig = plt.figure(figsize=figsize)
+    if title is not None:
+        fig.suptitle(title, fontsize=16)
     ax = fig.add_subplot(111, projection='3d')
     
     # Set title and labels
