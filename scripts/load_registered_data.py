@@ -65,11 +65,7 @@ def main():
     
     # we first load the quantities in the smpl coordinate system, and then we will transform them to the original coordinate system using the transformation obtained from the UI.
     
-    smpl_parameters = torch.load(config.parameter_file, map_location=comp_device)
-    smpl_parameters = {
-        key: value.to(comp_device) if torch.is_tensor(value) else value
-        for key, value in smpl_parameters.items()
-    }
+    smpl_parameters = load_body_parameters_pt(config.parameter_file, comp_device)
     
     print("################################")
     print("smpl parameters loaded from ", config.parameter_file)

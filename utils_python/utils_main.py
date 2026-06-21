@@ -578,6 +578,18 @@ def load_body_model(config):
     return body_model, faces
 
 
+def load_body_parameters_pt(parameter_path, device=None):
+    """
+    Load saved SMPL body parameters safely across CPU, CUDA, and MPS.
+    """
+    device = device or comp_device
+    body_params = torch.load(parameter_path, map_location='cpu')
+    return {
+        key: value.detach().clone().to(device) if torch.is_tensor(value) else value
+        for key, value in body_params.items()
+    }
+
+
 def _load_betas(amass_betas, num_betas, device):
     """
     Load betas from AMASS data, zero-padding or truncating to match num_betas.
@@ -664,7 +676,7 @@ def load_custom_parameters(config):
     dmpl_fname = osp.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
     
     ## load the MRI pose 
-    body_params = torch.load('../support_data/MRI_pose.pt')
+    body_params = load_body_parameters_pt('../support_data/MRI_pose.pt', comp_device)
     config.num_betas = body_params['betas'].shape[1]
     config.num_dmpls = body_params['dmpls'].shape[1]
 
@@ -2554,139 +2566,160 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, 
     return aligned_vertices, original_vertices, original_colors, transformed_mesh, original_faces, transform_params
 
 
-def load_and_apply_transformation(config, smpl_vertices, transformation, target_count=10000):
+def load_transformation_json(transformation):
+    """Load a saved transformation JSON path, or pass through an existing dict."""
+    import json
+    import os
+
+    if transformation in (False, None):
+        return False
+    if isinstance(transformation, dict):
+        return dict(transformation)
+    if isinstance(transformation, (str, os.PathLike)):
+        with open(transformation, 'r') as f:
+            return json.load(f)
+    raise TypeError(f"Unsupported transformation type: {type(transformation)}")
+
+
+def load_and_apply_transformation(config, smpl_vertices, custom_transformation, custom_transformation_UI, target_count=10000):
     """
     Optimized version that eliminates redundant downsampling operations.
-    
+
     Pipeline:
     1. Load original mesh (high resolution)
-    2. Downsample once for alignment calculation 
+    2. Downsample once for alignment calculation
     3. Calculate alignment parameters using downsampled data
     4. Apply transformation to original high-res mesh
     5. Downsample the transformed mesh to get final aligned vertices
-    
+
     Args:
         config: Configuration object
         smpl_vertices: Vertices of the SMPL mesh for alignment
-        
+
     Returns:
         aligned_input_vertices: Final downsampled aligned vertices
         original_vertices: Original untransformed vertices
         transformed_mesh: Open3D mesh object with all transformations applied
         transformation_params: Combined transformation parameters
     """
-    import open3d as o3d
     import numpy as np
-    from scipy.spatial import ConvexHull
-    
-    print(f"Loading mesh file: {config.obj_file}")
-    
-    # Step 1: Load original mesh (high resolution)
-    extension = config.obj_file.split('.')[-1].lower()
-    
-    if extension in ['obj', 'ply', 'stl', 'off', 'gltf', 'glb']:
-        original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
-        original_vertices = np.asarray(original_mesh.vertices)
-        original_faces = np.asarray(original_mesh.triangles)
-        
-        # Handle colors
-        has_colors = original_mesh.has_vertex_colors()
-        if has_colors:
-            print(f"Original {extension} mesh has vertex colors - these will be preserved")
-            original_colors = np.asarray(original_mesh.vertex_colors)
-        else:
-            print(f"Original {extension} mesh does not have vertex colors")
-            original_colors = None
-    else:
-        raise ValueError(f"Unsupported file format: {extension}")
 
-    input_count = len(original_vertices)
     target_count = target_count or 10000  ## we register against downsampled version first for a faster optimization. So instead of working with the 1 million vertices, we will work with a smaller set for the alignment and transformation calculation. After we get the transformation parameters, we will apply it to the original high resolution mesh and then downsample it to get the final aligned vertices.
 
-    print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
-    
-    # Step 2: Downsample ONCE for alignment calculation (if needed)
-    # Only downsample if the mesh is significantly larger than the target count (>15000 vertices).
-    # Meshes close to the target count (e.g. ~10k-15k) are used as-is to preserve resolution.
-    if input_count > target_count and input_count > 15000:
-        print("Downsampling for alignment calculation...")
-        downsampled_for_alignment = downsample_original_vertices(
-            original_vertices, config, input_count, target_count
-        )
-    else:
-        print(f"Skipping downsampling (input_count={input_count} not significantly above target={target_count})")
-        downsampled_for_alignment = original_vertices.copy()
-    
-    # Step 3: Calculate alignment parameters using downsampled data
-    print("Calculating alignment parameters...")
-    aligned_vertices_temp, transform_params = align_and_get_transform(
-        downsampled_for_alignment, smpl_vertices
+    original_mesh, original_vertices, original_faces, original_colors = _load_mass_preservation_input_mesh(config)
+    original_mesh, original_vertices, detected_unit, unit_scale_to_meters = _convert_mass_preservation_mesh_to_meters(
+        original_mesh, original_vertices
     )
-    
-    # Step 4: Apply mass-preserving scaling calculation
-    print("Calculating mass-preserving scaling...")
-    try:
-        input_hull = ConvexHull(aligned_vertices_temp)
-        target_hull = ConvexHull(smpl_vertices)
-        
-        volume_ratio = target_hull.volume / input_hull.volume
-        mass_scale_factor = volume_ratio ** (1/3)
-        print(f"Volume-preserving scale factor: {mass_scale_factor:.4f}")
-        
-        # Store mass-preserving parameters
-        transform_params['mass_scale_factor'] = mass_scale_factor
-        transform_params['mass_volume_ratio'] = volume_ratio
-        
-    except Exception as e:
-        print(f"Convex hull calculation failed: {e}, using bounding box method")
-        
-        # Fallback to bounding box method
-        input_volume = np.prod(np.max(aligned_vertices_temp, axis=0) - np.min(aligned_vertices_temp, axis=0))
-        target_volume = np.prod(np.max(smpl_vertices, axis=0) - np.min(smpl_vertices, axis=0))
-        
-        volume_ratio = target_volume / input_volume
-        mass_scale_factor = volume_ratio ** (1/3)
-        
-        transform_params['mass_scale_factor'] = mass_scale_factor
-        transform_params['mass_volume_ratio'] = volume_ratio
-        transform_params['mass_method'] = 'bounding_box'
-    
-    # Step 5: Apply ALL transformations to original high-resolution mesh
-    print("Applying complete transformation to high-resolution mesh...")
-    transformed_vertices = apply_full_transformation(original_vertices, transform_params, smpl_vertices)
-    
-    # Step 6: Create transformed mesh with high resolution
+
+    transform_params = load_transformation_json(custom_transformation)
+    transform_UI = load_transformation_json(custom_transformation_UI)
+
+    if transform_params is False:
+        raise ValueError("custom_transformation must be provided for load_and_apply_transformation")
+
+    transform_params['detected_unit'] = detected_unit
+    transform_params['unit_scale_to_meters'] = unit_scale_to_meters
+
+    transformed_vertices = apply_transformation_to_vertices(
+        original_vertices, transform_params, transform_UI
+    )
+
     transformed_mesh = o3d.geometry.TriangleMesh()
     transformed_mesh.vertices = o3d.utility.Vector3dVector(transformed_vertices)
     transformed_mesh.triangles = original_mesh.triangles
-    
-    # Copy all mesh properties
     copy_mesh_properties(original_mesh, transformed_mesh, original_colors)
-    
-    # Step 7: Final downsample of transformed mesh to get aligned vertices
-    # Only downsample if the mesh is significantly larger than the target count (>15000 vertices).
-    print("Final downsampling of transformed mesh...")
 
-    num_original_vertices = len(transformed_vertices)   ## number of vertices in the original mesh
+    aligned_vertices, num_original_vertices = _downsample_mass_preserved_transformed_mesh(
+        transformed_mesh, transformed_vertices, config, target_count
+    )
 
-    if num_original_vertices > target_count and num_original_vertices > 15000:
-        aligned_vertices = downsample_original_vertices(
-            transformed_mesh, config, num_original_vertices, target_count
-        )
-    else:
-        print(f"Skipping final downsampling (input_count={num_original_vertices} not significantly above target={target_count})")
-        aligned_vertices = np.asarray(transformed_mesh.vertices)
-    
-    ## if the original mesh is too dense, we dont need faces for creating solid images. so we will pass none in that case 
-    if  num_original_vertices > 30000:
+    if num_original_vertices > 30000:
         original_faces = None
-     
 
-    # recalculating source centroid 
-    transform_params ['source_centroid']=  np.mean(original_vertices,axis=0)
-
-    print("Pipeline completed successfully!")
     return aligned_vertices, original_vertices, original_colors, transformed_mesh, original_faces, transform_params
+
+
+def apply_transformation_to_vertices(vertices, transform_params=None, transform_UI=False):
+    """
+    Apply saved base transformation first, then optional UI transformation.
+    """
+    import numpy as np
+
+    transformed_vertices = np.asarray(vertices).copy()
+
+    if transform_params is not None:
+        source_centroid = np.asarray(transform_params['source_centroid'])
+        rotation_matrix1 = np.asarray(transform_params['rotation_matrix1'])
+        rotation_matrix2 = np.asarray(transform_params['rotation_matrix2'])
+        rotation_matrix3 = np.asarray(transform_params['rotation_matrix3'])
+        scale_factor = transform_params.get('scale_factor', 1.0)
+        mass_scale_factor = transform_params.get('mass_scale_factor', 1.0)
+        target_centroid = np.asarray(transform_params.get('target_centroid', np.mean(transformed_vertices, axis=0)))
+
+        transformed_vertices = transformed_vertices - source_centroid
+        transformed_vertices = transformed_vertices @ rotation_matrix1.T @ rotation_matrix2.T @ rotation_matrix3.T
+        transformed_vertices = transformed_vertices * scale_factor
+
+        if 'minmax_translation' in transform_params:
+            transformed_vertices = transformed_vertices + np.asarray(transform_params['minmax_translation'])
+        elif 'min_values_offset' in transform_params and transform_params['min_values_offset'] is not None:
+            transformed_vertices = transformed_vertices + np.asarray(transform_params['min_values_offset'])
+        else:
+            if 'central_axis' in transform_params and 'alignment_offset' in transform_params:
+                offset_vector = transform_params['alignment_offset'] * np.asarray(transform_params['central_axis'])
+                transformed_vertices = transformed_vertices + offset_vector + target_centroid
+            else:
+                transformed_vertices = transformed_vertices + target_centroid
+
+        if 'translations' in transform_params and transform_params['translations']:
+            for translation in transform_params['translations']:
+                transformed_vertices = transformed_vertices + np.asarray(translation['vector'])
+
+        intermediate_centroid = np.mean(transformed_vertices, axis=0)
+        transformed_vertices = (
+            (transformed_vertices - intermediate_centroid) * mass_scale_factor
+            + target_centroid
+        )
+
+    if transform_UI not in (False, None):
+        ui_params = transform_UI
+        centroid = np.asarray(
+            ui_params.get('centroid', np.mean(transformed_vertices, axis=0)),
+            dtype=transformed_vertices.dtype,
+        )
+
+        if 'scale' in ui_params and ui_params['scale'] != 1.0:
+            transformed_vertices = (
+                (transformed_vertices - centroid) * ui_params['scale'] + centroid
+            )
+
+        if 'rotation' in ui_params and any(r != 0 for r in ui_params['rotation']):
+            rotation = ui_params['rotation']
+            rx = np.array([
+                [1, 0, 0],
+                [0, np.cos(rotation[0]), -np.sin(rotation[0])],
+                [0, np.sin(rotation[0]), np.cos(rotation[0])]
+            ])
+            ry = np.array([
+                [np.cos(rotation[1]), 0, np.sin(rotation[1])],
+                [0, 1, 0],
+                [-np.sin(rotation[1]), 0, np.cos(rotation[1])]
+            ])
+            rz = np.array([
+                [np.cos(rotation[2]), -np.sin(rotation[2]), 0],
+                [np.sin(rotation[2]), np.cos(rotation[2]), 0],
+                [0, 0, 1]
+            ])
+            rotation_matrix = rz @ ry @ rx
+            transformed_vertices = (
+                (transformed_vertices - centroid) @ rotation_matrix.T + centroid
+            )
+
+        if 'translation' in ui_params and any(t != 0 for t in ui_params['translation']):
+            transformed_vertices = transformed_vertices + np.asarray(ui_params['translation'])
+
+    return transformed_vertices
+
 
 def apply_full_transformation(vertices, transform_params, smpl_vertices):
     """

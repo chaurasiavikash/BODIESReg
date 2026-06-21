@@ -22,12 +22,12 @@ from utils_python.utils_main import *
 # ──────────────────────────────────────────────────────────────────────────────
 
 # Body model type
-MODEL_NAME = 'smpl'  # Options: 'smpl', 'smplx', 'smplh'
+MODEL_NAME = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
 # Paths (adjust to your dataset)
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
-OBJ_FILE_NAME = "s04_HoldingHands_3_person1_frame0.obj"  # Example OBJ file name (without path)
+OBJ_FILE_NAME = "s03_Kick_17_person0_frame0.obj"  # Example OBJ file name (without path)
 GENDER = "neutral"
 MODE = "auto"  # 'auto' for automatic registration, 'manual' for step-by-step control
 # Pipeline settings
@@ -35,8 +35,11 @@ VERBOSE =  True  # Show intermediate steps
 NUM_ITERATIONS = 200  # Step 6 total registration iterations
 NUM_ADAM_ITERATIONS = 100  # Remaining Step 6 iterations use LBFGS
 FINE_TUNE_ITERATIONS = 100  # Step 8 correspondence fine-tuning iterations
+
 DOWNSAMPLING = None  # Point count (None = no downsampling)
-CUSTOM_PARAMETERS =  "./results/s04_HoldingHands_3_person1_frame0/parameters_backup.pt"  # Set to True to run custom pose creation instead of full pipeline
+CUSTOM_PARAMETERS =  "./results/s03_Kick_17_person0_frame0/parameters.pt"  # Set to True to run custom pose creation instead of full pipeline
+CUSTOM_TRANSFORMATION = "./results/s03_Kick_17_person0_frame0/transformation.json"  # Set to True to run custom transformation instead of full pipeline
+CUSTOM_TRANSFORMATION_UI = None  # "./results/s03_Kick_17_person0_frame0/transformation_UI.json"  # Set to True to run custom transformation UI instead of full pipeline
  
 config = Config(
         obj_file_name=OBJ_FILE_NAME,
@@ -58,7 +61,9 @@ def main():
         adam_iterations=NUM_ADAM_ITERATIONS,
         lbfgs_iterations=max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS),
         fine_tune_iterations=FINE_TUNE_ITERATIONS,
-        custom_parameters=CUSTOM_PARAMETERS
+        custom_parameters=CUSTOM_PARAMETERS,
+        custom_transformation=CUSTOM_TRANSFORMATION,
+        custom_transformation_UI=CUSTOM_TRANSFORMATION_UI
     )
 
 
@@ -157,7 +162,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     bm, faces = load_body_model(config)
     if custom_parameters is not None:
         print(f"Loading custom parameters from {custom_parameters}")
-        body_params = torch.load(custom_parameters)
+        body_params = load_body_parameters_pt(custom_parameters, comp_device)
         body_output = bm(**body_params)
         smpl_vertices  = body_output.v[0].cpu().numpy()
     else:    
@@ -171,19 +176,21 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     print("################################")
     
 
-    if custom_transformation is not None:
+    if custom_transformation is not None or custom_transformation_UI is not None:
         print("Applying custom transformation to input mesh")
-        aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = load_and_apply_transformation(config, smpl_vertices, custom_transformation, custom_transformation_UI, target_count=active_downsampling or 10000)
+        transformation = load_transformation_json(custom_transformation)
+        transformation_UI = load_transformation_json(custom_transformation_UI)
+        aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = load_and_apply_transformation(config, smpl_vertices, transformation, transformation_UI, target_count=active_downsampling or 10000)
     else:
         aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation =  load_align_and_transform_mesh_with_mass_preservation(
             config,
             smpl_vertices,
             target_count=active_downsampling or 10000
         )
+        transformation_UI = False
  
    
     visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
-    transformation_UI = False
     manual_correspondences = None
 
     # ─── Step 3-5: Pose estimation (mode-specific) ──────────────────────────

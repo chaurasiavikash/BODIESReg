@@ -27,14 +27,17 @@ INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
 OBJ_FILE_NAME = "s03_Kick_17_person0_frame0.obj"  # Example OBJ file name (without path)
 GENDER = "neutral"
-MODE = "manual"  # 'auto' for automatic registration, 'manual' for step-by-step control
+MODE = "auto"  # 'auto' for automatic registration, 'manual' for step-by-step control
 # Pipeline settings
-VERBOSE =False # Show intermediate steps
+VERBOSE =  True  # Show intermediate steps
 NUM_ITERATIONS = 300  # Step 6 total registration iterations
 NUM_ADAM_ITERATIONS = 100  # Remaining Step 6 iterations use LBFGS
 FINE_TUNE_ITERATIONS = 100  # Step 8 correspondence fine-tuning iterations
 DOWNSAMPLING = None  # Point count (None = no downsampling)
-CUSTOM_PARAMETERS = None  # Set to True to run custom pose creation instead of full pipeline
+ 
+CUSTOM_PARAMETERS =  "./results/s03_Kick_17_person0_frame0/parameters.pt"  # Set to True to run custom pose creation instead of full pipeline
+CUSTOM_TRANSFORMATION = "./results/s03_Kick_17_person0_frame0/transformation.json"  # Set to True to run custom transformation instead of full pipeline
+CUSTOM_TRANSFORMATION_UI = None  # "./results/s03_Kick_17_person0_frame0/transformation_UI.json"  # Set to True to run custom transformation UI instead of full pipeline
  
 if MODE == "manual" and "FASTREG_DEVICE" not in os.environ:
     os.environ["FASTREG_DEVICE"] = "cpu"
@@ -59,7 +62,7 @@ config = Config(
 def main():
     # Load config
   
-     
+    print("################################")
     # Run pipeline in manual mode
     run_pipeline(
         mode=MODE,
@@ -69,7 +72,9 @@ def main():
         adam_iterations=NUM_ADAM_ITERATIONS,
         lbfgs_iterations=max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS),
         fine_tune_iterations=FINE_TUNE_ITERATIONS,
-        downsampling=DOWNSAMPLING
+        custom_parameters=CUSTOM_PARAMETERS,
+        custom_transformation=CUSTOM_TRANSFORMATION,
+        custom_transformation_UI=CUSTOM_TRANSFORMATION_UI
     )
 
 
