@@ -1220,7 +1220,8 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
                 weight = param_weights.get(param_name, 1.0)
                 reg_loss = reg_loss + torch.norm(param - initial_params[param_name]) * weight
 
-        reg_loss_weight = 0   # for no pose aware initialization
+        reg_loss_weight = 0.001   # use 0 for no pose aware initialization
+
         loss = base_loss + reg_loss * reg_loss_weight
         return loss, base_loss, reg_loss
 
@@ -2688,42 +2689,18 @@ def scale_vertices_using_bounding_box(input_vertices, target_vertices):
     
     return scaled_vertices
 
-def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, target_count=10000):
-    """
-    Optimized version that eliminates redundant downsampling operations.
-    
-    Pipeline:
-    1. Load original mesh (high resolution)
-    2. Downsample once for alignment calculation 
-    3. Calculate alignment parameters using downsampled data
-    4. Apply transformation to original high-res mesh
-    5. Downsample the transformed mesh to get final aligned vertices
-    
-    Args:
-        config: Configuration object
-        smpl_vertices: Vertices of the SMPL mesh for alignment
-        
-    Returns:
-        aligned_input_vertices: Final downsampled aligned vertices
-        original_vertices: Original untransformed vertices
-        transformed_mesh: Open3D mesh object with all transformations applied
-        transformation_params: Combined transformation parameters
-    """
+def _load_mass_preservation_input_mesh(config):
     import open3d as o3d
     import numpy as np
-    from scipy.spatial import ConvexHull
-    
+
     print(f"Loading mesh file: {config.obj_file}")
-    
-    # Step 1: Load original mesh (high resolution)
     extension = config.obj_file.split('.')[-1].lower()
-    
+
     if extension in ['obj', 'ply', 'stl', 'off', 'gltf', 'glb']:
         original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
         original_vertices = np.asarray(original_mesh.vertices)
         original_faces = np.asarray(original_mesh.triangles)
-        
-        # Handle colors
+
         has_colors = original_mesh.has_vertex_colors()
         if has_colors:
             print(f"Original {extension} mesh has vertex colors - these will be preserved")
@@ -2734,87 +2711,156 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, 
     else:
         raise ValueError(f"Unsupported file format: {extension}")
 
-    input_count = len(original_vertices)
-    target_count = target_count or 10000  ## we register against downsampled version first for a faster optimization. So instead of working with the 1 million vertices, we will work with a smaller set for the alignment and transformation calculation. After we get the transformation parameters, we will apply it to the original high resolution mesh and then downsample it to get the final aligned vertices.
+    return original_mesh, original_vertices, original_faces, original_colors
 
+
+def detect_mesh_unit_and_scale_to_meters(vertices):
+    """
+    Detect common scan units from robust body extent and return conversion to meters.
+    """
+    import numpy as np
+
+    robust_min = np.percentile(vertices, 1, axis=0)
+    robust_max = np.percentile(vertices, 99, axis=0)
+    robust_extent = robust_max - robust_min
+    max_extent = float(np.max(robust_extent))
+
+    if max_extent > 100:
+        detected_unit = "mm"
+        unit_scale_to_meters = 0.001
+    elif max_extent > 10:
+        detected_unit = "cm"
+        unit_scale_to_meters = 0.01
+    else:
+        detected_unit = "m"
+        unit_scale_to_meters = 1.0
+
+    print(f"Detected scan unit: {detected_unit} (scale to meters: {unit_scale_to_meters})")
+    print(f"Robust scan extent before unit conversion: {robust_extent}")
+    return detected_unit, unit_scale_to_meters
+
+
+def _convert_mass_preservation_mesh_to_meters(original_mesh, original_vertices):
+    import open3d as o3d
+
+    detected_unit, unit_scale_to_meters = detect_mesh_unit_and_scale_to_meters(original_vertices)
+    if unit_scale_to_meters != 1.0:
+        original_vertices = original_vertices * unit_scale_to_meters
+        original_mesh.vertices = o3d.utility.Vector3dVector(original_vertices)
+
+    return original_mesh, original_vertices, detected_unit, unit_scale_to_meters
+
+
+def _downsample_mass_preservation_alignment_vertices(original_vertices, config, target_count):
+    input_count = len(original_vertices)
     print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
-    
-    # Step 2: Downsample ONCE for alignment calculation (if needed)
-    # Only downsample if the mesh is significantly larger than the target count (>15000 vertices).
-    # Meshes close to the target count (e.g. ~10k-15k) are used as-is to preserve resolution.
+
     if input_count > target_count and input_count > 15000:
         print("Downsampling for alignment calculation...")
-        downsampled_for_alignment = downsample_original_vertices(
+        return downsample_original_vertices(
             original_vertices, config, input_count, target_count
         )
-    else:
-        print(f"Skipping downsampling (input_count={input_count} not significantly above target={target_count})")
-        downsampled_for_alignment = original_vertices.copy()
-    
-    # Step 3: Calculate alignment parameters using downsampled data
+
+    print(f"Skipping downsampling (input_count={input_count} not significantly above target={target_count})")
+    return original_vertices.copy()
+
+
+def _calculate_mass_preservation_transform_params(downsampled_for_alignment, smpl_vertices):
     print("Calculating alignment parameters...")
     aligned_vertices_temp, transform_params = align_and_get_transform(
         downsampled_for_alignment, smpl_vertices
     )
-    
-    # Step 4: Apply mass-preserving scaling calculation
-    print("Calculating mass-preserving scaling...")
-    try:
-        input_hull = ConvexHull(aligned_vertices_temp)
-        target_hull = ConvexHull(smpl_vertices)
-        
-        volume_ratio = target_hull.volume / input_hull.volume
-        mass_scale_factor = volume_ratio ** (1/3)
-        print(f"Volume-preserving scale factor: {mass_scale_factor:.4f}")
-        
-        # Store mass-preserving parameters
-        transform_params['mass_scale_factor'] = mass_scale_factor
-        transform_params['mass_volume_ratio'] = volume_ratio
-        
-    except Exception as e:
-        print(f"Convex hull calculation failed: {e}, using bounding box method")
-        
-        # Fallback to bounding box method
-        input_volume = np.prod(np.max(aligned_vertices_temp, axis=0) - np.min(aligned_vertices_temp, axis=0))
-        target_volume = np.prod(np.max(smpl_vertices, axis=0) - np.min(smpl_vertices, axis=0))
-        
-        volume_ratio = target_volume / input_volume
-        mass_scale_factor = volume_ratio ** (1/3)
-        
-        transform_params['mass_scale_factor'] = mass_scale_factor
-        transform_params['mass_volume_ratio'] = volume_ratio
-        transform_params['mass_method'] = 'bounding_box'
-    
-    # Step 5: Apply ALL transformations to original high-resolution mesh
+
+    print("Skipping mass-preserving scaling after unit normalization.")
+    transform_params['mass_scale_factor'] = 1.0
+    transform_params['mass_volume_ratio'] = 1.0
+    transform_params['mass_method'] = 'unit_normalized_identity'
+
+    return transform_params
+
+
+def _build_mass_preserved_transformed_mesh(original_mesh, original_vertices, original_colors,
+                                           transform_params, smpl_vertices):
+    import open3d as o3d
+
     print("Applying complete transformation to high-resolution mesh...")
     transformed_vertices = apply_full_transformation(original_vertices, transform_params, smpl_vertices)
-    
-    # Step 6: Create transformed mesh with high resolution
+
     transformed_mesh = o3d.geometry.TriangleMesh()
     transformed_mesh.vertices = o3d.utility.Vector3dVector(transformed_vertices)
     transformed_mesh.triangles = original_mesh.triangles
-    
-    # Copy all mesh properties
     copy_mesh_properties(original_mesh, transformed_mesh, original_colors)
-    
-    # Step 7: Final downsample of transformed mesh to get aligned vertices
-    # Only downsample if the mesh is significantly larger than the target count (>15000 vertices).
-    print("Final downsampling of transformed mesh...")
 
+    return transformed_mesh, transformed_vertices
+
+
+def _downsample_mass_preserved_transformed_mesh(transformed_mesh, transformed_vertices,
+                                                config, target_count):
+    import numpy as np
+
+    print("Final downsampling of transformed mesh...")
     num_original_vertices = len(transformed_vertices)   ## number of vertices in the original mesh
 
     if num_original_vertices > target_count and num_original_vertices > 15000:
-        aligned_vertices = downsample_original_vertices(
+        return downsample_original_vertices(
             transformed_mesh, config, num_original_vertices, target_count
-        )
-    else:
-        print(f"Skipping final downsampling (input_count={num_original_vertices} not significantly above target={target_count})")
-        aligned_vertices = np.asarray(transformed_mesh.vertices)
-    
+        ), num_original_vertices
+
+    print(f"Skipping final downsampling (input_count={num_original_vertices} not significantly above target={target_count})")
+    return np.asarray(transformed_mesh.vertices), num_original_vertices
+
+
+def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, target_count=10000):
+    """
+    Optimized version that eliminates redundant downsampling operations.
+
+    Pipeline:
+    1. Load original mesh (high resolution)
+    2. Downsample once for alignment calculation
+    3. Calculate alignment parameters using downsampled data
+    4. Apply transformation to original high-res mesh
+    5. Downsample the transformed mesh to get final aligned vertices
+
+    Args:
+        config: Configuration object
+        smpl_vertices: Vertices of the SMPL mesh for alignment
+
+    Returns:
+        aligned_input_vertices: Final downsampled aligned vertices
+        original_vertices: Original untransformed vertices
+        transformed_mesh: Open3D mesh object with all transformations applied
+        transformation_params: Combined transformation parameters
+    """
+    import numpy as np
+
+    target_count = target_count or 10000  ## we register against downsampled version first for a faster optimization. So instead of working with the 1 million vertices, we will work with a smaller set for the alignment and transformation calculation. After we get the transformation parameters, we will apply it to the original high resolution mesh and then downsample it to get the final aligned vertices.
+
+    original_mesh, original_vertices, original_faces, original_colors = _load_mass_preservation_input_mesh(config)
+    original_mesh, original_vertices, detected_unit, unit_scale_to_meters = _convert_mass_preservation_mesh_to_meters(
+        original_mesh, original_vertices
+    )
+
+    downsampled_for_alignment = _downsample_mass_preservation_alignment_vertices(
+        original_vertices, config, target_count
+    )
+
+    transform_params = _calculate_mass_preservation_transform_params(
+        downsampled_for_alignment, smpl_vertices
+    )
+    transform_params['detected_unit'] = detected_unit
+    transform_params['unit_scale_to_meters'] = unit_scale_to_meters
+
+    transformed_mesh, transformed_vertices = _build_mass_preserved_transformed_mesh(
+        original_mesh, original_vertices, original_colors, transform_params, smpl_vertices
+    )
+
+    aligned_vertices, num_original_vertices = _downsample_mass_preserved_transformed_mesh(
+        transformed_mesh, transformed_vertices, config, target_count
+    )
+
     ## if the original mesh is too dense, we dont need faces for creating solid images. so we will pass none in that case 
     if  num_original_vertices > 30000:
         original_faces = None
-     
 
     # recalculating source centroid 
     transform_params ['source_centroid']=  np.mean(original_vertices,axis=0)
@@ -3368,7 +3414,7 @@ def align_and_get_transform(source_points, target_points):
         thrice_rotated_source = twice_rotated_source
         print("Using original orientation (no flip around third axis)")
     
-    # 6. Human-specific scaling
+    # 6. Unit-normalized path: do not scale scan to template body size.
     # Find the central axis of the body (primary axis)
     central_axis = target_eigenvectors[:, 0]
     
@@ -3385,11 +3431,11 @@ def align_and_get_transform(source_points, target_points):
     target_height = target_max - target_min
     source_height = source_max - source_min
     
-    # Calculate scale factor
-    scale_factor = target_height / source_height
-    print(f"Height scaling factor: {scale_factor:.4f}")
-    
-    # Apply scaling
+    # Keep scale as identity. Body-size differences are handled by SMPL optimization.
+    scale_factor = 1.0
+    print(f"Height scaling factor disabled after unit normalization: {scale_factor:.4f}")
+
+    # Apply identity scaling
     scaled_source = thrice_rotated_source * scale_factor
     
     # 7. Calculate min-max centroids for final alignment

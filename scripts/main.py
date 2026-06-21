@@ -20,17 +20,17 @@ if project_root not in sys.path:
 # ──────────────────────────────────────────────────────────────────────────────
 
 # Body model type
-MODEL_NAME = 'smpl'  # Options: 'smpl', 'smplx', 'smplh'
+MODEL_NAME = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
 # Paths (adjust to your dataset)
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
-OBJ_FILE_NAME = "s04_HoldingHands_3_person1_frame0.obj"  # Example OBJ file name (without path)
+OBJ_FILE_NAME = "s03_Kick_17_person0_frame0.obj"  # Example OBJ file name (without path)
 GENDER = "neutral"
-MODE = "manual"  # 'auto' for automatic registration, 'manual' for step-by-step control
+MODE = "auto"  # 'auto' for automatic registration, 'manual' for step-by-step control
 # Pipeline settings
-VERBOSE = False  # Show intermediate steps
-NUM_ITERATIONS = 100  # Step 6 total registration iterations
+VERBOSE = True  # Show intermediate steps
+NUM_ITERATIONS = 600  # Step 6 total registration iterations
 NUM_ADAM_ITERATIONS = 100  # Remaining Step 6 iterations use LBFGS
 FINE_TUNE_ITERATIONS = 100  # Step 8 correspondence fine-tuning iterations
 DOWNSAMPLING = None  # Point count (None = no downsampling)

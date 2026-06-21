@@ -104,7 +104,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
             smpl_vertices,
             target_count=active_downsampling or 10000
         )
-
+    visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
     transformation_UI = False
     manual_correspondences = None
 
@@ -115,6 +115,10 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
             aligned_input_vertices, body_params, bm, faces,
             smpl_vertices
         )
+        body_output = bm(**optimized_params)
+        optimized_mesh = make_o3d_triangle_mesh(body_output.v[0], faces, colors['red'])
+        smpl_vertices = open3d_mesh_vertices(optimized_mesh)
+        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
     else:  # mode == 'manual'
         optimized_params, transformation_UI, transformed_mesh, aligned_input_vertices = _run_manual_pose_editing(
             verbose, config, transformed_mesh, aligned_input_vertices,
@@ -277,19 +281,19 @@ def _run_auto_pose_estimation(verbose, config, transformed_mesh, original_faces,
         print('Step 5. Optimizing pose to landmarks')
         print("################################")
 
-    optimized_params = optimize_pose_to_landmarks(
-        smpl_landmarks,
-        body_params,
-        bm,
-        ['root_orient'],
-        num_iterations=500,
-        learning_rate=0.01
-    )
+    # body_params = optimize_pose_to_landmarks(
+    #     smpl_landmarks,
+    #     body_params,
+    #     bm,
+    #     ['root_orient'],
+    #     num_iterations=500,
+    #     learning_rate=0.01
+    # )
 
     optimized_params = run_with_memory_cleanup(
         estimate_pose_and_update_body_params_LBFGS,
         smpl_landmarks,
-        optimized_params,
+        body_params,
         config,
         device=comp_device
     )
