@@ -34,6 +34,10 @@ from utils_python.utils_pose_correction import (
 )
 from utils_python.utils_pose_editor import create_smpl_dictionary, edit_smpl_joints
 from utils_python.utils_vertex_selection import CorrespondenceSelector
+from utils_python.utils_visualization import (
+    visualize_two_point_clouds_plain,
+    visualize_correspondence_quality,
+)
 
 
 _PREFLIGHT_SHARED_CACHE = set()

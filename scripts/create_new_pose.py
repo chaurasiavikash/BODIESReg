@@ -28,8 +28,8 @@ from utils_python.utils_main import (
     load_body_model,
     make_o3d_triangle_mesh,
     open3d_mesh_vertices,
-    visualize_two_point_clouds_plain,
 )
+from utils_python.utils_visualization import visualize_two_point_clouds_plain
 from utils_python.utils_pose_correction import (
     estimate_pose_and_update_body_params_LBFGS,
     run_with_memory_cleanup,

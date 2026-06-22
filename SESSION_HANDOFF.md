@@ -54,6 +54,43 @@ Date: 2026-06-16
 
 ## Suggested Next Steps
 
+- Tomorrow-night cleanup plan:
+  - Start with dead-code cleanup in `utils_python/`.
+  - Audit usage before deleting anything. Prefer `rg` checks and compile after each small removal.
+  - Keep editor modules separate so they can be upgraded later:
+    - `utils_aligner.py`
+    - `utils_pose_editor.py`
+    - `utils_vertex_selection.py`
+    - `utils_postProcessor.py`
+  - Likely cleanup targets:
+    - `utils_main copy.py`
+    - backup files
+    - obsolete commented blocks
+    - duplicate visualization helpers
+    - stale test-only helpers
+  - Cross-platform test pass:
+    - macOS current machine
+    - Linux conda environment
+    - Windows conda environment
+    - CPU path first, then CUDA/Linux if available, MPS/mac as optional acceleration path.
+  - Core commands to test:
+    - `python scripts/main.py`
+    - `python scripts/batch_processor.py`
+    - `python scripts/post_processor.py`
+    - `python scripts/load_registered_data.py`
+  - Publication cleanup:
+    - consistent BODIESReg naming
+    - clean README
+    - clean comments
+    - clear diagnostics
+    - copyright/license headers where appropriate
+    - make authorship clear for code written in this project
+    - preserve third-party headers where code is inherited
+  - Code-quality rule:
+    - one module at a time
+    - no clever refactor
+    - no behavior change unless verified
+    - compile and smoke test after each meaningful edit
 - Long-term quality goal:
   - See `QUALITY_ROADMAP.md` for the plan to bring FastReg to a publication-quality and portfolio-quality engineering standard after the current feature/fix pass is complete.
   - The goal is for the code to demonstrate serious human-modeling engineering quality, suitable for research publication, collaboration, and future high-level technical job applications.

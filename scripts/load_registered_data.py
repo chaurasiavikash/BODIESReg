@@ -27,7 +27,10 @@ import open3d as o3d
 import trimesh
 
 from utils_python.utils_main import *
-from utils_python.utils_visualization import visualize_joints_and_point_cloud
+from utils_python.utils_visualization import (
+    visualize_joints_and_point_cloud,
+    visualize_two_point_clouds_stable,
+)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
