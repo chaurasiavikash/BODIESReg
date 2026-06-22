@@ -29,8 +29,8 @@ GENDER = "neutral"            # Options depend on available body model folders.
 MODE = "auto"                 # "auto" or "manual". Manual GUI mode is forced to sequential.
 
 VERBOSE = False
-NUM_ITERATIONS = 20
-NUM_ADAM_ITERATIONS = 10
+NUM_ITERATIONS = 50 
+NUM_ADAM_ITERATIONS = 10 
 FINE_TUNE_ITERATIONS = 100
 DOWNSAMPLING = None
 
