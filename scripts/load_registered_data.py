@@ -26,14 +26,10 @@ import numpy as np
 import open3d as o3d
 import trimesh
 
-from utils_python.utils_main import (
-    Config,
-    c2c,
-    colors,
-    comp_device,
-    load_body_model,
-    load_body_parameters_pt,
-)
+from utils_python.utils_config import Config
+from utils_python.utils_mesh import c2c, colors
+from utils_python.utils_model import load_body_model, load_body_parameters_pt
+from utils_python.utils_runtime import comp_device
 from utils_python.utils_visualization import (
     visualize_joints_and_point_cloud,
     visualize_two_point_clouds_stable,
