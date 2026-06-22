@@ -104,16 +104,6 @@ def main():
     smpl_landmarks = create_smpl_dictionary(body_output)
 
 
-    # # Visualize the SMPL skeleton and point cloud
-    # visualize_smpl_landmarks_and_pointcloud_projections(
-    #         smpl_vertices, 
-    #         smpl_landmarks,
-    #         confidence_threshold=0.1,
-    #         save_path="smpl_skeleton.png"
-    #     )    
-
-    
- 
    # Launch the interactive editor
     edited_landmarks = edit_smpl_joints(
         point_cloud_vertices=aligned_input_vertices, 
@@ -155,6 +145,3 @@ def main():
     visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices ) 
 if __name__ == "__main__":
     main()
- 
-
- 

@@ -99,7 +99,7 @@ if MODE == "manual" and "FASTREG_DEVICE" not in os.environ:
     os.environ["FASTREG_DISABLE_MPS"] = "1"
     os.environ.setdefault("FASTREG_THREAD_MODE", "safe")
 
-from utils_python.utils_main import *
+from utils_python.utils_main import Config
 
 
 try:

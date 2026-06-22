@@ -963,3 +963,460 @@ def classify_body_region(vertex):
         return "Thighs"
     else:  # Bottom 10%
         return "Legs/Feet"
+
+
+# Landmark visualizers moved from utils_main.py
+
+
+def visualize_3d_landmarks_and_pointcloud(point_cloud_vertices, combined_landmarks, confidence_threshold=0.1,
+                                         figsize=(12, 10), point_alpha=0.9, save_path=None, title =None):
+    """
+    Visualize only the 3D view of the point cloud and combined landmarks with skeleton.
+
+    Args:
+        point_cloud_vertices: Point cloud vertices as numpy array (N x 3)
+        combined_landmarks: List of combined 3D landmarks from combine_projections_to_3d function
+        confidence_threshold: Minimum confidence to display a landmark
+        figsize: Figure size as tuple (width, height)
+        point_alpha: Alpha transparency for the point cloud (0-1)
+        save_path: Optional path to save the figure
+    """
+    import matplotlib.pyplot as plt
+    from mpl_toolkits.mplot3d import Axes3D
+    import numpy as np
+
+    # MediaPipe pose connections (pairs of keypoint indices that should be connected)
+    # Based on MediaPipe Pose topology: https://developers.google.com/mediapipe/solutions/vision/pose_landmarker
+    connections = [
+        # Torso
+        (11, 12), (11, 23), (12, 24), (23, 24),  # Hips and shoulders
+        (11, 13), (12, 14),  # Hip to knee
+        (13, 15), (14, 16),  # Knee to ankle
+        (24, 12), (23, 11),  # Shoulder to hip
+        (23, 25), (24, 26),  # Shoulder to elbow
+        (25, 27), (26, 28),  # Elbow to wrist
+
+        # Face
+        (0, 1), (1, 2), (2, 3), (3, 7), (0, 4), (4, 5), (5, 6), (6, 8),  # Face outline
+        (9, 10),  # Mouth
+
+        # Eyes
+        (0, 4), (0, 1),
+
+        # Head with torso
+        (0, 33), (33, 7),  # Top of head to nose to bottom of face
+        (33, 23), (33, 24),  # Nose to shoulders
+    ]
+
+    # Convert combined_landmarks to a numpy array for easier processing
+    landmarks_array = []
+    landmark_indices = []
+
+    for landmark in combined_landmarks:
+        landmark_indices.append(landmark['landmark_index'])
+        point = landmark['point_3d']
+        confidence = landmark['combined_visibility']
+        landmarks_array.append([point[0], point[1], point[2], confidence])
+
+    keypoints_3d = np.array(landmarks_array)
+
+    # Check if keypoints_3d is None or empty
+    if keypoints_3d is None or len(keypoints_3d) == 0:
+        print("No keypoints to visualize.")
+
+        # Create figure with just point cloud
+        fig = plt.figure(figsize=figsize)
+        ax = fig.add_subplot(111, projection='3d')
+
+        # Plot point cloud
+        ax.scatter(point_cloud_vertices[:, 0], point_cloud_vertices[:, 1], point_cloud_vertices[:, 2],
+                   c='blue', alpha=point_alpha, s=3)
+        ax.set_title('Point Cloud (No Keypoints Detected)')
+        ax.set_xlabel('X')
+        ax.set_ylabel('Y')
+        ax.set_zlabel('Z')
+
+        plt.tight_layout()
+        if save_path:
+            plt.savefig(save_path, dpi=300, bbox_inches='tight')
+        plt.show()
+        return
+
+    # Create figure with only 3D view
+    fig = plt.figure(figsize=figsize)
+    if title is not None:
+        fig.suptitle(title, fontsize=16)
+    ax = fig.add_subplot(111, projection='3d')
+
+    # Set title and labels
+    ax.set_title('3D Pose Estimation')
+    ax.set_xlabel('X')
+    ax.set_ylabel('Y')
+    ax.set_zlabel('Z')
+
+    # Plot point cloud in background
+    if point_cloud_vertices is not None and len(point_cloud_vertices) > 0:
+        # Use all points for 3D view but with higher alpha
+        ax.scatter(point_cloud_vertices[:, 0], point_cloud_vertices[:, 1], point_cloud_vertices[:, 2],
+                  c='lightgray', alpha=point_alpha, s=1)
+
+    # Plot keypoints
+    keypoint_colors = plt.cm.rainbow(np.linspace(0, 1, keypoints_3d.shape[0]))
+
+    # Plot keypoints
+    for i, idx in enumerate(landmark_indices):
+        if keypoints_3d[i, 3] > confidence_threshold:  # If confidence is high enough
+            x, y, z, conf = keypoints_3d[i]
+
+            # Plot point with size based on confidence
+            point_size = 30 + 20 * conf  # Larger points for higher confidence
+            ax.scatter(x, y, z, c=[keypoint_colors[i]], s=point_size)
+
+            # Add label with index
+            ax.text(x, y, z, f'{idx}', fontsize=8)
+
+    # Create a map from landmark index to array index
+    idx_to_array_idx = {landmark_indices[i]: i for i in range(len(landmark_indices))}
+
+    # Draw connections between keypoints
+    for connection in connections:
+        idx1, idx2 = connection
+
+        # Check if the landmark indices exist in our combined landmarks
+        if idx1 in idx_to_array_idx and idx2 in idx_to_array_idx:
+            array_idx1 = idx_to_array_idx[idx1]
+            array_idx2 = idx_to_array_idx[idx2]
+
+            # Only draw connections if both keypoints are valid
+            if (array_idx1 < len(keypoints_3d) and array_idx2 < len(keypoints_3d) and
+                keypoints_3d[array_idx1, 3] > confidence_threshold and keypoints_3d[array_idx2, 3] > confidence_threshold):
+
+                x1, y1, z1, _ = keypoints_3d[array_idx1]
+                x2, y2, z2, _ = keypoints_3d[array_idx2]
+
+                # Draw 3D line with thicker lines for higher confidence
+                conf_avg = (keypoints_3d[array_idx1, 3] + keypoints_3d[array_idx2, 3]) / 2
+                line_width = 1.5 + conf_avg * 2  # Thicker lines for higher confidence
+                ax.plot([x1, x2], [y1, y2], [z1, z2], 'r-', linewidth=line_width, alpha=0.8)
+
+    # Set equal aspect ratio
+    # Get the bounds
+    x = keypoints_3d[:, 0]
+    y = keypoints_3d[:, 1]
+    z = keypoints_3d[:, 2]
+
+    # Calculate the ranges
+    x_range = np.max(x) - np.min(x)
+    y_range = np.max(y) - np.min(y)
+    z_range = np.max(z) - np.min(z)
+
+    # Get the centers
+    x_center = (np.max(x) + np.min(x)) / 2
+    y_center = (np.max(y) + np.min(y)) / 2
+    z_center = (np.max(z) + np.min(z)) / 2
+
+    # Get the max range for equal aspect ratio
+    max_range = max(x_range, y_range, z_range) / 2
+
+    # Set the bounds with equal distances in each dimension
+    ax.set_xlim(x_center - max_range, x_center + max_range)
+    ax.set_ylim(y_center - max_range, y_center + max_range)
+    ax.set_zlim(z_center - max_range, z_center + max_range)
+
+    # Adjust the viewing angle for better visualization
+    ax.view_init(elev=20, azim=30)
+
+    # Tight layout
+    plt.tight_layout()
+
+    # Save figure if save_path is provided
+    if save_path:
+        plt.savefig(save_path, dpi=300, bbox_inches='tight')
+
+    # Show plot
+    # Show plot
+    ax.set_facecolor('none')  # Transparent background
+    ax.grid(False)  # Remove grid
+    ax.set_xticks([])  # Remove x-axis ticks
+    ax.set_yticks([])  # Remove y-axis ticks
+    ax.set_zticks([])  # Remove z-axis ticks (for 3D plots)
+    ax.set_xlabel('')  # Remove x-axis label
+    ax.set_ylabel('')  # Remove y-axis label
+    ax.set_zlabel('')  # Remove z-axis label (for 3D plots)
+    ax.axis('off')  # Turn off axis lines and labels
+
+    # For 3D plots, you may also want:
+    ax.xaxis.pane.fill = False  # Remove x-pane fill
+    ax.yaxis.pane.fill = False  # Remove y-pane fill
+    ax.zaxis.pane.fill = False  # Remove z-pane fill
+    ax.xaxis.pane.set_edgecolor('w')  # White edges for panes
+    ax.yaxis.pane.set_edgecolor('w')
+    ax.zaxis.pane.set_edgecolor('w')
+    plt.show()
+
+
+def visualize_smpl_landmarks_and_pointcloud(point_cloud_vertices, smpl_landmarks, confidence_threshold=0.1,
+                                           figsize=(12, 10), point_alpha=0.9, save_path=None):
+    """
+    Visualize the 3D view of the point cloud and SMPL landmarks with the proper kinematic structure.
+
+    Args:
+        point_cloud_vertices: Point cloud vertices as numpy array (N x 3)
+        smpl_landmarks: Dictionary of SMPL landmarks from convert_mediapipe_to_smpl_landmarks function
+        confidence_threshold: Minimum confidence to display a landmark
+        figsize: Figure size as tuple (width, height)
+        point_alpha: Alpha transparency for the point cloud (0-1)
+        save_path: Optional path to save the figure
+    """
+    import matplotlib.pyplot as plt
+    from mpl_toolkits.mplot3d import Axes3D
+    import numpy as np
+
+    # Define SMPL-H kinematic tree (parent-child relationships)
+    kinematic_tree = [
+        -1,    # 0: pelvis (root, no parent)
+        0,     # 1: left_hip
+        0,     # 2: right_hip
+        0,     # 3: spine1
+        1,     # 4: left_knee
+        2,     # 5: right_knee
+        3,     # 6: spine2
+        4,     # 7: left_ankle
+        5,     # 8: right_ankle
+        6,     # 9: spine3
+        7,     # 10: left_foot
+        8,     # 11: right_foot
+        9,     # 12: neck
+        12,    # 13: left_collar
+        12,    # 14: right_collar
+        12,    # 15: head
+        13,    # 16: left_shoulder
+        14,    # 17: right_shoulder
+        16,    # 18: left_elbow
+        17,    # 19: right_elbow
+        18,    # 20: left_wrist
+        19     # 21: right_wrist
+    ]
+
+    # SMPL keypoint names for labels
+    smpl_keypoint_names = {
+        0: 'pelvis',
+        1: 'left_hip',
+        2: 'right_hip',
+        3: 'spine1',
+        4: 'left_knee',
+        5: 'right_knee',
+        6: 'spine2',
+        7: 'left_ankle',
+        8: 'right_ankle',
+        9: 'spine3',
+        10: 'left_foot',
+        11: 'right_foot',
+        12: 'neck',
+        13: 'left_collar',
+        14: 'right_collar',
+        15: 'head',
+        16: 'left_shoulder',
+        17: 'right_shoulder',
+        18: 'left_elbow',
+        19: 'right_elbow',
+        20: 'left_wrist',
+        21: 'right_wrist'
+    }
+
+    # Create figure with only 3D view
+    fig = plt.figure(figsize=figsize)
+    ax = fig.add_subplot(111, projection='3d')
+
+    # Set title and labels
+    ax.set_title('SMPL Skeleton and Point Cloud')
+    ax.set_xlabel('X')
+    ax.set_ylabel('Y')
+    ax.set_zlabel('Z')
+
+    # Plot point cloud in background
+    if point_cloud_vertices is not None and len(point_cloud_vertices) > 0:
+        ax.scatter(point_cloud_vertices[:, 0], point_cloud_vertices[:, 1], point_cloud_vertices[:, 2],
+                  c='lightgray', alpha=point_alpha, s=3, label='Point Cloud')
+
+    # Check if we have landmarks to visualize
+    if not smpl_landmarks or 'points' not in smpl_landmarks or not smpl_landmarks['points']:
+        print("No SMPL landmarks to visualize.")
+
+        # Just show the point cloud
+        plt.tight_layout()
+        if save_path:
+            plt.savefig(save_path, dpi=300, bbox_inches='tight')
+        plt.show()
+        return
+
+    # Extract all points and confidences
+    all_points = []
+    all_confidences = []
+    detected_indices = []
+
+    for idx in range(22):  # SMPL has 22 keypoints (0-21)
+        if idx in smpl_landmarks['points']:
+            point = smpl_landmarks['points'][idx]
+            confidence = smpl_landmarks['confidences'].get(idx, 0.0)
+
+            if confidence >= confidence_threshold:
+                all_points.append(point)
+                all_confidences.append(confidence)
+                detected_indices.append(idx)
+
+    # Convert to numpy arrays
+    points_array = np.array(all_points)
+    confidences_array = np.array(all_confidences)
+
+    # Color for different parts
+    body_colors = {
+        'torso': 'blue',       # Pelvis, spine, neck
+        'left_leg': 'green',   # Left hip, knee, ankle, foot
+        'right_leg': 'cyan',   # Right hip, knee, ankle, foot
+        'left_arm': 'red',     # Left shoulder, elbow, wrist
+        'right_arm': 'magenta',# Right shoulder, elbow, wrist
+        'head': 'yellow'       # Head
+    }
+
+    # Map keypoint indices to body parts
+    body_part_map = {
+        0: 'torso',    # pelvis
+        1: 'left_leg', # left_hip
+        2: 'right_leg',# right_hip
+        3: 'torso',    # spine1
+        4: 'left_leg', # left_knee
+        5: 'right_leg',# right_knee
+        6: 'torso',    # spine2
+        7: 'left_leg', # left_ankle
+        8: 'right_leg',# right_ankle
+        9: 'torso',    # spine3
+        10: 'left_leg',# left_foot
+        11: 'right_leg',# right_foot
+        12: 'torso',   # neck
+        13: 'left_arm',# left_collar
+        14: 'right_arm',# right_collar
+        15: 'head',    # head
+        16: 'left_arm',# left_shoulder
+        17: 'right_arm',# right_shoulder
+        18: 'left_arm',# left_elbow
+        19: 'right_arm',# right_elbow
+        20: 'left_arm',# left_wrist
+        21: 'right_arm' # right_wrist
+    }
+
+    # Plot each keypoint
+    for i, idx in enumerate(detected_indices):
+        x, y, z = points_array[i]
+        confidence = confidences_array[i]
+
+        # Point color based on body part
+        point_color = body_colors.get(body_part_map.get(idx, 'torso'))
+
+        # Plot point with size based on confidence
+        point_size = 30 + 20 * confidence  # Larger points for higher confidence
+        ax.scatter(x, y, z, c=point_color, s=point_size, label=smpl_keypoint_names[idx] if i == 0 else "")
+
+        # Add label with index and name
+        label_text = f'{idx}:{smpl_keypoint_names[idx]}'
+        ax.text(x, y, z, label_text, fontsize=7)
+
+    # Draw connections based on the kinematic tree
+    for child_idx in range(len(kinematic_tree)):
+        parent_idx = kinematic_tree[child_idx]
+
+        # Skip the root joint
+        if parent_idx == -1:
+            continue
+
+        # Check if both parent and child joints are detected
+        if parent_idx in smpl_landmarks['points'] and child_idx in smpl_landmarks['points']:
+            parent_conf = smpl_landmarks['confidences'].get(parent_idx, 0.0)
+            child_conf = smpl_landmarks['confidences'].get(child_idx, 0.0)
+
+            # Only draw if both confidences are above threshold
+            if parent_conf >= confidence_threshold and child_conf >= confidence_threshold:
+                parent_point = smpl_landmarks['points'][parent_idx]
+                child_point = smpl_landmarks['points'][child_idx]
+
+                # Choose line color based on body part
+                line_color = body_colors.get(body_part_map.get(child_idx, 'torso'))
+
+                # Draw 3D line with thickness based on confidence
+                conf_avg = (parent_conf + child_conf) / 2
+                line_width = 1.5 + conf_avg * 2  # Thicker lines for higher confidence
+
+                ax.plot([parent_point[0], child_point[0]],
+                       [parent_point[1], child_point[1]],
+                       [parent_point[2], child_point[2]],
+                       c=line_color, linewidth=line_width, alpha=0.8)
+
+    # Set equal aspect ratio if we have points
+    if len(points_array) > 0:
+        # Calculate the ranges
+        x_range = np.max(points_array[:, 0]) - np.min(points_array[:, 0])
+        y_range = np.max(points_array[:, 1]) - np.min(points_array[:, 1])
+        z_range = np.max(points_array[:, 2]) - np.min(points_array[:, 2])
+
+        # Get the centers
+        x_center = (np.max(points_array[:, 0]) + np.min(points_array[:, 0])) / 2
+        y_center = (np.max(points_array[:, 1]) + np.min(points_array[:, 1])) / 2
+        z_center = (np.max(points_array[:, 2]) + np.min(points_array[:, 2])) / 2
+
+        # Get the max range for equal aspect ratio
+        max_range = max(x_range, y_range, z_range) / 2
+
+        # Set the bounds with equal distances in each dimension
+        ax.set_xlim(x_center - max_range, x_center + max_range)
+        ax.set_ylim(y_center - max_range, y_center + max_range)
+        ax.set_zlim(z_center - max_range, z_center + max_range)
+
+    # Adjust the viewing angle for better visualization
+    ax.view_init(elev=20, azim=30)
+
+    # Add a quality indicator in the corner
+    # high_quality_count = len(smpl_landmarks['detection_summary']['high_quality_detections'])
+    # total_count = 22
+    # quality_text = f"Detection: {len(detected_indices)}/{total_count} joints\n"
+    # quality_text += f"High Quality: {high_quality_count}/{len(detected_indices)} joints"
+
+    # ax.text2D(0.02, 0.98, quality_text, transform=ax.transAxes, fontsize=9,
+    #          verticalalignment='top', bbox=dict(boxstyle='round', facecolor='white', alpha=0.6))
+
+    # Add simple legend for body parts
+    legend_elements = []
+    for part, color in body_colors.items():
+        legend_elements.append(plt.Line2D([0], [0], marker='o', color='w',
+                                         label=part.replace('_', ' ').capitalize(),
+                                         markerfacecolor=color, markersize=8))
+
+    # Add the legend in the upper right corner
+    ax.legend(handles=legend_elements, loc='upper right', fontsize=8)
+
+    # Tight layout
+    plt.tight_layout()
+
+    # Save figure if save_path is provided
+    if save_path:
+        plt.savefig(save_path, dpi=300, bbox_inches='tight')
+
+    # Show plot
+    ax.set_facecolor('none')  # Transparent background
+    ax.grid(False)  # Remove grid
+    ax.set_xticks([])  # Remove x-axis ticks
+    ax.set_yticks([])  # Remove y-axis ticks
+    ax.set_zticks([])  # Remove z-axis ticks (for 3D plots)
+    ax.set_xlabel('')  # Remove x-axis label
+    ax.set_ylabel('')  # Remove y-axis label
+    ax.set_zlabel('')  # Remove z-axis label (for 3D plots)
+    ax.axis('off')  # Turn off axis lines and labels
+
+    # For 3D plots, you may also want:
+    ax.xaxis.pane.fill = False  # Remove x-pane fill
+    ax.yaxis.pane.fill = False  # Remove y-pane fill
+    ax.zaxis.pane.fill = False  # Remove z-pane fill
+    ax.xaxis.pane.set_edgecolor('w')  # White edges for panes
+    ax.yaxis.pane.set_edgecolor('w')
+    ax.zaxis.pane.set_edgecolor('w')
+
+    plt.show()

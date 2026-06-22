@@ -21,7 +21,7 @@ if project_root not in sys.path:
 import numpy as np
 import open3d as o3d
 
-from utils_python.utils_main import *
+from utils_python.utils_main import Config
 from utils_python.utils_postProcessor import (
     calculate_segment_lengths,
     calculate_segment_volumes,

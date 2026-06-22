@@ -26,13 +26,42 @@ import numpy as np
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
-from utils_python.utils_main import *
+from utils_python.utils_main import (
+    apply_runtime_thread_settings,
+    colors,
+    comp_device,
+    finetune_optimized_body_parameters,
+    load_amass_parameters,
+    load_body_model,
+    load_body_parameters_pt,
+    make_o3d_triangle_mesh,
+    make_optimization_config,
+    make_runtime_config,
+    open3d_mesh_vertices,
+    optimize_body_parameters,
+    print_optimization_config,
+    print_runtime_config,
+    resolve_body_model_file,
+    smpl_to_original,
+)
 from utils_python.utils_aligner import cleanup_gui_resources, run_vertex_aligner_subprocess
+from utils_python.utils_correspondence import spatial_filter_correspondence
+from utils_python.utils_io import save_vertices_numpy
 from utils_python.utils_pose_correction import (
     estimate_pose_and_update_body_params_LBFGS,
     run_with_memory_cleanup,
 )
+from utils_python.utils_pose_detection import (
+    create_mesh_projections,
+    estimate_pose_from_point_cloud,
+)
 from utils_python.utils_pose_editor import create_smpl_dictionary, edit_smpl_joints
+from utils_python.utils_transform import (
+    apply_transformation_to_mesh_UI,
+    load_align_and_transform_mesh_with_mass_preservation,
+    load_and_apply_transformation,
+    load_transformation_json,
+)
 from utils_python.utils_vertex_selection import CorrespondenceSelector
 from utils_python.utils_visualization import (
     visualize_two_point_clouds_plain,
