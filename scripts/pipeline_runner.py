@@ -31,11 +31,8 @@ from utils_python.utils_correspondence import spatial_filter_correspondence
 from utils_python.utils_io import save_vertices_numpy
 from utils_python.utils_mesh import colors, make_o3d_triangle_mesh, open3d_mesh_vertices
 from utils_python.utils_model import load_amass_parameters, load_body_model, load_body_parameters_pt
-from utils_python.utils_main import (
-    finetune_optimized_body_parameters,
-    optimize_body_parameters,
-    smpl_to_original,
-)
+from utils_python.utils_optimization import finetune_optimized_body_parameters, optimize_body_parameters
+from utils_python.utils_output import smpl_to_original
 from utils_python.utils_pose_correction import (
     estimate_pose_and_update_body_params_LBFGS,
     run_with_memory_cleanup,

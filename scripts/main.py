@@ -54,7 +54,7 @@ GENDER = "neutral"
 MODE = "auto"
 
 # Show intermediate point-cloud visualizations and extra progress output.
-VERBOSE = True
+VERBOSE = False
 
 # Step 6 optimizer budget.
 # NUM_ITERATIONS is total Step 6 iterations.

@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import open3d as o3d
 
@@ -63,3 +65,62 @@ def make_o3d_triangle_mesh(vertices, faces=None, vertex_color=None):
 
 def open3d_mesh_vertices(mesh):
     return np.asarray(mesh.vertices, dtype=np.float32)
+
+
+def downsample_mesh(file_path, target_num_vertices, output_path=None):
+    """
+    Downsample a mesh using Open3D to approximately the target number of vertices.
+
+    Parameters:
+    -----------
+    file_path : str
+        Path to the input .obj mesh file
+    target_num_vertices : int
+        Target number of vertices after downsampling
+    output_path : str, optional
+        Path to save the downsampled mesh. If None, saves in the same directory as input file
+
+    Returns:
+    --------
+    str
+        Path to the saved downsampled mesh file
+    """
+    # Validate input file
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"Input file not found: {file_path}")
+
+    mesh = o3d.io.read_triangle_mesh(file_path, enable_post_processing=False)
+    if mesh.is_empty():
+        raise ValueError(f"Open3D could not load mesh: {file_path}")
+
+    original_vertices = len(mesh.vertices)
+    print(f"Original mesh vertices: {original_vertices}")
+
+    if original_vertices > target_num_vertices and len(mesh.triangles) > 0:
+        target_triangles = max(target_num_vertices * 2, 4)
+        mesh = mesh.simplify_quadric_decimation(target_number_of_triangles=target_triangles)
+        mesh.remove_degenerate_triangles()
+        mesh.remove_duplicated_triangles()
+        mesh.remove_duplicated_vertices()
+        mesh.remove_non_manifold_edges()
+    elif original_vertices > target_num_vertices:
+        pcd = o3d.geometry.PointCloud()
+        pcd.points = mesh.vertices
+        voxel_size = 0.01 * (original_vertices / target_num_vertices) ** (1 / 3)
+        pcd = pcd.voxel_down_sample(voxel_size=voxel_size)
+        mesh = make_o3d_triangle_mesh(np.asarray(pcd.points))
+
+    decimated_vertices = len(mesh.vertices)
+    print(f"After Open3D downsampling: {decimated_vertices} vertices")
+
+    # Determine output path
+    if output_path is None:
+        # Create output filename
+        base_name = os.path.splitext(file_path)[0]
+        output_path = f"{base_name}_decimated_{decimated_vertices}verts.obj"
+
+    o3d.io.write_triangle_mesh(output_path, mesh)
+
+    print(f"Downsampled mesh saved to: {output_path}")
+
+    return output_path
