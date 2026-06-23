@@ -9,9 +9,11 @@ import gc
 from utils_python.utils_window_sizing import get_adaptive_figure_size
 
 class CorrespondenceSelector:
+    """Matplotlib lasso tool for selecting matching regions on two point clouds."""
+
     def __init__(self, points1, points2, aspect_blend=0.6):
         """
-        A tool for selecting corresponding points between two point clouds.
+        Initialize selector with two point clouds shown in linked projections.
         
         Args:
             points1: numpy array of shape (N, 3) representing first point cloud

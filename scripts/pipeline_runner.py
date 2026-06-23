@@ -68,12 +68,14 @@ _PREFLIGHT_SHARED_CACHE = set()
 
 
 def _format_preflight_errors(errors):
+    """Format configuration errors so users can fix all issues in one pass."""
     message = ["Configuration check failed. Fix these before running pipeline:"]
     message.extend(f"  - {error}" for error in errors)
     return "\n".join(message)
 
 
 def _check_path_exists(errors, path, label):
+    """Append a readable missing-path error without failing immediately."""
     if path is None:
         return
     if not isinstance(path, (str, os.PathLike)):
@@ -198,8 +200,8 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         adam_iterations (int or None): Number of Adam iterations in Step 6
         lbfgs_iterations (int or None): Number of LBFGS iterations in Step 6
         fine_tune_iterations (int or None): Step 8 iteration override
-        custom_transformation (any or None): Custom transformation parameters to apply before optimization (for testing/debugging)
-        custom_transformation_UI (any or None): Custom UI transformation parameters to apply before optimization (for testing/debugging)
+        custom_transformation (str or dict or None): Saved original-to-SMPL transform, or already loaded transform.
+        custom_transformation_UI (str or dict or None): Optional saved UI transform applied after custom_transformation.
     """
     if config is None:
         raise ValueError("config object required")
@@ -264,6 +266,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         print("Applying custom transformation to input mesh")
         transformation = load_transformation_json(custom_transformation)
         transformation_UI = load_transformation_json(custom_transformation_UI)
+        # Forward order is original-to-SMPL transform first, then optional UI correction.
         aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation = load_and_apply_transformation(config, smpl_vertices, transformation, transformation_UI, target_count=active_downsampling or 10000)
     else:
         aligned_input_vertices, original_vertices, _, transformed_mesh, original_faces, transformation =  load_align_and_transform_mesh_with_mass_preservation(
@@ -314,6 +317,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
 
     optimize_kwargs = {}
     if mode == 'manual':
+        # Manual correspondences add local anchors before global Chamfer optimization.
         optimize_kwargs = {
             'segmentation_indices': None,
             'register': 'full',
@@ -417,7 +421,7 @@ def _run_auto_pose_estimation(verbose, config, transformed_mesh, original_faces,
                                aligned_input_vertices, body_params, bm, faces,
                                smpl_vertices0):
     """
-    Auto mode: Use projection-based pose estimation.
+    Estimate initial pose from rendered projections, then fit SMPL joints.
     """
     if verbose:
         print("################################")
@@ -472,7 +476,7 @@ def _run_auto_pose_estimation(verbose, config, transformed_mesh, original_faces,
 def _run_manual_pose_editing(verbose, config, transformed_mesh, aligned_input_vertices,
                               smpl_vertices0, body_params, bm, faces, target_count=10000):
     """
-    Manual mode: Use GUI for vertex and joint selection.
+    Run manual alignment and joint editing before full-body optimization.
     """
     if verbose:
         print("################################")
@@ -486,6 +490,7 @@ def _run_manual_pose_editing(verbose, config, transformed_mesh, aligned_input_ve
     cleanup_gui_resources("vertex aligner", sleep_seconds=0.2)
 
     if transformation_UI:
+        # UI transform is stored separately so inverse mapping can undo it after Step 2 transform.
         transformed_mesh, aligned_input_vertices = apply_transformation_to_mesh_UI(
             config, transformed_mesh, transformation_UI, target_count=target_count
         )

@@ -16,6 +16,7 @@ o3d = None
 
 
 def _get_o3d():
+    """Import Open3D lazily so non-GUI code starts with fewer native libraries."""
     global o3d
     if o3d is None:
         import open3d as imported_o3d
@@ -24,6 +25,7 @@ def _get_o3d():
 
 
 def cleanup_gui_resources(label=None, sleep_seconds=0.2):
+    """Close plotting/GUI resources and give native backends time to release memory."""
     try:
         import matplotlib.pyplot as plt
         plt.close("all")
@@ -49,6 +51,7 @@ def cleanup_gui_resources(label=None, sleep_seconds=0.2):
 
 
 def run_vertex_aligner_subprocess(source_vertices, target_vertices, downsample_voxel=None):
+    """Run vertex aligner and clean Open3D resources when window closes."""
     print("Starting vertex aligner")
     aligner = VertexAlignerGUI(source_vertices, target_vertices, downsample_voxel=downsample_voxel)
     try:
@@ -58,6 +61,8 @@ def run_vertex_aligner_subprocess(source_vertices, target_vertices, downsample_v
 
 
 class VertexAlignerGUI:
+    """Single-window Open3D aligner for manual scan-to-template correction."""
+
     def __init__(self, source_vertices, target_vertices, downsample_voxel=None):
         """
         Single-window Open3D GUI for manually aligning two vertex sets.

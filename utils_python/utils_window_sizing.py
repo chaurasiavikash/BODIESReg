@@ -9,6 +9,7 @@ WINDOW_FALLBACK_SIZE = (1100, 780)
 
 
 def detect_screen_size():
+    """Return visible screen size when platform APIs are available."""
     try:
         from AppKit import NSScreen
 
@@ -33,6 +34,7 @@ def detect_screen_size():
 
 
 def get_adaptive_window_size():
+    """Return bounded window size scaled from current display."""
     screen_size = detect_screen_size()
     if screen_size is None:
         return WINDOW_FALLBACK_SIZE
@@ -47,5 +49,6 @@ def get_adaptive_window_size():
 
 
 def get_adaptive_figure_size(dpi=100.0):
+    """Convert adaptive pixel window size to matplotlib inches."""
     width, height = get_adaptive_window_size()
     return width / dpi, height / dpi

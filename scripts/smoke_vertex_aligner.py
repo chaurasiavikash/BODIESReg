@@ -20,6 +20,7 @@ from utils_python.utils_aligner import VertexAlignerGUI
 
 
 def _rotation_matrix_xyz(rx, ry, rz):
+    """Build XYZ rotation matrix for synthetic aligner test data."""
     rx_mat = np.array([
         [1, 0, 0],
         [0, np.cos(rx), -np.sin(rx)],
@@ -39,6 +40,7 @@ def _rotation_matrix_xyz(rx, ry, rz):
 
 
 def make_body_like_cloud(num_points, noise):
+    """Create a deterministic, body-shaped point cloud without model files."""
     rng = np.random.default_rng(7)
     parts = [
         (0.38, np.array([0.0, 0.0, 1.05]), np.array([0.18, 0.10, 0.38])),
@@ -63,6 +65,7 @@ def make_body_like_cloud(num_points, noise):
 
 
 def make_source_from_target(target):
+    """Create misaligned source cloud with known scale, rotation, and translation."""
     centroid = target.mean(axis=0)
     rotation = _rotation_matrix_xyz(np.radians(6), np.radians(-4), np.radians(8))
     source = (target - centroid) * 0.94 + centroid
@@ -72,6 +75,7 @@ def make_source_from_target(target):
 
 
 def parse_args():
+    """Read smoke-test options from command line."""
     parser = argparse.ArgumentParser(description="Run only the Open3D vertex aligner.")
     parser.add_argument("--points", type=int, default=10000)
     parser.add_argument("--noise", type=float, default=0.004)
@@ -80,6 +84,7 @@ def parse_args():
 
 
 def main():
+    """Launch the vertex aligner on synthetic data and print returned transform."""
     args = parse_args()
     target = make_body_like_cloud(args.points, args.noise)
     source = make_source_from_target(target)

@@ -30,6 +30,7 @@ def _chunk_min_distances(source_vertices, target_vertices, chunk_size=1024):
 
 
 def _directed_chamfer_distance(source_vertices, target_vertices, chunk_size=1024):
+    """Compute one-way Chamfer term from source points to target points."""
     min_source_to_target = _chunk_min_distances(source_vertices, target_vertices, chunk_size)
     return torch.mean(min_source_to_target)
 
@@ -41,6 +42,7 @@ def _chunked_chamfer_distance(
     direction='bidirectional',
     scan_to_smpl_weight=1.0,
 ):
+    """Compute differentiable Chamfer loss without materializing full distance matrix."""
     direction = direction.lower()
     if direction not in ('bidirectional', 'smpl_to_scan', 'scan_to_smpl'):
         raise ValueError(f"Unknown chamfer direction: {direction}")
@@ -66,8 +68,7 @@ def chamfer_distance(
     scan_to_smpl_weight=1.0,
 ):
     """
-    Compute the Chamfer Distance between two point clouds: `smpl_vertices` and `input_vertices`.
-    Can optionally use manually selected correspondences.
+    Compute Chamfer loss, optionally with manual correspondence groups.
 
     Args:
         smpl_vertices: tensor of SMPL vertices [N, 3]
@@ -80,7 +81,7 @@ def chamfer_distance(
     Returns:
         Chamfer distance loss
     """
-    # If no correspondences provided, use standard Chamfer distance
+    # No manual groups means pure geometric Chamfer over all active vertices.
     if correspondences is None or len(correspondences) == 0:
         return _chunked_chamfer_distance(
             smpl_vertices,
@@ -90,7 +91,7 @@ def chamfer_distance(
             scan_to_smpl_weight,
         )
 
-    # With correspondences, process each group separately
+    # Manual groups add local anchors before remaining vertices use Chamfer.
     total_loss = torch.tensor(0.0, dtype=smpl_vertices.dtype, device=smpl_vertices.device)
     correspondence_count = 0
 
@@ -122,7 +123,7 @@ def chamfer_distance(
         total_loss += group_loss
         correspondence_count += 1
 
-    ## if register is not full then we return loss only from the correspondence indices
+    # Partial registration uses only selected correspondence groups.
     if register!="full":
         if correspondence_count == 0:
             return total_loss
@@ -135,7 +136,7 @@ def chamfer_distance(
     remaining_input_indices = list(all_input_indices - input_used_indices)
     remaining_smpl_indices = list(all_smpl_indices - smpl_used_indices)
 
-    # If there are remaining points, compute standard Chamfer distance for them
+    # Full registration keeps global coverage after manual anchors are applied.
     if remaining_input_indices and remaining_smpl_indices:
         remaining_input = input_vertices[remaining_input_indices]
         remaining_smpl = smpl_vertices[remaining_smpl_indices]
@@ -160,7 +161,7 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
                            chamfer_scan_to_smpl_weight=None, chamfer_chunk_size=None,
                            optimization_config=None):
     """
-    Optimizes the SMPL parameters to fit the input point cloud with parameter-specific penalties.
+    Fit SMPL parameters to scan vertices with Chamfer loss and parameter penalties.
 
     Args:
         input_vertices: Target input vertices for matching (numpy array)
@@ -172,8 +173,7 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         correspondences: Optional correspondences between input and model
         num_iterations: Number of optimization iterations
         learning_rate: Learning rate for the optimizer
-        param_weights: Dictionary mapping parameter names to their regularization weights
-                       e.g., {'pose_body': 10.0, 'pose_hand': 5.0} (higher = more penalized)
+        param_weights: Regularization weights. Higher values penalize movement from initial parameters.
         runtime_config: RuntimeConfig with hardware-aware Chamfer defaults
         chamfer_direction: Override for 'bidirectional', 'smpl_to_scan', or 'scan_to_smpl'
         chamfer_scan_to_smpl_weight: Weight for the scan-to-SMPL term in bidirectional mode
@@ -247,7 +247,7 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     # Create a working copy of the parameters
     params_copy = {k: v.clone() for k, v in body_params.items()}
 
-    # Store initial parameter values for regularization reference
+    # Regularization anchors Step 6 to pose/shape estimated before full-body fitting.
     initial_params = {param_name: params_copy[param_name].clone().detach()
                      for param_name in params_to_optimize if param_name in params_copy}
 
@@ -302,7 +302,7 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
                 weight = param_weights.get(param_name, 1.0)
                 reg_loss = reg_loss + torch.norm(param - initial_params[param_name]) * weight
 
-        reg_loss_weight = 0.001   # use 0 for no pose aware initialization
+        reg_loss_weight = 0.001   # Set to 0 to disable pose-aware regularization.
 
         loss = base_loss + reg_loss * reg_loss_weight
         return loss, base_loss, reg_loss
@@ -388,7 +388,7 @@ def finetune_optimized_body_parameters(input_vertices, body_params, bm, params_t
                             num_iterations=3000, learning_rate=0.01,
                             optimization_config=None):
     """
-    Optimizes the SMPL parameters to fit the input point cloud.
+    Fine-tune SMPL parameters against ordered dense correspondences from Step 7.
 
     Args:
         input_vertices: Target input vertices for matching (numpy array)

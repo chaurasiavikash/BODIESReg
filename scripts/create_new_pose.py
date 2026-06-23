@@ -46,6 +46,7 @@ SAVE_NAME = "custom_pose"
 
 
 def run_custom_pose_creator(config, save_name=SAVE_NAME):
+    """Open joint editor, fit SMPL to edited joints, and save custom pose assets."""
     print("################################")
     print("Step 1. Loading body model and default parameters")
     print("################################")
@@ -101,6 +102,7 @@ def run_custom_pose_creator(config, save_name=SAVE_NAME):
 
 
 def main():
+    """Build Config from this script and run custom pose creation."""
     config = Config(
         obj_file_name=OBJ_FILE_NAME,
         input_dir=INPUT_DIR,

@@ -5,7 +5,6 @@ from typing import Optional
 import torch
 
 
-# GPU setup and memory monitoring
 def setup_device(device_preference=None):
     """Configure device: CUDA > MPS > CPU, with explicit override support."""
     device_preference = (device_preference or os.getenv('FASTREG_DEVICE', 'auto')).lower()
@@ -82,6 +81,7 @@ comp_device = setup_device()
 
 
 def _env_int(name, default):
+    """Read integer environment override with a typed default."""
     value = os.getenv(name)
     if value in (None, ''):
         return default
@@ -89,6 +89,7 @@ def _env_int(name, default):
 
 
 def _env_float(name, default):
+    """Read float environment override with a typed default."""
     value = os.getenv(name)
     if value in (None, ''):
         return default
@@ -96,6 +97,7 @@ def _env_float(name, default):
 
 
 def _env_bool(name, default):
+    """Read boolean environment override with common true strings."""
     value = os.getenv(name)
     if value in (None, ''):
         return default
@@ -104,6 +106,7 @@ def _env_bool(name, default):
 
 @dataclass
 class RuntimeConfig:
+    """Hardware and Chamfer settings chosen before optimization starts."""
     device: torch.device
     chamfer_direction: str
     chamfer_scan_to_smpl_weight: float
@@ -116,6 +119,7 @@ class RuntimeConfig:
 
 @dataclass
 class OptimizationConfig:
+    """Optimizer settings that users can override from scripts or environment."""
     log_interval: int = 100
     record_loss_history: bool = False
     use_torch_compile: bool = False
@@ -125,6 +129,7 @@ class OptimizationConfig:
 
 
 def make_runtime_config(device=None):
+    """Create runtime profile from detected device plus FASTREG_* overrides."""
     device = torch.device(device or comp_device)
     device_type = device.type
     thread_mode = os.getenv('FASTREG_THREAD_MODE')
@@ -163,6 +168,7 @@ def make_runtime_config(device=None):
 
 
 def make_optimization_config():
+    """Create optimizer profile from FASTREG_* environment overrides."""
     log_interval = max(1, _env_int('FASTREG_LOG_INTERVAL', 100))
     adam_value = os.getenv('FASTREG_ADAM_ITERATIONS')
     lbfgs_value = os.getenv('FASTREG_LBFGS_ITERATIONS')
@@ -178,6 +184,7 @@ def make_optimization_config():
 
 
 def apply_runtime_thread_settings(runtime_config):
+    """Apply conservative torch thread limits for selected runtime profile."""
     thread_mode = runtime_config.thread_mode
     if thread_mode == 'safe':
         thread_count = 1
@@ -197,6 +204,7 @@ def apply_runtime_thread_settings(runtime_config):
 
 
 def print_runtime_config(runtime_config):
+    """Print runtime choices once so runs are reproducible from logs."""
     print("Runtime profile:")
     print(f"  device: {runtime_config.device}")
     print(f"  thread_mode: {runtime_config.thread_mode}")
@@ -207,6 +215,7 @@ def print_runtime_config(runtime_config):
 
 
 def print_optimization_config(optimization_config):
+    """Print optimizer choices once so runs are reproducible from logs."""
     print("Optimization profile:")
     print(f"  log_interval: {optimization_config.log_interval}")
     print(f"  record_loss_history: {optimization_config.record_loss_history}")

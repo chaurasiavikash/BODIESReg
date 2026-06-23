@@ -40,6 +40,7 @@ SMPL_PART_MAP = {
 
 
 def visualize_joints_and_point_cloud(point_cloud_vertices, joints_data, title):
+    """Show SMPL skeleton over point cloud using same view style as post-processor."""
     import matplotlib.pyplot as plt
 
     vertices = np.asarray(point_cloud_vertices)

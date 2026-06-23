@@ -74,22 +74,27 @@ def collect_input_files():
 
 
 def batch_state_dir():
+    """Return folder used for manifest, lock files, and done markers."""
     return BATCH_STATE_DIR or os.path.join(OUTPUT_DIR, ".batch_state")
 
 
 def batch_locks_dir():
+    """Return folder containing one lock file per active scan."""
     return os.path.join(batch_state_dir(), "locks")
 
 
 def batch_done_dir():
+    """Return folder containing one done marker per completed scan."""
     return os.path.join(batch_state_dir(), "done")
 
 
 def batch_manifest_path():
+    """Return path where current batch file list is written."""
     return os.path.join(batch_state_dir(), "file_list.txt")
 
 
 def file_token(file_name):
+    """Build a stable, filesystem-safe token for batch state files."""
     digest = hashlib.sha1(file_name.encode("utf-8")).hexdigest()[:12]
     stem = os.path.splitext(os.path.basename(file_name))[0]
     safe_stem = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in stem)
@@ -97,14 +102,17 @@ def file_token(file_name):
 
 
 def file_lock_path(file_name):
+    """Return lock-file path for one input mesh."""
     return os.path.join(batch_locks_dir(), f"{file_token(file_name)}.lock")
 
 
 def file_done_path(file_name):
+    """Return done-marker path for one input mesh."""
     return os.path.join(batch_done_dir(), f"{file_token(file_name)}.done")
 
 
 def prepare_batch_state(files):
+    """Create batch state folders and write the exact file list for this run."""
     os.makedirs(batch_locks_dir(), exist_ok=True)
     os.makedirs(batch_done_dir(), exist_ok=True)
     with open(batch_manifest_path(), "w") as f:
@@ -113,6 +121,7 @@ def prepare_batch_state(files):
 
 
 def acquire_file_lock(file_name):
+    """Create an exclusive lock file so two workers do not process one scan."""
     if not BATCH_USE_LOCKFILES:
         return None
 
@@ -131,11 +140,13 @@ def acquire_file_lock(file_name):
 
 
 def release_file_lock(lock_path):
+    """Remove worker lock after success, failure, or early return."""
     if lock_path and os.path.exists(lock_path):
         os.remove(lock_path)
 
 
 def mark_file_done(file_name):
+    """Write completion marker used by restartable batch runs."""
     os.makedirs(batch_done_dir(), exist_ok=True)
     with open(file_done_path(file_name), "w") as f:
         f.write(f"time={time.strftime('%Y-%m-%d %H:%M:%S')}\n")
@@ -143,6 +154,7 @@ def mark_file_done(file_name):
 
 
 def choose_worker_count(num_files):
+    """Choose worker count while keeping manual GUI mode sequential."""
     if not BATCH_PARALLEL or MODE == "manual":
         return 1
     if BATCH_WORKERS is not None:
@@ -153,6 +165,7 @@ def choose_worker_count(num_files):
 
 
 def configure_worker_runtime():
+    """Set device/thread environment before importing torch-heavy pipeline code."""
     if MODE == "manual":
         os.environ["FASTREG_DEVICE"] = "cpu"
         os.environ["FASTREG_DISABLE_MPS"] = "1"
@@ -218,6 +231,7 @@ def run_one_mesh(file_name):
 
 
 def run_batch():
+    """Run configured batch, optionally in parallel, with duplicate-work protection."""
     files = collect_input_files()
     if not files:
         raise ValueError(f"No input files found in {INPUT_DIR}")

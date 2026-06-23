@@ -13,6 +13,7 @@ import gc
 from utils_python.utils_window_sizing import get_adaptive_figure_size
 
 class InteractiveJointEditor:
+    """Interactive joint editor used before inverse-kinematics pose fitting."""
 
 
     def apply_modern_styling(self):

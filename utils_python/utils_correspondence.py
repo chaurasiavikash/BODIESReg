@@ -6,12 +6,10 @@ import numpy as np
 
 
 def spatial_filter_correspondence(smpl_vertices, input_vertices, scale_factor=50.0, density_threshold=30000 ):
+    """Choose sparse or dense spatial correspondence search based on scan size."""
     num_vertices = len(input_vertices)
 
-    # for speed and accuracy, we deploy two different spatial filtering methods
-    # 1. spatial filtering with a fixed search radius (spatial_filter_correspondence_sparse)
-    # 2. spatial filtering with a variable search radius (spatial_filter_correspondence_dense)
-    # We use the first method for now since it is faster and more accurate
+    # Dense scans need one-to-one assignment. Smaller scans use faster local search.
     if num_vertices > density_threshold:
         correspondence = spatial_filter_correspondence_dense(smpl_vertices, input_vertices, scale_factor)
     else:
@@ -214,7 +212,7 @@ def spatial_filter_correspondence_sparse(smpl_vertices, aligned_input_vertices, 
     if unassigned_count > 0:
         print(f"WARNING: {unassigned_count}/{n_smpl_vertices} SMPL vertices were not assigned!")
     else:
-        print(f"✅ All {n_smpl_vertices} SMPL vertices successfully assigned")
+        print(f"All {n_smpl_vertices} SMPL vertices successfully assigned")
 
     # Check for duplicate assignments (expected since M >> N)
     unique_assignments = len(np.unique(correspondence))

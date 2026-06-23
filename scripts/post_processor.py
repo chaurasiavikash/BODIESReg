@@ -41,13 +41,13 @@ COMPUTE_QUANTITIES = ["lengths", "volumes", "cross_sections"]
 # Set True to show 3-D + 2-D debug plots for each cross-section measurement
 VISUALIZE = True
 
-# ── Cross-section requests ────────────────────────────────────────────────────
+# Cross-section requests
 # Define exactly which segments to cut, at which positions, and how to
 # interpret the distance value:
-#   key_measure = "relative"  →  distance is a fraction 0-1 along the segment
-#   key_measure = "absolute"  →  distance is in the same raw unit as the mesh
+#   key_measure = "relative" means distance is a fraction 0-1 along the segment
+#   key_measure = "absolute" means distance is in the same raw unit as the mesh
 #
-# Each segment entry may have multiple distances → one result per entry.
+# Each segment entry may have multiple distances, one result per entry.
 #
 CROSS_SECTION_REQUESTS = {
     "leftLeg":      {"distances": [  0.50 ], "key_measure": "relative"},
@@ -151,6 +151,7 @@ config = Config(
 # ─────────────
 
 def main(cfg):
+    """Compute selected measurements from one registered result folder."""
     registered_vertices = np.load(cfg.registered_vertices)
     original_vertices   = np.asarray(
         o3d.io.read_triangle_mesh(cfg.obj_file).vertices
@@ -161,9 +162,9 @@ def main(cfg):
     segmentation_path   = cfg.template_segmentation
     output_path         = cfg.processed_data          # object_dir/processed_data.json
 
-    print(f"\nOutput → {output_path}")
+    print(f"\nOutput: {output_path}")
 
-    # ── cm (Lengths) ──
+    # Lengths, cm.
     if "lengths" in COMPUTE_QUANTITIES:
         lengths_cm, unit = calculate_segment_lengths(
             joints_path, output_path
@@ -173,14 +174,14 @@ def main(cfg):
         print(f"  Detected input unit : {unit}")
       
 
-    # ── cm³ (Volumes) ───────────────────────────────────
+    # Volumes, cm^3.
     if "volumes" in COMPUTE_QUANTITIES:
         vols = calculate_segment_volumes(
             registered_vertices, segmentation_path, output_path
         )
-        print(f"  Volumes computed for {len(vols)} segments  (cm³)")
+        print(f"  Volumes computed for {len(vols)} segments  (cm^3)")
 
-    # ── Cross-section areas (cm²) ────────────────────────────────────────────
+    # Cross-section areas, cm^2.
     if "cross_sections" in COMPUTE_QUANTITIES:
         areas = calculate_cross_sections(
             original_vertices=original_vertices,
@@ -192,7 +193,7 @@ def main(cfg):
             cross_section_requests=CROSS_SECTION_REQUESTS,
             visualize=VISUALIZE,
         )
-        print(f"  Cross-sections computed for {len(areas)} locations  (cm²)")
+        print(f"  Cross-sections computed for {len(areas)} locations  (cm^2)")
 
     print(f"\nAll results saved to: {output_path}")
 

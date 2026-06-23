@@ -258,10 +258,24 @@ If multiple model files exist in one model/gender folder, BODIESReg stops with a
 
 ## Installation
 
+Recommended Python version: `3.10`.
+
 Create and activate the environment:
 
 ```bash
-conda activate FastReg
+conda env create -f environment.yml
+conda activate BODIESReg
+```
+
+Install PyTorch separately before project dependencies. Choose the command from the official PyTorch installer for your platform:
+
+- CPU
+- NVIDIA CUDA
+- macOS MPS
+
+Then install remaining dependencies:
+
+```bash
 pip install -r requirements.txt
 ```
 

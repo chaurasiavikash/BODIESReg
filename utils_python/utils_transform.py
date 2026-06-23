@@ -257,6 +257,7 @@ def apply_transformation_to_mesh_UI(config,mesh, transformation,target_count=100
 
 
 def _load_mass_preservation_input_mesh(config):
+    """Load source mesh with Open3D and keep faces/colors for later export."""
 
     print(f"Loading mesh file: {config.obj_file}")
     extension = config.obj_file.split('.')[-1].lower()
@@ -305,6 +306,7 @@ def detect_mesh_unit_and_scale_to_meters(vertices):
 
 
 def _convert_mass_preservation_mesh_to_meters(original_mesh, original_vertices):
+    """Convert raw scan coordinates to meters before any alignment math."""
 
     detected_unit, unit_scale_to_meters = detect_mesh_unit_and_scale_to_meters(original_vertices)
     if unit_scale_to_meters != 1.0:
@@ -315,6 +317,7 @@ def _convert_mass_preservation_mesh_to_meters(original_mesh, original_vertices):
 
 
 def _downsample_mass_preservation_alignment_vertices(original_vertices, config, target_count):
+    """Choose lightweight vertex set for estimating alignment parameters."""
     input_count = len(original_vertices)
     print(f"Loaded mesh with {input_count} vertices, target: {target_count}")
 
@@ -329,6 +332,7 @@ def _downsample_mass_preservation_alignment_vertices(original_vertices, config, 
 
 
 def _calculate_mass_preservation_transform_params(downsampled_for_alignment, smpl_vertices):
+    """Estimate base original-to-SMPL transform after unit normalization."""
     print("Calculating alignment parameters...")
     aligned_vertices_temp, transform_params = align_and_get_transform(
         downsampled_for_alignment, smpl_vertices
@@ -344,6 +348,7 @@ def _calculate_mass_preservation_transform_params(downsampled_for_alignment, smp
 
 def _build_mass_preserved_transformed_mesh(original_mesh, original_vertices, original_colors,
                                            transform_params, smpl_vertices):
+    """Apply base transform to high-resolution mesh and preserve mesh properties."""
 
     print("Applying complete transformation to high-resolution mesh...")
     transformed_vertices = apply_full_transformation(original_vertices, transform_params, smpl_vertices)
@@ -358,6 +363,7 @@ def _build_mass_preserved_transformed_mesh(original_mesh, original_vertices, ori
 
 def _downsample_mass_preserved_transformed_mesh(transformed_mesh, transformed_vertices,
                                                 config, target_count):
+    """Return registration vertices after high-resolution transform is applied."""
 
     print("Final downsampling of transformed mesh...")
     num_original_vertices = len(transformed_vertices)   ## number of vertices in the original mesh
@@ -373,27 +379,13 @@ def _downsample_mass_preserved_transformed_mesh(transformed_mesh, transformed_ve
 
 def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, target_count=10000):
     """
-    Optimized version that eliminates redundant downsampling operations.
+    Load scan, normalize units, estimate base transform, and return SMPL-frame vertices.
 
-    Pipeline:
-    1. Load original mesh (high resolution)
-    2. Downsample once for alignment calculation
-    3. Calculate alignment parameters using downsampled data
-    4. Apply transformation to original high-res mesh
-    5. Downsample the transformed mesh to get final aligned vertices
-
-    Args:
-        config: Configuration object
-        smpl_vertices: Vertices of the SMPL mesh for alignment
-
-    Returns:
-        aligned_input_vertices: Final downsampled aligned vertices
-        original_vertices: Original untransformed vertices
-        transformed_mesh: Open3D mesh object with all transformations applied
-        transformation_params: Combined transformation parameters
+    Downsampling is used only for speed. The estimated transform is applied to the
+    high-resolution mesh before final registration vertices are selected.
     """
 
-    target_count = target_count or 10000  ## we register against downsampled version first for a faster optimization. So instead of working with the 1 million vertices, we will work with a smaller set for the alignment and transformation calculation. After we get the transformation parameters, we will apply it to the original high resolution mesh and then downsample it to get the final aligned vertices.
+    target_count = target_count or 10000
 
     original_mesh, original_vertices, original_faces, original_colors = _load_mass_preservation_input_mesh(config)
     original_mesh, original_vertices, detected_unit, unit_scale_to_meters = _convert_mass_preservation_mesh_to_meters(
@@ -418,11 +410,11 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, 
         transformed_mesh, transformed_vertices, config, target_count
     )
 
-    ## if the original mesh is too dense, we dont need faces for creating solid images. so we will pass none in that case
+    # Dense meshes are saved as point clouds for downstream images to keep memory low.
     if  num_original_vertices > 30000:
         original_faces = None
 
-    # recalculating source centroid
+    # Source centroid must match meter-space vertices used for inverse transforms.
     transform_params ['source_centroid']=  np.mean(original_vertices,axis=0)
 
     print("transformation of input to smpl complete. returning results.")
@@ -444,27 +436,13 @@ def load_transformation_json(transformation):
 
 def load_and_apply_transformation(config, smpl_vertices, custom_transformation, custom_transformation_UI, target_count=10000):
     """
-    Optimized version that eliminates redundant downsampling operations.
+    Load scan and apply saved base/UI transforms instead of estimating Step 2 again.
 
-    Pipeline:
-    1. Load original mesh (high resolution)
-    2. Downsample once for alignment calculation
-    3. Calculate alignment parameters using downsampled data
-    4. Apply transformation to original high-res mesh
-    5. Downsample the transformed mesh to get final aligned vertices
-
-    Args:
-        config: Configuration object
-        smpl_vertices: Vertices of the SMPL mesh for alignment
-
-    Returns:
-        aligned_input_vertices: Final downsampled aligned vertices
-        original_vertices: Original untransformed vertices
-        transformed_mesh: Open3D mesh object with all transformations applied
-        transformation_params: Combined transformation parameters
+    Used for batch scans acquired in the same coordinate system. Forward order is
+    base transformation first, then optional UI transformation.
     """
 
-    target_count = target_count or 10000  ## we register against downsampled version first for a faster optimization. So instead of working with the 1 million vertices, we will work with a smaller set for the alignment and transformation calculation. After we get the transformation parameters, we will apply it to the original high resolution mesh and then downsample it to get the final aligned vertices.
+    target_count = target_count or 10000
 
     original_mesh, original_vertices, original_faces, original_colors = _load_mass_preservation_input_mesh(config)
     original_mesh, original_vertices, detected_unit, unit_scale_to_meters = _convert_mass_preservation_mesh_to_meters(
@@ -582,7 +560,7 @@ def apply_transformation_to_vertices(vertices, transform_params=None, transform_
 
 def apply_full_transformation(vertices, transform_params, smpl_vertices):
     """
-    Apply all transformations in sequence to vertices.
+    Apply base original-to-SMPL transform estimated during Step 2.
     """
     # Extract parameters
     source_centroid = transform_params['source_centroid']

@@ -4,8 +4,8 @@ import numpy as np
 import open3d as o3d
 
 
-# Import the modules globally
 def c2c(tensor):
+    """Convert torch tensor or numpy array to CPU numpy array."""
     if isinstance(tensor, np.ndarray): return tensor
     return tensor.detach().cpu().numpy()
 
@@ -64,6 +64,7 @@ def make_o3d_triangle_mesh(vertices, faces=None, vertex_color=None):
 
 
 def open3d_mesh_vertices(mesh):
+    """Return Open3D mesh vertices as float32 numpy array."""
     return np.asarray(mesh.vertices, dtype=np.float32)
 
 

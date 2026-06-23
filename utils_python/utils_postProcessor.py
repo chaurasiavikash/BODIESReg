@@ -313,10 +313,12 @@ _LIMB_PARTS = {
 
 
 def _segment_radius_multiplier(body_part):
+    """Use tighter tube filtering for limbs than torso-like segments."""
     return 1.3 if body_part in _LIMB_PARTS else 2.0
 
 
 def _axis_distance_and_axial(points, joint1, unit_vec):
+    """Return radial distance from segment axis and axial coordinate."""
     axial = np.dot(points - joint1, unit_vec)
     perp = points - joint1 - np.outer(axial, unit_vec)
     return np.linalg.norm(perp, axis=1), axial
@@ -423,6 +425,7 @@ def _filter_by_registered_slice_prior(cs_verts, proj_2d, seg_coarse, position,
 
 
 def _convex_hull_area(points_2d):
+    """Return 2-D convex hull and area, with bounding-box fallback."""
     try:
         hull = ConvexHull(points_2d)
         return hull, hull.volume
@@ -436,6 +439,7 @@ def _make_cross_section_candidate(vertices, joint1, unit_vec, position,
                                   axial_extent, seg_len,
                                   axial_scale, length_scale,
                                   prior_expansion):
+    """Build one filtered cross-section candidate for adaptive limb slicing."""
     epsilon = max(axial_extent * axial_scale, seg_len * length_scale)
     target = np.dot(position - joint1, unit_vec)
     proj_len = np.dot(vertices - joint1, unit_vec)
@@ -478,6 +482,7 @@ def _make_cross_section_candidate(vertices, joint1, unit_vec, position,
 def _choose_cross_section_candidate(vertices, joint1, unit_vec, position,
                                     t1, t2, seg_coarse, body_part,
                                     axial_extent, seg_len):
+    """Pick stable cross-section candidate without allowing large spillover jumps."""
     if body_part in _LIMB_PARTS:
         settings = [
             (0.05, 0.035, 1.80),

@@ -63,6 +63,7 @@ config = Config(
         model_name=MODEL_NAME
     ) 
 def main():
+    """Load saved registration outputs and visualize mesh/joint alignment checks."""
     # Load model
     bm, faces = load_body_model(config)
     

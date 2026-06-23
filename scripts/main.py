@@ -115,10 +115,8 @@ config = Config(
         model_name=MODEL_NAME
     ) 
 def main(config):
-    # Load config
-  
+    """Run one registration job from the user configuration above."""
     print("################################")
-    # Run pipeline in manual mode
     run_pipeline(
         mode=MODE,
         verbose=VERBOSE,
@@ -136,6 +134,7 @@ def main(config):
 if __name__ == "__main__":
 
     if OBJ_FILE_NAME == "":
+        # Empty OBJ_FILE_NAME means sequential batch mode. Multiprocessing lives in batch_processor.py.
         for file in sorted(os.listdir(INPUT_DIR)):
             file_path = os.path.join(INPUT_DIR, file)
             if file.startswith(".") or not os.path.isfile(file_path):
