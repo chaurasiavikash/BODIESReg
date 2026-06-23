@@ -2,6 +2,26 @@
 
 This manual explains how the registration pipeline works and which settings usually matter. It is meant for users who already completed installation and ran one example.
 
+## Table Of Contents
+
+- [Main Entry Points](#main-entry-points)
+- [Core Settings In `scripts/main.py`](#core-settings-in-scriptsmainpy)
+- [Pipeline Overview](#pipeline-overview)
+- [Step 1: Load Body Model And Initial Parameters](#step-1-load-body-model-and-initial-parameters)
+- [Step 2: Unit Normalization And Alignment](#step-2-unit-normalization-and-alignment)
+- [Step 3-5: Auto Mode](#step-3-5-auto-mode)
+- [Step 3-5: Manual Mode](#step-3-5-manual-mode)
+- [Step 6: Full-Body Optimization](#step-6-full-body-optimization)
+- [Step 7: Dense Correspondence](#step-7-dense-correspondence)
+- [Step 8: Fine Tuning](#step-8-fine-tuning)
+- [Step 9: Save Results](#step-9-save-results)
+- [Runtime Settings](#runtime-settings)
+- [Reusing Parameters And Transformations](#reusing-parameters-and-transformations)
+- [Batch Processing](#batch-processing)
+- [Post-Processing](#post-processing)
+- [Segment Error Analysis](#segment-error-analysis)
+- [Common Failure Modes](#common-failure-modes)
+
 ## Main Entry Points
 
 Run one scan or a simple sequential batch:
@@ -89,7 +109,27 @@ The pipeline loads SMPL, SMPL-H, or SMPL-X using `MODEL_NAME` and `GENDER`.
 Model files are expected under:
 
 ```text
-support_data/body_models/
+support_data/
+|-- body_models/
+|   |-- smpl/
+|   |   `-- neutral/
+|   |       `-- basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl
+|   |-- smplh/
+|   |   `-- neutral/
+|   |       `-- model.npz
+|   |-- smplx/
+|   |   `-- neutral/
+|   |       `-- model.npz
+|   `-- dmpls/
+|       `-- neutral/
+|           `-- model.npz
+|-- pretrained_models/
+|   |-- pose_landmarker_heavy.task
+|   `-- amass_sample.npz
+`-- vposer_v2_05/
+    |-- V02_05.yaml
+    `-- snapshots/
+        `-- V02_05_epoch=08_val_loss=0.03.ckpt
 ```
 
 Initial parameters come from one of two places:
@@ -244,17 +284,18 @@ results/<mesh_name>/
 Common files:
 
 ```text
-parameters.pt                  optimized SMPL parameters
-smpl_vertices.npy              SMPL vertices in SMPL frame
-aligned_vertices.npy           scan vertices in SMPL frame
-registered_vertices.npy        scan vertices in original frame, ordered by correspondence
-transformed_smpl_vertices.npy  SMPL vertices mapped back to original frame
-joints_smpl.json               joints in SMPL frame
-joints_original.json           joints in original frame
-transformation.json            base original-to-SMPL transform
-transformation_UI.json         optional manual UI transform
-v2v_error.txt                  vertex error in mm, SMPL frame
-v2v_error_original.txt         vertex error in original-frame units
+results/<mesh_name>/
+|-- parameters.pt                  # optimized SMPL parameters
+|-- smpl_vertices.npy              # SMPL vertices in SMPL frame
+|-- aligned_vertices.npy           # scan vertices in SMPL frame
+|-- registered_vertices.npy        # original-frame scan vertices, correspondence order
+|-- transformed_smpl_vertices.npy  # SMPL vertices mapped back to original frame
+|-- joints_smpl.json               # joints in SMPL frame
+|-- joints_original.json           # joints in original frame
+|-- transformation.json            # base original-to-SMPL transform
+|-- transformation_UI.json         # optional manual UI transform
+|-- v2v_error.txt                  # vertex error in mm, SMPL frame
+`-- v2v_error_original.txt         # vertex error in original-frame units
 ```
 
 `v2v_error.txt` is the most useful file for template-segment error analysis because it follows SMPL vertex order.
@@ -332,9 +373,9 @@ Batch state:
 
 ```text
 results/.batch_state/
-  file_list.txt
-  locks/
-  done/
+|-- file_list.txt                  # files discovered for this batch
+|-- locks/                         # active worker lock files
+`-- done/                          # completed scan markers
 ```
 
 If a process crashes, a lock can remain. Remove only stale lock files:
@@ -386,10 +427,10 @@ The script reads `v2v_error.txt` from each result folder, groups errors by segme
 
 ```text
 error_analysis/segment_error_results/
-  segment_error_summary.csv
-  segment_error_summary.md
-  segment_error_table.tex
-  failed_files.txt
+|-- segment_error_summary.csv
+|-- segment_error_summary.md
+|-- segment_error_table.tex
+`-- failed_files.txt
 ```
 
 SMPL and SMPL-H use:

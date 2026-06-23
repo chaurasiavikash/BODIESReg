@@ -4,6 +4,20 @@ BODIESReg registers 3D human scans to SMPL, SMPL-H, and SMPL-X body models. It s
 
 The code is written for research use. Defaults favor stable runs on laptops and workstations. Faster hardware settings are available when a machine is known to be stable.
 
+## Table Of Contents
+
+- [Installation](#installation)
+- [Support Data](#support-data)
+- [Quickstart](#quickstart)
+- [Register One Scan](#register-one-scan)
+- [Register A Dataset Folder](#register-a-dataset-folder)
+- [Visualize Saved Registration](#visualize-saved-registration)
+- [Post-Processing](#post-processing)
+- [Runtime Settings](#runtime-settings)
+- [Troubleshooting](#troubleshooting)
+- [Citation](#citation)
+- [User Manual](#more-details)
+
 ## Who This Is For
 
 Use this repository if you want to:
@@ -18,23 +32,23 @@ Use this repository if you want to:
 
 ```text
 BODIESReg/
-  data/                         example input meshes
-  results/                      output folders, one per input mesh
-  scripts/
-    main.py                     single scan or simple sequential batch
-    batch_processor.py          restartable parallel batch processing
-    load_registered_data.py     visualize saved registration outputs
-    post_processor.py           body measurements after registration
-  error_analysis/
-    categorized_segment_analysis.py
-  support_data/
-    body_models/                SMPL, SMPL-H, SMPL-X files, user supplied
-    json_files/                 segmentation and joint mapping files
-    pretrained_models/          default parameters and MediaPipe model
-    vposer_v2_05/               VPoser model files
-  utils_python/                 pipeline implementation
-  docs/
-    user_manual.md              detailed pipeline notes
+|-- data/                         # example input meshes
+|-- results/                      # output folders, one per input mesh
+|-- scripts/
+|   |-- main.py                   # single scan or simple sequential batch
+|   |-- batch_processor.py        # restartable parallel batch processing
+|   |-- load_registered_data.py   # visualize saved registration outputs
+|   `-- post_processor.py         # body measurements after registration
+|-- error_analysis/
+|   `-- categorized_segment_analysis.py
+|-- support_data/
+|   |-- body_models/              # SMPL, SMPL-H, SMPL-X files, user supplied
+|   |-- json_files/               # segmentation and joint mapping files
+|   |-- pretrained_models/        # default parameters and MediaPipe model
+|   `-- vposer_v2_05/             # VPoser model files
+|-- utils_python/                 # pipeline implementation
+`-- docs/
+    `-- user_manual.md            # detailed pipeline notes
 ```
 
 ## Installation
@@ -113,30 +127,35 @@ Expected folder pattern:
 
 ```text
 support_data/
-  body_models/
-    smpl/
-      neutral/
-        basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl
-      male/
-        basicmodel_m_lbs_10_207_0_v1.1.0.pkl
-      female/
-        basicmodel_f_lbs_10_207_0_v1.1.0.pkl
-    smplh/
-      neutral/
-        model.npz
-    smplx/
-      neutral/
-        model.npz
-    dmpls/
-      neutral/
-        model.npz
-  pretrained_models/
-    pose_landmarker_heavy.task
-    amass_sample.npz
-  vposer_v2_05/
-    V02_05.yaml
-    snapshots/
-      V02_05_epoch=08_val_loss=0.03.ckpt
+|-- body_models/
+|   |-- smpl/
+|   |   |-- neutral/
+|   |   |   `-- basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl
+|   |   |-- male/
+|   |   |   `-- basicmodel_m_lbs_10_207_0_v1.1.0.pkl
+|   |   `-- female/
+|   |       `-- basicmodel_f_lbs_10_207_0_v1.1.0.pkl
+|   |-- smplh/
+|   |   `-- neutral/
+|   |       `-- model.npz
+|   |-- smplx/
+|   |   `-- neutral/
+|   |       `-- model.npz
+|   `-- dmpls/
+|       `-- neutral/
+|           `-- model.npz
+|-- json_files/
+|   |-- smpl_vert_segmentation.json
+|   |-- smplx_vert_segmentation.json
+|   |-- body_parts_to_joints.json
+|   `-- joints.json
+|-- pretrained_models/
+|   |-- pose_landmarker_heavy.task
+|   `-- amass_sample.npz
+`-- vposer_v2_05/
+    |-- V02_05.yaml
+    `-- snapshots/
+        `-- V02_05_epoch=08_val_loss=0.03.ckpt
 ```
 
 Each model and gender folder should contain exactly one model file. If multiple model files exist in one folder, BODIESReg stops and prints a clear error.
