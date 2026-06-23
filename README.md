@@ -1,147 +1,323 @@
-# BODIESReg: Human Body Model Registration
+# BODIESReg
 
-## Overview
+BODIESReg registers 3D human scans to SMPL, SMPL-H, and SMPL-X body models. It supports automatic registration and manual correction for scans where pose, contact, missing surface, or scanner artifacts make full automation unreliable.
 
-BODIESReg registers 3D human scans to parametric body models such as SMPL, SMPL-H, and SMPL-X. The pipeline supports automatic registration and manual correction tools for difficult scans and poses.
+The code is written for research use. Defaults favor stable runs on laptops and workstations. Faster hardware settings are available when a machine is known to be stable.
 
-The priority is reliability. Defaults are conservative so the code runs on typical research workstations and laptops. Users can enable faster hardware settings when their machine is stable.
+## Who This Is For
 
-## Key Features
+Use this repository if you want to:
 
-- Auto and manual registration workflows.
-- SMPL, SMPL-H, and SMPL-X model loading.
-- Open3D-based mesh handling and visualization.
-- Chunked `torch.cdist` Chamfer loss for differentiable fitting.
-- Optional Adam plus LBFGS optimization schedule.
-- Post-processing tools for body measurements.
-- CPU, CUDA, and Apple Silicon MPS runtime support.
+- register human body scans to SMPL-family templates
+- process one scan or a dataset folder
+- inspect registration quality
+- compute body measurements after registration
+- run manual correction when automatic pose estimation fails
 
-## Basic Usage
+## Repository Layout
 
-Edit user settings in:
+```text
+BODIESReg/
+  data/                         example input meshes
+  results/                      output folders, one per input mesh
+  scripts/
+    main.py                     single scan or simple sequential batch
+    batch_processor.py          restartable parallel batch processing
+    load_registered_data.py     visualize saved registration outputs
+    post_processor.py           body measurements after registration
+  error_analysis/
+    categorized_segment_analysis.py
+  support_data/
+    body_models/                SMPL, SMPL-H, SMPL-X files, user supplied
+    json_files/                 segmentation and joint mapping files
+    pretrained_models/          default parameters and MediaPipe model
+    vposer_v2_05/               VPoser model files
+  utils_python/                 pipeline implementation
+  docs/
+    user_manual.md              detailed pipeline notes
+```
+
+## Installation
+
+Recommended Python version: `3.10`.
+
+PyTorch is installed separately because CPU, CUDA, and macOS MPS builds use different wheels. Install PyTorch first, then install the remaining dependencies.
+
+### Option 1: Conda
 
 ```bash
-scripts/main.py
+conda env create -f environment.yml
+conda activate BODIESReg
+```
+
+Install PyTorch using the command recommended by the official PyTorch installer for your platform:
+
+```bash
+pip install torch torchvision torchaudio
+```
+
+For NVIDIA CUDA, use the CUDA-specific command from the PyTorch website. For Apple Silicon, the standard PyTorch wheel includes MPS support.
+
+Install remaining dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+### Option 2: Python venv
+
+```bash
+python3.10 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+```
+
+Install PyTorch first:
+
+```bash
+pip install torch torchvision torchaudio
+```
+
+Then install BODIESReg dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+On Windows, activate the environment with:
+
+```bash
+.venv\Scripts\activate
+```
+
+## Support Data
+
+Model files are not redistributed with this repository. Download them from the official sources and follow their licenses. Replace the placeholders below with the final links before release.
+
+Required external files:
+
+- SMPL models: `[SMPL download link]`
+- SMPL-H models: `[SMPL-H download link]`
+- SMPL-X models: `[SMPL-X download link]`
+- VPoser: `[VPoser download link]`
+- MediaPipe pose landmarker task file: `[MediaPipe task file link]`
+
+Provided by this repository:
+
+- `support_data/json_files/smpl_vert_segmentation.json`
+- `support_data/json_files/smplx_vert_segmentation.json`
+- `support_data/json_files/body_parts_to_joints.json`
+- `support_data/json_files/joints.json`
+
+Expected folder pattern:
+
+```text
+support_data/
+  body_models/
+    smpl/
+      neutral/
+        basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl
+      male/
+        basicmodel_m_lbs_10_207_0_v1.1.0.pkl
+      female/
+        basicmodel_f_lbs_10_207_0_v1.1.0.pkl
+    smplh/
+      neutral/
+        model.npz
+    smplx/
+      neutral/
+        model.npz
+    dmpls/
+      neutral/
+        model.npz
+  pretrained_models/
+    pose_landmarker_heavy.task
+    amass_sample.npz
+  vposer_v2_05/
+    V02_05.yaml
+    snapshots/
+      V02_05_epoch=08_val_loss=0.03.ckpt
+```
+
+Each model and gender folder should contain exactly one model file. If multiple model files exist in one folder, BODIESReg stops and prints a clear error.
+
+## Quickstart
+
+The `data/` folder contains example OBJ files. To run one example:
+
+1. Open `scripts/main.py`.
+2. Set:
+
+```python
+MODEL_NAME = "smplh"
+INPUT_DIR = "./data/"
+OUTPUT_DIR = "./results/"
+OBJ_FILE_NAME = "3DScan_058_01_mesh_open.obj"
+GENDER = "neutral"
+MODE = "auto"
+```
+
+3. Run:
+
+```bash
+python scripts/main.py
+```
+
+The output is saved under:
+
+```text
+results/3DScan_058_01_mesh_open/
+```
+
+## Register One Scan
+
+Edit `scripts/main.py`.
+
+Common settings:
+
+```python
+MODEL_NAME = "smplh"          # "smpl", "smplh", or "smplx"
+INPUT_DIR = "./data/"
+OUTPUT_DIR = "./results/"
+OBJ_FILE_NAME = "subject01.obj"
+GENDER = "neutral"
+MODE = "auto"                 # "auto" or "manual"
+```
+
+Run:
+
+```bash
+python scripts/main.py
+```
+
+Use manual mode when automatic pose initialization is not reliable:
+
+```python
+MODE = "manual"
+```
+
+Manual mode opens three tools:
+
+1. vertex aligner
+2. pose editor
+3. correspondence selector
+
+Manual mode uses CPU-safe defaults because GUI libraries and native threading can be unstable on some machines.
+
+## Register A Dataset Folder
+
+For simple sequential batch mode, leave `OBJ_FILE_NAME` empty in `scripts/main.py`:
+
+```python
+OBJ_FILE_NAME = ""
 ```
 
 Then run:
 
 ```bash
-conda activate FastReg
 python scripts/main.py
 ```
 
-Post-processing:
+For larger datasets, use `scripts/batch_processor.py`:
+
+```bash
+python scripts/batch_processor.py
+```
+
+Useful batch settings:
+
+```python
+BATCH_PARALLEL = True
+BATCH_WORKERS = None
+BATCH_DEVICE = "cpu"
+BATCH_THREAD_MODE = "safe"
+BATCH_SKIP_COMPLETED = True
+BATCH_USE_LOCKFILES = True
+```
+
+Batch state is written to:
+
+```text
+results/.batch_state/
+  file_list.txt
+  locks/
+  done/
+```
+
+If a hard crash leaves stale locks, delete lock files:
+
+```bash
+rm results/.batch_state/locks/*.lock
+```
+
+Do not delete `done/` unless completed files should run again.
+
+## Visualize Saved Registration
+
+After a scan is registered, edit `scripts/load_registered_data.py` to point to the result folder, then run:
+
+```bash
+python scripts/load_registered_data.py
+```
+
+This script helps inspect:
+
+- SMPL vertices and joints in SMPL frame
+- registered vertices and joints in original scan frame
+- transformed SMPL vertices against original registered vertices
+
+## Post-Processing
+
+Edit `scripts/post_processor.py`, then run:
 
 ```bash
 python scripts/post_processor.py
 ```
 
-## Hardware Selection
+Available measurements:
 
-BODIESReg chooses a device automatically:
+- segment lengths
+- segment volumes
+- cross-section areas
 
-1. CUDA GPU, if available.
-2. Apple MPS, if available on Apple Silicon.
-3. CPU fallback.
-
-Environment variables currently use the `FASTREG_` prefix for backward compatibility.
-
-Default:
+For per-segment registration error analysis:
 
 ```bash
-python scripts/main.py
+python error_analysis/categorized_segment_analysis.py
 ```
 
-Force CPU:
+This writes CSV, Markdown, and LaTeX-ready segment error summaries.
+
+## Runtime Settings
+
+BODIESReg chooses hardware automatically:
+
+1. CUDA, if available
+2. Apple MPS, if available
+3. CPU
+
+Useful overrides:
 
 ```bash
 FASTREG_DEVICE=cpu python scripts/main.py
-```
-
-Force CUDA:
-
-```bash
 FASTREG_DEVICE=cuda python scripts/main.py
-```
-
-Force MPS:
-
-```bash
 FASTREG_DEVICE=mps python scripts/main.py
-```
-
-Disable MPS and fall back to CPU when CUDA is unavailable:
-
-```bash
 FASTREG_DISABLE_MPS=1 python scripts/main.py
 ```
 
-MPS can be fast on Apple Silicon, but some PyTorch operations may behave differently across versions. If a machine shows instability, use CPU.
-
-## Thread Modes
-
-`FASTREG_THREAD_MODE` controls CPU thread usage.
-
-Safe mode:
+Thread modes:
 
 ```bash
 FASTREG_THREAD_MODE=safe python scripts/main.py
-```
-
-Uses one CPU thread. Most stable. Best option if segmentation faults or native GUI/threading issues appear.
-
-Balanced mode:
-
-```bash
 FASTREG_THREAD_MODE=balanced python scripts/main.py
-```
-
-Uses up to four CPU threads. Faster on many machines, usually still conservative.
-
-Max mode:
-
-```bash
 FASTREG_THREAD_MODE=max python scripts/main.py
 ```
 
-Uses all CPU cores. Best for benchmarking. Higher risk of thread contention or native-library instability.
-
-Recommended policy:
-
-- Use default settings first.
-- If you need more speed, try `FASTREG_THREAD_MODE=balanced`.
-- If segmentation faults occur, use `FASTREG_THREAD_MODE=safe`.
-- Use `max` only for controlled experiments.
-
-## Troubleshooting
-
-### Stale Python Cache
-
-If code was recently edited and Python still appears to run old behavior, for example an old GUI message or an old traceback line, remove stale bytecode caches:
-
-```bash
-find . -type d -name "__pycache__" -prune -exec rm -rf {} +
-find . -type f -name "*.pyc" -delete
-```
-
-Then run normally:
-
-```bash
-python scripts/main.py
-```
-
-During active development, this can also be used as a temporary check:
-
-```bash
-python -B scripts/main.py
-```
-
-`-B` tells Python not to use or write bytecode cache files. It should not be required for normal use after caches are cleaned.
+Use `safe` if segmentation faults occur. Use `balanced` when more speed is needed. Use `max` only for controlled benchmarking.
 
 ## Optimization Settings
 
-Step 6 registration settings live in `scripts/main.py`:
+Step 6 settings live in `scripts/main.py`:
 
 ```python
 NUM_ITERATIONS = 500
@@ -155,154 +331,106 @@ Meaning:
 LBFGS iterations = NUM_ITERATIONS - NUM_ADAM_ITERATIONS
 ```
 
-Examples:
+For Adam-only behavior:
 
 ```python
 NUM_ITERATIONS = 500
 NUM_ADAM_ITERATIONS = 500
 ```
 
-Adam only.
+For Adam followed by LBFGS:
 
 ```python
 NUM_ITERATIONS = 500
 NUM_ADAM_ITERATIONS = 450
 ```
 
-450 Adam iterations, then 50 LBFGS iterations.
+Tune these values using visual inspection and error summaries.
 
-Users should tune these values based on scan quality, pose difficulty, and visual inspection.
+## Reusing Transformations
 
-## Batch Processing
+If many scans come from the same scanner coordinate system, one saved transformation can initialize later scans.
 
-For sequential or parallel batch registration, edit:
-
-```text
-scripts/batch_processor.py
-```
-
-Then run:
-
-```bash
-python scripts/batch_processor.py
-```
-
-Useful settings:
+In `scripts/main.py`:
 
 ```python
-INPUT_DIR = "./data/"
-OUTPUT_DIR = "./results/"
-OBJ_FILE_NAME = ""          # empty means process every non-hidden file in INPUT_DIR
-BATCH_PARALLEL = True
-BATCH_WORKERS = None        # None uses automatic worker count
-BATCH_DEVICE = "cpu"        # most reliable for many parallel workers
-BATCH_THREAD_MODE = "safe"
+CUSTOM_TRANSFORMATION = "./results/example/transformation.json"
+CUSTOM_TRANSFORMATION_UI = "./results/example/transformation_UI.json"
 ```
 
-Batch mode creates state files here:
+Forward order is:
 
 ```text
-results/.batch_state/
-  file_list.txt
-  locks/
-  done/
+transformation first, then transformation_UI
 ```
 
-Meaning:
+Inverse mapping uses reverse order when saving original-frame outputs.
 
-- `file_list.txt` records files discovered for batch.
-- `locks/` prevents two workers or two launched batch processors from running same file.
-- `done/` records successfully completed files, so reruns can skip completed work.
+## Troubleshooting
 
-If a hard crash or segmentation fault leaves stale locks, delete lock files:
+### Stale Python Cache
+
+If Python appears to run old code, remove bytecode caches:
 
 ```bash
-rm results/.batch_state/locks/*.lock
+find . -type d -name "__pycache__" -prune -exec rm -rf {} +
+find . -type f -name "*.pyc" -delete
 ```
 
-Do not delete `done/` unless you want completed files to run again.
-
-For maximum hardware experiments:
-
-```python
-BATCH_DEVICE = "auto"       # or "cuda", "mps", "cpu"
-BATCH_THREAD_MODE = "balanced"
-BATCH_WORKERS = 4
-```
-
-If crashes happen, return to:
-
-```python
-BATCH_DEVICE = "cpu"
-BATCH_THREAD_MODE = "safe"
-```
-
-## Model Files
-
-Place body model files under `support_data/body_models`.
-
-Each model and gender folder should contain exactly one model file:
-
-- `.npz` for SMPL-H and SMPL-X style models.
-- `.pkl` for classic SMPL models.
-
-Examples:
-
-```text
-support_data/body_models/smplh/neutral/model.npz
-support_data/body_models/smplx/male/model.npz
-support_data/body_models/smpl/models/female/basicmodel_f_lbs_10_207_0_v1.1.0.pkl
-```
-
-If multiple model files exist in one model/gender folder, BODIESReg stops with a clear error.
-
-## Installation
-
-Recommended Python version: `3.10`.
-
-Create and activate the environment:
+Temporary cache-free run:
 
 ```bash
-conda env create -f environment.yml
-conda activate BODIESReg
+python -B scripts/main.py
 ```
 
-Install PyTorch separately before project dependencies. Choose the command from the official PyTorch installer for your platform:
+### Manual GUI Instability
 
-- CPU
-- NVIDIA CUDA
-- macOS MPS
-
-Then install remaining dependencies:
+If manual mode crashes on macOS or during Open3D GUI launch:
 
 ```bash
-pip install -r requirements.txt
+FASTREG_DEVICE=cpu FASTREG_DISABLE_MPS=1 FASTREG_THREAD_MODE=safe python scripts/main.py
 ```
 
-Model files are not redistributed with this project. Obtain SMPL, SMPL-H, and SMPL-X models from their official sources and follow their licenses.
+### MPS Issues
 
-## Notes On Data Transfers
+MPS can speed up some PyTorch operations on Apple Silicon, but behavior depends on PyTorch version. If a run fails with an MPS device error, force CPU:
 
-Some transfers between PyTorch tensors and NumPy arrays are unavoidable because Open3D and GUI tools operate on NumPy data. These transfers are acceptable at pipeline boundaries.
+```bash
+FASTREG_DEVICE=cpu FASTREG_DISABLE_MPS=1 python scripts/main.py
+```
 
-Avoid adding tensor-to-NumPy conversions inside optimization loops. Device synchronization inside loops can slow CUDA or MPS execution.
+## More Details
 
-## Dependencies
-
-- PyTorch
-- Open3D
-- NumPy
-- SciPy
-- MediaPipe
-- Matplotlib
+See [docs/user_manual.md](docs/user_manual.md) for pipeline steps, settings, output files, and batch behavior.
 
 ## Acknowledgments
 
-- SMPL, SMPL-H, and SMPL-X model authors.
-- AMASS project.
-- Open3D project.
-- MediaPipe team.
+BODIESReg uses ideas and software from several projects. Please follow their license and citation requirements.
+
+- SMPL, SMPL-H, and SMPL-X body models from the Michael J. Black research group and collaborators
+- VPoser
+- AMASS
+- MediaPipe
+- Open3D
+- PyTorch
+
+## Citation
+
+If you use BODIESReg in a publication, cite this repository and the body models used in your work.
+
+Placeholder BibTeX:
+
+```bibtex
+@software{chaurasia_bodiesreg_2026,
+  author = {Chaurasia, Vikash},
+  title = {BODIESReg: Human Body Model Registration},
+  year = {2026},
+  url = {https://github.com/chaurasiavikash/BODIESReg}
+}
+```
+
+Also cite SMPL, SMPL-H, SMPL-X, VPoser, AMASS, and MediaPipe when those components are used.
 
 ## License
 
-Check repository license and third-party model licenses before academic or commercial use.
+See `LICENSE`. Body model files have separate licenses from their original providers.
