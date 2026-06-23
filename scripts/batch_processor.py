@@ -11,9 +11,11 @@ For parallel batch mode, each scan runs in its own Python process.
 import os
 import sys
 import time
+import csv
 import socket
 import hashlib
 import traceback
+import contextlib
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 
@@ -45,6 +47,9 @@ BATCH_WORKERS = None          # None means automatic worker count.
 BATCH_CONTINUE_ON_ERROR = True
 BATCH_USE_LOCKFILES = True    # Prevent duplicate work across parallel workers or multiple launchers.
 BATCH_SKIP_COMPLETED = True   # Skip files that already have done markers.
+BATCH_HEADLESS = True         # Disable debug plots and GUI backends for auto batch runs.
+BATCH_LOG_TO_FILE = True      # Redirect full worker output to per-file logs.
+BATCH_LOG_DIR = None          # None means OUTPUT_DIR/.batch_state/logs
 
 # Worker runtime.
 # "cpu" is most reliable for many parallel workers.
@@ -88,9 +93,19 @@ def batch_done_dir():
     return os.path.join(batch_state_dir(), "done")
 
 
+def batch_logs_dir():
+    """Return folder containing one log file per processed scan."""
+    return BATCH_LOG_DIR or os.path.join(batch_state_dir(), "logs")
+
+
 def batch_manifest_path():
     """Return path where current batch file list is written."""
     return os.path.join(batch_state_dir(), "file_list.txt")
+
+
+def batch_summary_path():
+    """Return CSV summary path for the current batch run."""
+    return os.path.join(batch_state_dir(), "batch_summary.csv")
 
 
 def file_token(file_name):
@@ -111,10 +126,16 @@ def file_done_path(file_name):
     return os.path.join(batch_done_dir(), f"{file_token(file_name)}.done")
 
 
+def file_log_path(file_name):
+    """Return per-file worker log path."""
+    return os.path.join(batch_logs_dir(), f"{file_token(file_name)}.log")
+
+
 def prepare_batch_state(files):
     """Create batch state folders and write the exact file list for this run."""
     os.makedirs(batch_locks_dir(), exist_ok=True)
     os.makedirs(batch_done_dir(), exist_ok=True)
+    os.makedirs(batch_logs_dir(), exist_ok=True)
     with open(batch_manifest_path(), "w") as f:
         for file_name in files:
             f.write(f"{file_name}\n")
@@ -166,6 +187,12 @@ def choose_worker_count(num_files):
 
 def configure_worker_runtime():
     """Set device/thread environment before importing torch-heavy pipeline code."""
+    if BATCH_HEADLESS:
+        os.environ["FASTREG_SHOW_DEBUG_PLOTS"] = "0"
+        os.environ.setdefault("MPLBACKEND", "Agg")
+        os.environ.setdefault("GLOG_minloglevel", "2")
+        os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+
     if MODE == "manual":
         os.environ["FASTREG_DEVICE"] = "cpu"
         os.environ["FASTREG_DISABLE_MPS"] = "1"
@@ -181,53 +208,133 @@ def configure_worker_runtime():
         os.environ["FASTREG_THREAD_MODE"] = BATCH_THREAD_MODE
 
 
+@contextlib.contextmanager
+def redirect_worker_output_to_log(log_file):
+    """Redirect Python and native stdout/stderr to the worker log file."""
+    log_file.flush()
+    saved_stdout_fd = os.dup(1)
+    saved_stderr_fd = os.dup(2)
+    try:
+        os.dup2(log_file.fileno(), 1)
+        os.dup2(log_file.fileno(), 2)
+        with contextlib.redirect_stdout(log_file), contextlib.redirect_stderr(log_file):
+            yield
+    finally:
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            log_file.flush()
+        finally:
+            os.dup2(saved_stdout_fd, 1)
+            os.dup2(saved_stderr_fd, 2)
+            os.close(saved_stdout_fd)
+            os.close(saved_stderr_fd)
+
+
+def run_pipeline_for_file(file_name):
+    """Run one configured pipeline job. Heavy imports happen after worker env is configured."""
+    configure_worker_runtime()
+
+    from utils_python.utils_main import Config
+    try:
+        from scripts.pipeline_runner import run_pipeline
+    except ImportError:
+        from pipeline_runner import run_pipeline
+
+    config = Config(
+        obj_file_name=file_name,
+        input_dir=INPUT_DIR,
+        output_dir=OUTPUT_DIR,
+        gender=GENDER,
+        model_name=MODEL_NAME,
+    )
+
+    run_pipeline(
+        mode=MODE,
+        verbose=VERBOSE,
+        config=config,
+        num_iterations=NUM_ITERATIONS,
+        downsampling=DOWNSAMPLING,
+        adam_iterations=NUM_ADAM_ITERATIONS,
+        lbfgs_iterations=max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS),
+        fine_tune_iterations=FINE_TUNE_ITERATIONS,
+        custom_parameters=CUSTOM_PARAMETERS,
+        custom_transformation=CUSTOM_TRANSFORMATION,
+        custom_transformation_UI=CUSTOM_TRANSFORMATION_UI,
+    )
+
+
 def run_one_mesh(file_name):
-    """Worker entry point. Heavy imports happen after worker env is configured."""
+    """Worker entry point with lock handling, logging, and status metadata."""
     lock_path = None
+    log_path = file_log_path(file_name) if BATCH_LOG_TO_FILE else ""
+    start_time = time.strftime('%Y-%m-%d %H:%M:%S')
+    start_seconds = time.time()
+    end_time = start_time
+
+    def finish(status, error=""):
+        nonlocal end_time
+        end_time = time.strftime('%Y-%m-%d %H:%M:%S')
+        runtime_seconds = time.time() - start_seconds
+        return {
+            "file": file_name,
+            "status": status,
+            "error": error,
+            "start_time": start_time,
+            "end_time": end_time,
+            "runtime_seconds": runtime_seconds,
+            "log_path": log_path,
+        }
+
     try:
         if BATCH_SKIP_COMPLETED and os.path.exists(file_done_path(file_name)):
-            return file_name, "skipped_done", ""
+            return finish("skipped_done")
 
         lock_path = acquire_file_lock(file_name)
         if BATCH_USE_LOCKFILES and lock_path is None:
-            return file_name, "skipped_locked", ""
+            return finish("skipped_locked")
 
-        configure_worker_runtime()
-
-        from utils_python.utils_main import Config
-        try:
-            from scripts.pipeline_runner import run_pipeline
-        except ImportError:
-            from pipeline_runner import run_pipeline
-
-        config = Config(
-            obj_file_name=file_name,
-            input_dir=INPUT_DIR,
-            output_dir=OUTPUT_DIR,
-            gender=GENDER,
-            model_name=MODEL_NAME,
-        )
-
-        run_pipeline(
-            mode=MODE,
-            verbose=VERBOSE,
-            config=config,
-            num_iterations=NUM_ITERATIONS,
-            downsampling=DOWNSAMPLING,
-            adam_iterations=NUM_ADAM_ITERATIONS,
-            lbfgs_iterations=max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS),
-            fine_tune_iterations=FINE_TUNE_ITERATIONS,
-            custom_parameters=CUSTOM_PARAMETERS,
-            custom_transformation=CUSTOM_TRANSFORMATION,
-            custom_transformation_UI=CUSTOM_TRANSFORMATION_UI,
-        )
+        if BATCH_LOG_TO_FILE:
+            os.makedirs(batch_logs_dir(), exist_ok=True)
+            with open(log_path, "w") as log_file:
+                log_file.write(f"file={file_name}\n")
+                log_file.write(f"start_time={start_time}\n\n")
+                log_file.flush()
+                with redirect_worker_output_to_log(log_file):
+                    run_pipeline_for_file(file_name)
+        else:
+            run_pipeline_for_file(file_name)
 
         mark_file_done(file_name)
-        return file_name, "done", ""
+        return finish("done")
     except Exception:
-        return file_name, "failed", traceback.format_exc()
+        error = traceback.format_exc()
+        if BATCH_LOG_TO_FILE and log_path:
+            os.makedirs(batch_logs_dir(), exist_ok=True)
+            with open(log_path, "a") as log_file:
+                log_file.write("\nERROR\n")
+                log_file.write(error)
+        return finish("failed", error)
     finally:
+        try:
+            import matplotlib.pyplot as plt
+            plt.close("all")
+        except Exception:
+            pass
         release_file_lock(lock_path)
+
+
+def write_batch_summary(results):
+    """Write compact CSV summary for all attempted files."""
+    os.makedirs(batch_state_dir(), exist_ok=True)
+    fieldnames = ["file", "status", "start_time", "end_time", "runtime_seconds", "log_path"]
+    with open(batch_summary_path(), "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        for result in results:
+            row = {key: result.get(key, "") for key in fieldnames}
+            row["runtime_seconds"] = f"{float(row['runtime_seconds']):.3f}" if row["runtime_seconds"] != "" else ""
+            writer.writerow(row)
 
 
 def run_batch():
@@ -246,16 +353,18 @@ def run_batch():
     print(f"Worker device: {BATCH_DEVICE}")
     print(f"Thread mode: {BATCH_THREAD_MODE}")
     print(f"Batch state: {batch_state_dir()}")
+    print(f"Logs: {batch_logs_dir() if BATCH_LOG_TO_FILE else 'disabled'}")
 
     results = []
 
     if workers == 1:
         for file_name in files:
-            print(f"Processing mesh: {file_name}")
+            print(f"[start] {file_name}")
             result = run_one_mesh(file_name)
             results.append(result)
-            print(f"[{result[1]}] {file_name}")
-            if result[1] == "failed" and not BATCH_CONTINUE_ON_ERROR:
+            log_note = f", see log: {result['log_path']}" if result["status"] == "failed" and result["log_path"] else ""
+            print(f"[{result['status']}] {file_name}{log_note}")
+            if result["status"] == "failed" and not BATCH_CONTINUE_ON_ERROR:
                 break
     else:
         with ProcessPoolExecutor(max_workers=workers) as executor:
@@ -263,15 +372,19 @@ def run_batch():
             for future in as_completed(future_to_file):
                 result = future.result()
                 results.append(result)
-                file_name, status, error = result
-                print(f"[{status}] {file_name}")
+                file_name = result["file"]
+                status = result["status"]
+                log_note = f", see log: {result['log_path']}" if status == "failed" and result["log_path"] else ""
+                print(f"[{status}] {file_name}{log_note}")
                 if status == "failed" and not BATCH_CONTINUE_ON_ERROR:
                     break
 
-    failures = [(file_name, error) for file_name, status, error in results if status == "failed"]
-    successes = sum(1 for _, status, _ in results if status == "done")
-    skipped_done = sum(1 for _, status, _ in results if status == "skipped_done")
-    skipped_locked = sum(1 for _, status, _ in results if status == "skipped_locked")
+    write_batch_summary(results)
+
+    failures = [result for result in results if result["status"] == "failed"]
+    successes = sum(1 for result in results if result["status"] == "done")
+    skipped_done = sum(1 for result in results if result["status"] == "skipped_done")
+    skipped_locked = sum(1 for result in results if result["status"] == "skipped_locked")
 
     print("################################")
     print("Batch summary")
@@ -280,11 +393,15 @@ def run_batch():
     print(f"Skipped already done: {skipped_done}")
     print(f"Skipped locked: {skipped_locked}")
     print(f"Failed: {len(failures)}")
+    print(f"Summary CSV: {batch_summary_path()}")
 
     if failures:
-        for file_name, error in failures:
-            print(f"\nFailed file: {file_name}")
-            print(error)
+        for result in failures:
+            print(f"Failed file: {result['file']}")
+            if result["log_path"]:
+                print(f"  log: {result['log_path']}")
+            else:
+                print(result["error"])
         raise RuntimeError(f"Batch completed with {len(failures)} failed file(s).")
 
 
