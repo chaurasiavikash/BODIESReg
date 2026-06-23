@@ -249,13 +249,13 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     bm, faces = load_body_model(config)
     if custom_parameters is not None:
         print(f"Loading custom parameters from {custom_parameters}")
+        # the parameter loaded and the model choosen should match otherwise, there will be a shape mismatch error when the parameters are fed to the model.
         body_params = load_body_parameters_pt(custom_parameters, comp_device)
         verify_body_parameters_match_model(body_params, bm, config.model_name, custom_parameters)
         body_output = bm(**body_params)
         smpl_vertices  = body_output.v[0].cpu().numpy()
     else:
-        body_params, smpl_vertices = load_amass_parameters(config, bm)
-
+        body_params, smpl_vertices = load_amass_parameters(config, bm) # loads a default parameter file from the support_data folder. 
     print("Template prepared")
 
     # ─── Step 2: Align input mesh to template ───────────────────────────────
