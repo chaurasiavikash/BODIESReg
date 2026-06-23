@@ -41,7 +41,7 @@ OUTPUT_DIR = "./results/"
 #   OBJ_FILE_NAME = "subject01.obj"
 # Leave empty to process every non-hidden file in INPUT_DIR sequentially:
 #   OBJ_FILE_NAME = ""
-OBJ_FILE_NAME = "s04_HoldingHands_3_person1_frame0.obj"
+OBJ_FILE_NAME = "3DScan_058_01_mesh_open.obj"
 
 # Body model gender.
 # Must match available model folder under support_data/body_models.

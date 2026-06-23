@@ -254,7 +254,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     else:
         body_params, smpl_vertices = load_amass_parameters(config, bm) # loads a default parameter file from the support_data folder. 
     print("Template prepared")
-
+     
     # ─── Step 2: Align input mesh to template ───────────────────────────────
     print("################################")
     print('Step 2. Aligning input mesh to template mesh')
