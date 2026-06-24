@@ -15,6 +15,7 @@ The code is written for research use. Defaults favor stable runs on laptops and 
 - [Post-Processing](#post-processing)
 - [Runtime Settings](#runtime-settings)
 - [Troubleshooting](#troubleshooting)
+- [Authorship And Project Context](#authorship-and-project-context)
 - [Citation](#citation)
 - [User Manual](#more-details)
 
@@ -422,6 +423,16 @@ FASTREG_DEVICE=cpu FASTREG_DISABLE_MPS=1 python scripts/main.py
 
 See [docs/user_manual.md](docs/user_manual.md) for pipeline steps, settings, output files, and batch behavior.
 
+## Authorship And Project Context
+
+BODIESReg was developed by Vikash Chaurasia as part of a research collaboration with BODIESLab.
+
+- Author: Vikash Chaurasia
+- Personal website: https://chaurasiavikash.github.io/
+- Lab website: https://bodieslab.com/
+
+This repository is the original development repository. A BODIESLab fork may be used as the manuscript-facing repository for institutional continuity.
+
 ## Acknowledgments
 
 BODIESReg uses ideas and software from several projects. Please follow their license and citation requirements.
@@ -435,16 +446,17 @@ BODIESReg uses ideas and software from several projects. Please follow their lic
 
 ## Citation
 
-If you use BODIESReg in a publication, cite this repository and the body models used in your work.
+If you use BODIESReg in a publication, please cite the associated manuscript and the body models used in your work.
 
-Placeholder BibTeX:
+Manuscript citation placeholder:
 
 ```bibtex
-@software{chaurasia_bodiesreg_2026,
-  author = {Chaurasia, Vikash},
-  title = {BODIESReg: Human Body Model Registration},
+@article{chaurasia_bodiesreg_2026,
+  author = {Chaurasia, Vikash and others},
+  title = {BODIESReg: [manuscript title]},
+  journal = {[journal]},
   year = {2026},
-  url = {https://github.com/chaurasiavikash/BODIESReg}
+  doi = {[doi]}
 }
 ```
 

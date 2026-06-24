@@ -1,3 +1,12 @@
+# -*- coding: utf-8 -*-
+"""
+BODIESReg: 3D human scan registration using SMPL-family body models.
+
+Author: Vikash Chaurasia
+
+If you use this code in research, please cite the associated manuscript.
+"""
+
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
 import numpy as np
