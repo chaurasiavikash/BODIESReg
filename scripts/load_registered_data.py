@@ -1,19 +1,15 @@
 # -*- coding: utf-8 -*-
+#
+# BODIESReg: 3D human scan registration using SMPL-family body models.
+#
+# Author: Vikash Chaurasia
+#
+# If you use this code in research, please cite the associated manuscript.
+
 """
-BODIESReg: 3D human scan registration using SMPL-family body models.
+Load and visualize saved BODIESReg outputs.
 
-Author: Vikash Chaurasia
-
-If you use this code in research, please cite the associated manuscript.
-"""
-
-"""
-post_processor.py
-=================
-Entry-point script for per-subject post-processing.
-
-Edit the USER SETTINGS block below to choose which quantities to compute
-and whether to show debug visualisations.
+Use this script to inspect registered vertices, SMPL vertices, and saved joints in SMPL and original scan frames.
 """
 
 import os
@@ -22,7 +18,7 @@ import json
 import time
 
 # Add project root to path for imports when running as:
-#     python scripts/post_processor.py
+#     python scripts/load_registered_data.py
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)

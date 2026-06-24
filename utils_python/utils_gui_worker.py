@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
-"""
-BODIESReg: 3D human scan registration using SMPL-family body models.
-
-Author: Vikash Chaurasia
-
-If you use this code in research, please cite the associated manuscript.
-"""
+#
+# BODIESReg: 3D human scan registration using SMPL-family body models.
+#
+# Author: Vikash Chaurasia
+#
+# If you use this code in research, please cite the associated manuscript.
 
 """
 Child-process entry point for manual GUI tools.

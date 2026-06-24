@@ -1,29 +1,15 @@
 # -*- coding: utf-8 -*-
+#
+# BODIESReg: 3D human scan registration using SMPL-family body models.
+#
+# Author: Vikash Chaurasia
+#
+# If you use this code in research, please cite the associated manuscript.
+
 """
-BODIESReg: 3D human scan registration using SMPL-family body models.
+Unified pipeline runner for BODIESReg.
 
-Author: Vikash Chaurasia
-
-If you use this code in research, please cite the associated manuscript.
-"""
-
-"""
-Unified pipeline runner for FastReg.
-
-Supports two modes:
-- 'auto': Automatic pose estimation using projections (mediapoint)
-- 'manual': Manual pose editing via GUI
-
-Usage:
-    from pipeline_runner import run_pipeline
-
-    run_pipeline(
-        mode='auto',           # or 'manual'
-        verbose=True,          # Show intermediate steps
-        config=config_obj,     # Config object
-        num_iterations=3000,   # Registration iterations
-        downsampling=None      # Point cloud downsampling
-    )
+Supports automatic registration and manual GUI-assisted registration.
 """
 
 import os
