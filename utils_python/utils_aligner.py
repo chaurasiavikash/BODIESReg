@@ -10,6 +10,11 @@ ALIGNER_PANEL_WIDTH_FRACTION = 0.30
 ALIGNER_PANEL_MIN_WIDTH = 300
 ALIGNER_PANEL_MAX_WIDTH = 430
 ALIGNER_SCENE_MIN_WIDTH = 480
+ALIGNER_BBOX_PADDING_FRACTION = 0.01
+ALIGNER_SIDE_DISTANCE_FACTOR = 1.05
+ALIGNER_FREE_DISTANCE_FACTOR = 0.95
+ALIGNER_AXIS_SIZE_FRACTION = 0.045
+ALIGNER_AXIS_MIN_SIZE = 0.03
 
 
 o3d = None
@@ -115,6 +120,9 @@ class VertexAlignerGUI:
         panel = gui.Vert(0.55 * em, margins)
 
         panel.add_child(gui.Label("Alignment Controls"))
+        panel.add_child(gui.Label("Blue: scan"))
+        panel.add_child(gui.Label("Red: template"))
+        panel.add_child(gui.Label("Axes: X red, Y green, Z blue"))
 
         self.tx_slider, self.tx_label = self._add_slider(
             panel, "Trans X", -0.5, 0.5, 0.0, lambda value: self.update_translation(0, value)
@@ -139,20 +147,22 @@ class VertexAlignerGUI:
 
         panel.add_child(gui.Label("Scale"))
         self.scale_slider, self.scale_label = self._add_slider(
-            panel, "Scale", 0.5, 2.0, 1.0, self.update_scale
+            panel, "Scale", 0.3, 2.0, 1.0, self.update_scale
         )
 
         panel.add_child(gui.Label("View"))
         view_row = gui.Horiz(0.45 * em)
-        view_row.add_child(self._make_button("X", lambda: self.change_view("x")))
-        view_row.add_child(self._make_button("Y", lambda: self.change_view("y")))
-        view_row.add_child(self._make_button("Z", lambda: self.change_view("z")))
+        view_row.add_child(self._make_button("X", lambda: self.change_view("x"), role="view"))
+        view_row.add_child(self._make_button("Y", lambda: self.change_view("y"), role="view"))
+        view_row.add_child(self._make_button("Z", lambda: self.change_view("z"), role="view"))
         panel.add_child(view_row)
-        panel.add_child(self._make_button("Free View", lambda: self.change_view("free")))
+        free_row = gui.Horiz(0.45 * em)
+        free_row.add_child(self._make_button("Free", lambda: self.change_view("free"), role="view"))
+        panel.add_child(free_row)
 
         action_row = gui.Horiz(0.45 * em)
-        action_row.add_child(self._make_button("Reset", self.reset_transformation))
-        action_row.add_child(self._make_button("Apply", self.apply_transformation))
+        action_row.add_child(self._make_button("Reset", self.reset_transformation, role="reset"))
+        action_row.add_child(self._make_button("Apply", self.apply_transformation, role="apply"))
         panel.add_child(action_row)
 
         self.status_label = gui.Label("Status: Ready")
@@ -163,6 +173,7 @@ class VertexAlignerGUI:
         gui = self.gui
         label = gui.Label(f"{name}: {value:.3f}")
         slider = gui.Slider(gui.Slider.DOUBLE)
+        slider.background_color = gui.Color(0.42, 0.42, 0.42, 1.0)
         slider.set_limits(minimum, maximum)
         slider.double_value = value
 
@@ -175,10 +186,16 @@ class VertexAlignerGUI:
         parent.add_child(slider)
         return slider, label
 
-    def _make_button(self, text, callback):
+    def _make_button(self, text, callback, role="default"):
         button = self.gui.Button(text)
-        button.horizontal_padding_em = 1.1
-        button.vertical_padding_em = 0.55
+        button.horizontal_padding_em = 0.9
+        button.vertical_padding_em = 0.50
+        if role == "apply":
+            button.background_color = self.gui.Color(0.20, 0.45, 0.34, 1.0)
+        elif role == "reset":
+            button.background_color = self.gui.Color(0.30, 0.30, 0.30, 1.0)
+        elif role == "view":
+            button.background_color = self.gui.Color(0.38, 0.38, 0.38, 1.0)
         button.set_on_clicked(callback)
         return button
 
@@ -219,10 +236,15 @@ class VertexAlignerGUI:
             all_points.max(axis=0)
         )
         extent = bbox.get_extent()
-        frame_size = max(float(np.max(extent)) * 0.08, 0.05)
+        frame_size = max(float(np.max(extent)) * ALIGNER_AXIS_SIZE_FRACTION, ALIGNER_AXIS_MIN_SIZE)
+        axis_origin = np.array([
+            all_points.min(axis=0)[0],
+            all_points.min(axis=0)[1],
+            all_points.min(axis=0)[2],
+        ])
         self.coordinate_frame = o3d.geometry.TriangleMesh.create_coordinate_frame(
             size=frame_size,
-            origin=bbox.get_center()
+            origin=axis_origin
         )
 
     def _make_point_material(self, color):
@@ -255,7 +277,7 @@ class VertexAlignerGUI:
         min_bound = all_points.min(axis=0)
         max_bound = all_points.max(axis=0)
         extent = max_bound - min_bound
-        pad = max(float(np.max(extent)) * 0.025, 0.01)
+        pad = max(float(np.max(extent)) * ALIGNER_BBOX_PADDING_FRACTION, 0.005)
         return o3d.geometry.AxisAlignedBoundingBox(min_bound - pad, max_bound + pad)
 
     def _update_working_geometry(self):
@@ -278,8 +300,8 @@ class VertexAlignerGUI:
         center = bbox.get_center()
         extent = bbox.get_extent()
         max_extent = max(float(np.max(extent)), 0.1)
-        side_distance = max_extent * 1.6
-        free_distance = max_extent * 1.25
+        side_distance = max_extent * ALIGNER_SIDE_DISTANCE_FACTOR
+        free_distance = max_extent * ALIGNER_FREE_DISTANCE_FACTOR
 
         if view_direction == "x":
             eye = center + np.array([side_distance, 0.0, 0.0])
