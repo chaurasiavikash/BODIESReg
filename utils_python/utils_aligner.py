@@ -10,11 +10,6 @@ ALIGNER_PANEL_WIDTH_FRACTION = 0.30
 ALIGNER_PANEL_MIN_WIDTH = 300
 ALIGNER_PANEL_MAX_WIDTH = 430
 ALIGNER_SCENE_MIN_WIDTH = 480
-ALIGNER_BBOX_PADDING_FRACTION = 0.01
-ALIGNER_SIDE_DISTANCE_FACTOR = 1.05
-ALIGNER_FREE_DISTANCE_FACTOR = 0.95
-ALIGNER_AXIS_SIZE_FRACTION = 0.045
-ALIGNER_AXIS_MIN_SIZE = 0.03
 
 
 o3d = None
@@ -229,15 +224,10 @@ class VertexAlignerGUI:
             all_points.max(axis=0)
         )
         extent = bbox.get_extent()
-        frame_size = max(float(np.max(extent)) * ALIGNER_AXIS_SIZE_FRACTION, ALIGNER_AXIS_MIN_SIZE)
-        axis_origin = np.array([
-            all_points.min(axis=0)[0],
-            all_points.min(axis=0)[1],
-            all_points.min(axis=0)[2],
-        ])
+        frame_size = max(float(np.max(extent)) * 0.08, 0.05)
         self.coordinate_frame = o3d.geometry.TriangleMesh.create_coordinate_frame(
             size=frame_size,
-            origin=axis_origin
+            origin=bbox.get_center()
         )
 
     def _make_point_material(self, color):
@@ -270,7 +260,7 @@ class VertexAlignerGUI:
         min_bound = all_points.min(axis=0)
         max_bound = all_points.max(axis=0)
         extent = max_bound - min_bound
-        pad = max(float(np.max(extent)) * ALIGNER_BBOX_PADDING_FRACTION, 0.005)
+        pad = max(float(np.max(extent)) * 0.025, 0.01)
         return o3d.geometry.AxisAlignedBoundingBox(min_bound - pad, max_bound + pad)
 
     def _update_working_geometry(self):
@@ -293,8 +283,8 @@ class VertexAlignerGUI:
         center = bbox.get_center()
         extent = bbox.get_extent()
         max_extent = max(float(np.max(extent)), 0.1)
-        side_distance = max_extent * ALIGNER_SIDE_DISTANCE_FACTOR
-        free_distance = max_extent * ALIGNER_FREE_DISTANCE_FACTOR
+        side_distance = max_extent * 1.6
+        free_distance = max_extent * 1.25
 
         if view_direction == "x":
             eye = center + np.array([side_distance, 0.0, 0.0])
