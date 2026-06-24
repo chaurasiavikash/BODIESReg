@@ -281,7 +281,7 @@ class CorrespondenceSelector:
 
         figure_dpi = float(plt.rcParams.get("figure.dpi", 100.0))
         fig = plt.figure(figsize=get_adaptive_figure_size(dpi=figure_dpi))
-        fig.suptitle(' Input (left)  |  SMPL (right)',
+        fig.suptitle(' Target (left)  |  Template (right)',
                      fontsize=13, fontweight='bold', y=0.98, color='white')
 
         gs = gridspec.GridSpec(
@@ -504,9 +504,9 @@ class CorrespondenceSelector:
         ]:
             ax.set_title(label, fontsize=20, fontweight='bold', pad=2)
 
-        self.ax1_xz.set_ylabel('Input', fontsize=20, fontweight='bold',
+        self.ax1_xz.set_ylabel('Target', fontsize=20, fontweight='bold',
                                 color='darkblue', rotation=90, labelpad=5)
-        self.ax2_xz.set_ylabel('SMPL',  fontsize=20, fontweight='bold',
+        self.ax2_xz.set_ylabel('Template',  fontsize=20, fontweight='bold',
                                 color='darkred',  rotation=90, labelpad=5)
 
     def run(self):
@@ -528,7 +528,7 @@ if __name__ == '__main__':
     rng = np.random.default_rng(42)
     # Simulate a tall, narrow human body cloud (x~0.4m, y~0.3m, z~1.8m)
     pts1 = rng.uniform([-0.2, -0.15, 0.0], [0.2, 0.15, 1.8], size=(2000, 3))
-    pts2 = pts1 + rng.normal(0, 0.02, pts1.shape)   # slightly offset SMPL mesh
+    pts2 = pts1 + rng.normal(0, 0.02, pts1.shape)   # slightly offset Template mesh
 
     selector = CorrespondenceSelector(pts1, pts2, aspect_blend=0.4)
 

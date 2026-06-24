@@ -26,7 +26,7 @@ import numpy as np
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
-from utils_python.utils_aligner import cleanup_gui_resources, run_vertex_aligner_subprocess
+from utils_python.utils_aligner import run_vertex_aligner_subprocess
 from utils_python.utils_correspondence import spatial_filter_correspondence
 from utils_python.utils_io import save_vertices_numpy
 from utils_python.utils_mesh import colors, make_o3d_triangle_mesh, open3d_mesh_vertices
@@ -41,7 +41,10 @@ from utils_python.utils_pose_detection import (
     create_mesh_projections,
     estimate_pose_from_point_cloud,
 )
-from utils_python.utils_pose_editor import create_smpl_dictionary, edit_smpl_joints
+from utils_python.utils_gui_subprocess import (
+    run_correspondence_selector_subprocess,
+    run_pose_editor_subprocess,
+)
 from utils_python.utils_runtime import (
     apply_runtime_thread_settings,
     comp_device,
@@ -56,7 +59,6 @@ from utils_python.utils_transform import (
     load_and_apply_transformation,
     load_transformation_json,
 )
-from utils_python.utils_vertex_selection import CorrespondenceSelector
 from utils_python.utils_visualization import (
     visualize_two_point_clouds_plain,
     visualize_correspondence_quality,
@@ -65,6 +67,24 @@ from utils_python.body_model import resolve_body_model_file
 
 
 _PREFLIGHT_SHARED_CACHE = set()
+
+
+def _create_smpl_dictionary(body_output):
+    """Build editable SMPL landmark dictionary from body-model joints."""
+    num_joints = 22
+    joints = body_output.Jtr[0, :num_joints].cpu().detach().numpy()
+    smpl_landmarks = {
+        'points': {},
+        'indices': [],
+        'confidences': {},
+        'detection_status': {},
+    }
+    for index, joint in enumerate(joints):
+        smpl_landmarks['points'][index] = joint
+        smpl_landmarks['indices'].append(index)
+        smpl_landmarks['confidences'][index] = 1
+        smpl_landmarks['detection_status'][index] = 'direct'
+    return smpl_landmarks
 
 
 def _format_preflight_errors(errors):
@@ -306,9 +326,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         print('Step 5. Establishing manual correspondence groups')
         print("################################")
 
-        selector = CorrespondenceSelector(aligned_input_vertices, smpl_vertices)
-        manual_correspondences = selector.run()
-        cleanup_gui_resources("correspondence selector", sleep_seconds=0.2)
+        manual_correspondences = run_correspondence_selector_subprocess(aligned_input_vertices, smpl_vertices)
 
     # ─── Step 6: Optimize full body parameters ──────────────────────────────
     print("################################")
@@ -487,7 +505,6 @@ def _run_manual_pose_editing(verbose, config, transformed_mesh, aligned_input_ve
         aligned_input_vertices,
         smpl_vertices0
     )
-    cleanup_gui_resources("vertex aligner", sleep_seconds=0.2)
 
     if transformation_UI:
         # UI transform is stored separately so inverse mapping can undo it after Step 2 transform.
@@ -502,13 +519,9 @@ def _run_manual_pose_editing(verbose, config, transformed_mesh, aligned_input_ve
         print("################################")
 
     body_output = bm(**body_params)
-    smpl_landmarks = create_smpl_dictionary(body_output)
+    smpl_landmarks = _create_smpl_dictionary(body_output)
 
-    edited_landmarks = edit_smpl_joints(
-        point_cloud_vertices=aligned_input_vertices,
-        smpl_landmarks=smpl_landmarks
-    )
-    cleanup_gui_resources("pose editor", sleep_seconds=0.2)
+    edited_landmarks = run_pose_editor_subprocess(aligned_input_vertices, smpl_landmarks)
 
     if verbose:
         print("Edited joint positions:")

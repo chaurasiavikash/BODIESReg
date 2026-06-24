@@ -41,7 +41,7 @@ OUTPUT_DIR = "./results/"
 #   OBJ_FILE_NAME = "subject01.obj"
 # Leave empty to process every non-hidden file in INPUT_DIR sequentially:
 #   OBJ_FILE_NAME = ""
-OBJ_FILE_NAME = "3DScan_058_01_mesh_open.obj"
+OBJ_FILE_NAME = "s03_Kick_17_person0_frame0.obj"
 
 # Body model gender.
 # Must match available model folder under support_data/body_models.
@@ -51,7 +51,7 @@ GENDER = "neutral"
 # Registration mode.
 #   "auto"   - projection-based automatic pose estimate, no GUI selection
 #   "manual" - GUI vertex aligner, pose editor, and correspondence selector
-MODE = "auto"
+MODE = "manual"
 
 # Show intermediate point-cloud visualizations and extra progress output.
 VERBOSE = False

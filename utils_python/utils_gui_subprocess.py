@@ -1,0 +1,103 @@
+"""Subprocess helpers for manual GUI tools."""
+
+import os
+import pickle
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+
+
+def _project_root():
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _safe_gui_env():
+    env = os.environ.copy()
+    env.update({
+        "FASTREG_DEVICE": "cpu",
+        "FASTREG_DISABLE_MPS": "1",
+        "FASTREG_THREAD_MODE": "safe",
+        "OMP_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "VECLIB_MAXIMUM_THREADS": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    })
+    return env
+
+
+def _run_gui_worker(command, input_path, output_path):
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", "utils_python.utils_gui_worker", command, input_path, output_path],
+        cwd=_project_root(),
+        env=_safe_gui_env(),
+        capture_output=True,
+        text=True,
+    )
+
+    if result.returncode != 0:
+        details = (result.stderr or result.stdout or "").strip()
+        if len(details) > 2500:
+            details = details[-2500:]
+        raise RuntimeError(
+            f"Manual GUI worker '{command}' crashed with exit code {result.returncode}.\n"
+            f"Child process output:\n{details}"
+        )
+
+    if not os.path.exists(output_path):
+        raise RuntimeError(f"Manual GUI worker '{command}' closed without writing output.")
+
+
+def run_vertex_aligner_subprocess(source_vertices, target_vertices, downsample_voxel=None):
+    """Run Open3D vertex aligner in an isolated process."""
+    print("Starting vertex aligner")
+    with tempfile.TemporaryDirectory(prefix="bodiesreg_vertex_aligner_") as tmp_dir:
+        input_path = os.path.join(tmp_dir, "input.npz")
+        output_path = os.path.join(tmp_dir, "output.pkl")
+        voxel_value = np.nan if downsample_voxel is None else float(downsample_voxel)
+        np.savez_compressed(
+            input_path,
+            source_vertices=np.asarray(source_vertices, dtype=np.float64),
+            target_vertices=np.asarray(target_vertices, dtype=np.float64),
+            downsample_voxel=np.asarray([voxel_value], dtype=np.float64),
+        )
+        _run_gui_worker("vertex_aligner", input_path, output_path)
+        with open(output_path, "rb") as f:
+            result = pickle.load(f)
+    return result["working_vertices"], result["transformation"]
+
+
+def run_pose_editor_subprocess(point_cloud_vertices, smpl_landmarks):
+    """Run Matplotlib pose editor in an isolated process."""
+    print("Starting pose editor")
+    with tempfile.TemporaryDirectory(prefix="bodiesreg_pose_editor_") as tmp_dir:
+        input_path = os.path.join(tmp_dir, "input.pkl")
+        output_path = os.path.join(tmp_dir, "output.pkl")
+        with open(input_path, "wb") as f:
+            pickle.dump({
+                "point_cloud_vertices": np.asarray(point_cloud_vertices, dtype=np.float64),
+                "smpl_landmarks": smpl_landmarks,
+            }, f, protocol=pickle.HIGHEST_PROTOCOL)
+        _run_gui_worker("pose_editor", input_path, output_path)
+        with open(output_path, "rb") as f:
+            result = pickle.load(f)
+    return result["edited_landmarks"]
+
+
+def run_correspondence_selector_subprocess(aligned_input_vertices, smpl_vertices):
+    """Run Matplotlib correspondence selector in an isolated process."""
+    print("Starting correspondence selector")
+    with tempfile.TemporaryDirectory(prefix="bodiesreg_correspondence_selector_") as tmp_dir:
+        input_path = os.path.join(tmp_dir, "input.npz")
+        output_path = os.path.join(tmp_dir, "output.pkl")
+        np.savez_compressed(
+            input_path,
+            aligned_input_vertices=np.asarray(aligned_input_vertices, dtype=np.float64),
+            smpl_vertices=np.asarray(smpl_vertices, dtype=np.float64),
+        )
+        _run_gui_worker("correspondence_selector", input_path, output_path)
+        with open(output_path, "rb") as f:
+            result = pickle.load(f)
+    return result["correspondences"]

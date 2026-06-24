@@ -51,13 +51,10 @@ def cleanup_gui_resources(label=None, sleep_seconds=0.2):
 
 
 def run_vertex_aligner_subprocess(source_vertices, target_vertices, downsample_voxel=None):
-    """Run vertex aligner and clean Open3D resources when window closes."""
-    print("Starting vertex aligner")
-    aligner = VertexAlignerGUI(source_vertices, target_vertices, downsample_voxel=downsample_voxel)
-    try:
-        return aligner.run()
-    finally:
-        cleanup_gui_resources("vertex aligner", sleep_seconds=0.1)
+    """Run vertex aligner in an isolated GUI process."""
+    from utils_python.utils_gui_subprocess import run_vertex_aligner_subprocess as _run_in_worker
+
+    return _run_in_worker(source_vertices, target_vertices, downsample_voxel=downsample_voxel)
 
 
 class VertexAlignerGUI:
