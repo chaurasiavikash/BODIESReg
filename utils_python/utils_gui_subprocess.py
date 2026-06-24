@@ -29,16 +29,22 @@ def _safe_gui_env():
 
 
 def _run_gui_worker(command, input_path, output_path):
-    result = subprocess.run(
-        [sys.executable, "-B", "-m", "utils_python.utils_gui_worker", command, input_path, output_path],
-        cwd=_project_root(),
-        env=_safe_gui_env(),
-        capture_output=True,
-        text=True,
-    )
+    log_path = f"{output_path}.log"
+    with open(log_path, "w") as log_file:
+        result = subprocess.run(
+            [sys.executable, "-B", "-m", "utils_python.utils_gui_worker", command, input_path, output_path],
+            cwd=_project_root(),
+            env=_safe_gui_env(),
+            stdout=log_file,
+            stderr=log_file,
+            text=True,
+        )
 
     if result.returncode != 0:
-        details = (result.stderr or result.stdout or "").strip()
+        details = ""
+        if os.path.exists(log_path):
+            with open(log_path, "r") as log_file:
+                details = log_file.read().strip()
         if len(details) > 2500:
             details = details[-2500:]
         raise RuntimeError(

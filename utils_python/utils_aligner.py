@@ -173,7 +173,6 @@ class VertexAlignerGUI:
         gui = self.gui
         label = gui.Label(f"{name}: {value:.3f}")
         slider = gui.Slider(gui.Slider.DOUBLE)
-        slider.background_color = gui.Color(0.42, 0.42, 0.42, 1.0)
         slider.set_limits(minimum, maximum)
         slider.double_value = value
 
@@ -190,12 +189,6 @@ class VertexAlignerGUI:
         button = self.gui.Button(text)
         button.horizontal_padding_em = 0.9
         button.vertical_padding_em = 0.50
-        if role == "apply":
-            button.background_color = self.gui.Color(0.20, 0.45, 0.34, 1.0)
-        elif role == "reset":
-            button.background_color = self.gui.Color(0.30, 0.30, 0.30, 1.0)
-        elif role == "view":
-            button.background_color = self.gui.Color(0.38, 0.38, 0.38, 1.0)
         button.set_on_clicked(callback)
         return button
 
