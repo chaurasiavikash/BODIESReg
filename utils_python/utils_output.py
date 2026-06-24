@@ -23,7 +23,7 @@ from utils_python.utils_io import (
     save_vertices_numpy,
 )
 from utils_python.utils_transform import apply_inverse_transformation
-from utils_python.utils_visualization import visualize_two_point_clouds_plain
+from utils_python.utils_visualization import visualize_point_cloud
 
 
 def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=True):
@@ -114,4 +114,4 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
             for error in v2v_error_original:
                 f.write(f"{error}\n")
 
-        visualize_two_point_clouds_plain(original_target_vertices, transformed_smpl_vertices,shift_distance=0,verbose=verbose, output_path=config.final_registration)
+        visualize_point_cloud(original_target_vertices, transformed_smpl_vertices,shift_distance=0,verbose=verbose, output_path=config.final_registration)

@@ -281,24 +281,71 @@ Outputs are saved under:
 results/<mesh_name>/
 ```
 
+Coordinate frames:
+
+- SMPL frame is the internal frame used during registration.
+- Original frame is the input scan coordinate system, in the original scan units.
+- `transformation.json` maps original frame to SMPL frame.
+- `transformation_UI.json` stores the extra manual alignment from the vertex aligner, when used.
+
+Forward order is:
+
+```text
+transformation.json, then transformation_UI.json
+```
+
+Inverse order is:
+
+```text
+transformation_UI.json inverse, then transformation.json inverse
+```
+
 Common files:
 
 ```text
 results/<mesh_name>/
-|-- parameters.pt                  # optimized SMPL parameters
-|-- smpl_vertices.npy              # SMPL vertices in SMPL frame
-|-- aligned_vertices.npy           # scan vertices in SMPL frame
-|-- registered_vertices.npy        # original-frame scan vertices, correspondence order
-|-- transformed_smpl_vertices.npy  # SMPL vertices mapped back to original frame
-|-- joints_smpl.json               # joints in SMPL frame
-|-- joints_original.json           # joints in original frame
-|-- transformation.json            # base original-to-SMPL transform
-|-- transformation_UI.json         # optional manual UI transform
-|-- v2v_error.txt                  # vertex error in mm, SMPL frame
-`-- v2v_error_original.txt         # vertex error in original-frame units
+|-- parameters.pt                          # optimized SMPL-family parameters
+|-- aligned_vertices.npy                   # target vertices in SMPL frame
+|-- smpl_vertices.npy                      # registered SMPL vertices in SMPL frame
+|-- transformed_smpl_vertices.npy          # registered SMPL vertices in original frame
+|-- registered_vertices_original_frame.npy # matched scan vertices in original frame
+|-- correspondence_aligned_smpl.npy        # SMPL-to-aligned-target correspondence
+|-- correspondence_original_smpl.npy       # SMPL-to-original-target correspondence
+|-- joints_smpl.json                       # joints in SMPL frame
+|-- joints_original.json                   # joints in original frame
+|-- transformation.json                    # base original-to-SMPL transform
+|-- transformation_UI.json                 # optional manual UI transform
+|-- v2v_error.txt                          # SMPL-frame vertex error
+|-- v2v_error_original.txt                 # original-frame vertex error
+|-- front_view.png                         # front projection used by auto mode
+|-- side_view.png                          # side projection used by auto mode
+|-- original_registration_cloud.png        # final original-frame overlay
+|-- error.png                              # error visualization
+`-- segmentation.json                      # registered segmentation
 ```
 
-`v2v_error.txt` is the most useful file for template-segment error analysis because it follows SMPL vertex order.
+File meanings:
+
+| File | Meaning |
+| --- | --- |
+| `parameters.pt` | Optimized SMPL, SMPL-H, or SMPL-X parameters. Use this to reload the registered body model. |
+| `aligned_vertices.npy` | Downsampled target vertices in SMPL frame, reordered by correspondence to match SMPL vertex order. |
+| `smpl_vertices.npy` | Registered SMPL vertices in SMPL frame. |
+| `transformed_smpl_vertices.npy` | Registered SMPL vertices mapped back to the original scan frame. |
+| `registered_vertices_original_frame.npy` | Matched scan vertices in original frame, obtained from `original_vertices[correspondence]`. |
+| `joints_smpl.json` | Registered SMPL joints in SMPL frame. |
+| `joints_original.json` | Registered SMPL joints mapped back to original scan frame. |
+| `transformation.json` | Base transform from original scan frame to SMPL frame. |
+| `transformation_UI.json` | Extra manual transform from vertex aligner. This file is saved only when manual UI alignment is used. |
+| `correspondence_aligned_smpl.npy` | Correspondence between SMPL vertices and aligned target vertices in SMPL frame. |
+| `correspondence_original_smpl.npy` | Correspondence between SMPL vertices and original target vertices. |
+| `v2v_error.txt` | Per-vertex error in SMPL frame. Useful for internal checks. |
+| `v2v_error_original.txt` | Per-vertex error in original scan frame. This is usually the most meaningful error for users. |
+| `front_view.png`, `side_view.png` | Projection images used during automatic pose detection. |
+| `original_registration_cloud.png` | Overlay of matched scan vertices and registered SMPL vertices in original frame. |
+| `segmentation.json` | SMPL segmentation mapped to the registered output. |
+
+Use `v2v_error_original.txt` when reporting practical registration error in the scan coordinate system. Use `v2v_error.txt` when a check must stay in SMPL frame.
 
 ## Runtime Settings
 

@@ -79,7 +79,7 @@ from utils_python.utils_transform import (
 )
 from utils_python.utils_visualization import (
     visualize_two_point_clouds_stable,
-    visualize_two_point_clouds_plain,
+    visualize_point_cloud,
     visualize_point_cloud_plain,
     visualize_correspondence_quality,
     visualize_sparse_to_dense_correspondence,

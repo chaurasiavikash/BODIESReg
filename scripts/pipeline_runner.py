@@ -55,7 +55,7 @@ from utils_python.utils_transform import (
     load_transformation_json,
 )
 from utils_python.utils_visualization import (
-    visualize_two_point_clouds_plain,
+    visualize_point_cloud,
     visualize_correspondence_quality,
 )
 from utils_python.body_model import resolve_body_model_file
@@ -291,7 +291,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         )
         transformation_UI = False
 
-    #visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
+    #visualize_point_cloud(aligned_input_vertices, smpl_vertices, verbose=verbose)
     manual_correspondences = None
 
     # ─── Step 3-5: Pose estimation (mode-specific) ──────────────────────────
@@ -304,7 +304,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         body_output = bm(**optimized_params)
         optimized_mesh = make_o3d_triangle_mesh(body_output.v[0], faces, colors['red'])
         smpl_vertices = open3d_mesh_vertices(optimized_mesh)
-        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
+        visualize_point_cloud(aligned_input_vertices, smpl_vertices, verbose=verbose)
     else:  # mode == 'manual'
         optimized_params, transformation_UI, transformed_mesh, aligned_input_vertices = _run_manual_pose_editing(
             verbose, config, transformed_mesh, aligned_input_vertices,
@@ -316,7 +316,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         smpl_vertices = open3d_mesh_vertices(optimized_mesh)
 
         if verbose and show_debug_plots:
-            visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
+            visualize_point_cloud(aligned_input_vertices, smpl_vertices, verbose=verbose)
         print("################################")
         print('Step 5. Establishing manual correspondence groups')
         print("################################")
@@ -355,7 +355,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     smpl_vertices = open3d_mesh_vertices(optimized_mesh)
 
     if verbose and show_debug_plots:
-        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices, verbose=verbose)
+        visualize_point_cloud(aligned_input_vertices, smpl_vertices, verbose=verbose)
 
     # ─── Step 7: Establish correspondence ───────────────────────────────────
     print("################################")
@@ -394,8 +394,8 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     torch.save(optimized_params, config.parameter_file)
 
     if verbose and show_debug_plots:
-        visualize_two_point_clouds_plain(aligned_input_vertices, smpl_vertices,
-                                        shift_distance=0, verbose=verbose)
+        visualize_point_cloud(aligned_input_vertices, smpl_vertices,
+                              shift_distance=0, verbose=verbose)
 
     # ─── Step 9: Evaluate and save ──────────────────────────────────────────
     print("################################")

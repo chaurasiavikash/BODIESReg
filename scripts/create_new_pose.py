@@ -32,7 +32,7 @@ from utils_python.utils_config import Config
 from utils_python.utils_mesh import colors, make_o3d_triangle_mesh, open3d_mesh_vertices
 from utils_python.utils_model import load_amass_parameters, load_body_model
 from utils_python.utils_runtime import comp_device
-from utils_python.utils_visualization import visualize_two_point_clouds_plain
+from utils_python.utils_visualization import visualize_point_cloud
 from utils_python.utils_pose_correction import (
     estimate_pose_and_update_body_params_LBFGS,
     run_with_memory_cleanup,
@@ -104,7 +104,7 @@ def run_custom_pose_creator(config, save_name=SAVE_NAME):
     print(f"Saved custom pose parameters: {params_path}")
     print(f"Saved custom pose mesh: {mesh_path}")
 
-    visualize_two_point_clouds_plain(smpl_vertices0, custom_vertices)
+    visualize_point_cloud(smpl_vertices0, custom_vertices)
 
     return optimized_params, custom_vertices
 

@@ -236,14 +236,15 @@ def visualize_two_point_clouds_stable(input_1, input_2, m=10, shift_distance = 0
 
     return output_path
 
-def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, verbose=True, output_path=None, special_indices=None):
+def visualize_point_cloud(input_1, input_2=None, shift_distance=0, verbose=True, output_path=None, special_indices=None):
     """
-    Create a visualization of two point clouds and save to file.
+    Visualize one point cloud, or compare two point clouds in one 3D view.
 
     Args:
         input_1: First point cloud as numpy array (N, 3)
-        input_2: Second point cloud as numpy array (N, 3)
+        input_2: Optional second point cloud as numpy array (N, 3)
         shift_distance: Distance to shift point clouds apart for visualization
+        verbose: Whether to display the plot interactively
         output_path: Path to save the output image
     """
     import numpy as np
@@ -252,18 +253,23 @@ def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, verbose
 
     # Ensure inputs are proper numpy arrays with correct shape
     input_1 = np.asarray(input_1)
-    input_2 = np.asarray(input_2)
+    if input_2 is not None:
+        input_2 = np.asarray(input_2)
 
     # Check shapes and fix if needed
     if len(input_1.shape) != 2 or input_1.shape[1] != 3:
         print(f"Warning: Reshaping input_1 from {input_1.shape}")
         input_1 = np.reshape(input_1, (-1, 3))
 
-    if len(input_2.shape) != 2 or input_2.shape[1] != 3:
-        print(f"Warning: Reshaping input_2 from {input_2.shape}")
-        input_2 = np.reshape(input_2, (-1, 3))
+    if input_2 is not None:
+        if len(input_2.shape) != 2 or input_2.shape[1] != 3:
+            print(f"Warning: Reshaping input_2 from {input_2.shape}")
+            input_2 = np.reshape(input_2, (-1, 3))
 
-    print(f"Point cloud shapes: input_1 {input_1.shape}, input_2 {input_2.shape}")
+    if input_2 is None:
+        print(f"Point cloud shape: input_1 {input_1.shape}")
+    else:
+        print(f"Point cloud shapes: input_1 {input_1.shape}, input_2 {input_2.shape}")
 
     # Create figure with 3D subplot
     fig = plt.figure(figsize=(10, 8))
@@ -275,21 +281,24 @@ def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, verbose
     ax.scatter(points1[:, 0], points1[:, 1], points1[:, 2],
                c='blue', s=1, alpha=0.5, label='Point Cloud 1')
 
-    # Plot second point cloud (red)
-    points2 = input_2.copy()
-    points2[:, 0] = points2[:, 0] + shift_distance
-    ax.scatter(points2[:, 0], points2[:, 1], points2[:, 2],
-               c='red', s=1, alpha=0.5, label='Point Cloud 2')
+    points2 = None
+    if input_2 is not None:
+        # Plot second point cloud (red)
+        points2 = input_2.copy()
+        points2[:, 0] = points2[:, 0] + shift_distance
+        ax.scatter(points2[:, 0], points2[:, 1], points2[:, 2],
+                   c='red', s=1, alpha=0.5, label='Point Cloud 2')
 
     # Calculate centroids and plot them
     centroid_1 = np.mean(input_1, axis=0)
-    centroid_2 = np.mean(input_2, axis=0)
+    centroid_2 = np.mean(input_2, axis=0) if input_2 is not None else None
 
     # Adjust centroid x-coordinates for shifted visualization
     centroid_1_shifted = centroid_1.copy()
-    centroid_2_shifted = centroid_2.copy()
     centroid_1_shifted[0] -= shift_distance
-    centroid_2_shifted[0] += shift_distance
+    if centroid_2 is not None:
+        centroid_2_shifted = centroid_2.copy()
+        centroid_2_shifted[0] += shift_distance
 
     # # Plot centroids
     # ax.scatter(centroid_1_shifted[0], centroid_1_shifted[1], centroid_1_shifted[2],
@@ -301,17 +310,18 @@ def visualize_two_point_clouds_plain(input_1, input_2, shift_distance=0, verbose
         print("plotting special points", special_indices)
         i = special_indices
         ax.scatter(points1[i, 0], points1[i, 1], points1[i, 2],  c='black', s=30, label='special1')
-        ax.scatter(points2[i, 0], points2[i, 1], points2[i, 2],  c='black', s=30, label='special2')
+        if points2 is not None:
+            ax.scatter(points2[i, 0], points2[i, 1], points2[i, 2],  c='black', s=30, label='special2')
 
 
     # Set labels and title
     ax.set_xlabel('X')
     ax.set_ylabel('Y')
     ax.set_zlabel('Z')
-    ax.set_title('Point Cloud Comparison')
+    ax.set_title('Point Cloud Comparison' if input_2 is not None else 'Point Cloud')
 
     # Make axis limits the same for all views
-    all_points = np.vstack([points1, points2])
+    all_points = np.vstack([points1, points2]) if points2 is not None else points1
     max_range = np.max(np.ptp(all_points, axis=0)) / 2
     mid = np.mean(all_points, axis=0)
     ax.set_xlim(mid[0] - max_range, mid[0] + max_range)
