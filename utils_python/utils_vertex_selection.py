@@ -148,7 +148,7 @@ class CorrespondenceSelector:
 
         for btn in [self.btn_append, self.btn_clear, self.btn_done]:
             btn.label.set_fontweight('bold')
-            btn.label.set_fontsize(12)
+            btn.label.set_fontsize(11)
 
         self.btn_append.on_clicked(self.append_correspondence)
         self.btn_clear.on_clicked(self.clear_selection)
@@ -449,8 +449,8 @@ class CorrespondenceSelector:
 
         self._add_row_boxes()
 
-        info  = f"Cloud 1: {len(self.current_selection1)} pts  |  "
-        info += f"Cloud 2: {len(self.current_selection2)} pts  |  "
+        info  = f"Target: {len(self.current_selection1)} pts  |  "
+        info += f"Template: {len(self.current_selection2)} pts  |  "
         info += f"Saved: {len(self.correspondence_pairs)}"
         self.info_text.set_text(info)
 
@@ -502,11 +502,11 @@ class CorrespondenceSelector:
             (self.ax1_yz, 'YZ'),
             (self.ax1_xy, 'XY'),
         ]:
-            ax.set_title(label, fontsize=20, fontweight='bold', pad=2)
+            ax.set_title(label, fontsize=17, fontweight='bold', pad=2)
 
-        self.ax1_xz.set_ylabel('Target', fontsize=20, fontweight='bold',
+        self.ax1_xz.set_ylabel('Target', fontsize=17, fontweight='bold',
                                 color='darkblue', rotation=90, labelpad=5)
-        self.ax2_xz.set_ylabel('Template',  fontsize=20, fontweight='bold',
+        self.ax2_xz.set_ylabel('Template',  fontsize=17, fontweight='bold',
                                 color='darkred',  rotation=90, labelpad=5)
 
     def run(self):
