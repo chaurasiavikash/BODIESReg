@@ -26,9 +26,9 @@ def _project_root():
 def _safe_gui_env():
     env = os.environ.copy()
     env.update({
-        "FASTREG_DEVICE": "cpu",
-        "FASTREG_DISABLE_MPS": "1",
-        "FASTREG_THREAD_MODE": "safe",
+        "BODIESREG_DEVICE": "cpu",
+        "BODIESREG_DISABLE_MPS": "1",
+        "BODIESREG_THREAD_MODE": "safe",
         "OMP_NUM_THREADS": "1",
         "MKL_NUM_THREADS": "1",
         "OPENBLAS_NUM_THREADS": "1",

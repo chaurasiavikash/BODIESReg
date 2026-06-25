@@ -20,7 +20,7 @@ Add these BEFORE she forks (they survive into fork):
 - `LICENSE` - put `Copyright (c) 2024 Vikash Chaurasia` at top
 - `README.md` - add Author section with name and ORCID
 
-GitHub fork shows "forked from yourusername/fastreg" permanently.
+GitHub fork shows "forked from yourusername/bodiesreg" permanently.
 Every commit has author email baked in forever.
 
 ## Current Folder Structure (this ZIP download)

@@ -196,24 +196,24 @@ def choose_worker_count(num_files):
 def configure_worker_runtime():
     """Set device/thread environment before importing torch-heavy pipeline code."""
     if BATCH_HEADLESS:
-        os.environ["FASTREG_SHOW_DEBUG_PLOTS"] = "0"
+        os.environ["BODIESREG_SHOW_DEBUG_PLOTS"] = "0"
         os.environ.setdefault("MPLBACKEND", "Agg")
         os.environ.setdefault("GLOG_minloglevel", "2")
         os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 
     if MODE == "manual":
-        os.environ["FASTREG_DEVICE"] = "cpu"
-        os.environ["FASTREG_DISABLE_MPS"] = "1"
-        os.environ.setdefault("FASTREG_THREAD_MODE", "safe")
+        os.environ["BODIESREG_DEVICE"] = "cpu"
+        os.environ["BODIESREG_DISABLE_MPS"] = "1"
+        os.environ.setdefault("BODIESREG_THREAD_MODE", "safe")
         return
 
     if BATCH_DEVICE and BATCH_DEVICE != "auto":
-        os.environ["FASTREG_DEVICE"] = BATCH_DEVICE
+        os.environ["BODIESREG_DEVICE"] = BATCH_DEVICE
     if BATCH_DEVICE == "cpu":
-        os.environ["FASTREG_DISABLE_MPS"] = "1"
+        os.environ["BODIESREG_DISABLE_MPS"] = "1"
 
     if BATCH_THREAD_MODE:
-        os.environ["FASTREG_THREAD_MODE"] = BATCH_THREAD_MODE
+        os.environ["BODIESREG_THREAD_MODE"] = BATCH_THREAD_MODE
 
 
 @contextlib.contextmanager

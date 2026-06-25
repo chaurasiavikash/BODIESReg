@@ -7,7 +7,7 @@
 ## ⚡ Quick Start (30 seconds)
 
 ```bash
-cd /home/vchaurasia/projects/FastReg
+cd /home/vchaurasia/projects/BODIESReg
 python scripts/categorized_error_analysis.py
 cat ./results/categorized_error_analysis/manuscript_table.txt
 ```
@@ -155,7 +155,7 @@ Job: 046,02_x2  → Female + A-pose    → female, A-pose
 - Pandas (for CSV)
 - Standard OS libraries
 
-All required by your existing FastReg setup.
+All required by your existing BODIESReg setup.
 
 ---
 
@@ -195,7 +195,7 @@ Need a quick answer?
 ## 📞 Troubleshooting
 
 **"Script won't run"**
-- Check: `cd /home/vchaurasia/projects/FastReg`
+- Check: `cd /home/vchaurasia/projects/BODIESReg`
 - Check: `job_list.txt` exists
 - See: `QUICK_REFERENCE.md`
 
@@ -272,7 +272,7 @@ Copy table to your paper and cite!
 ## 🚀 Ready?
 
 ```bash
-cd /home/vchaurasia/projects/FastReg
+cd /home/vchaurasia/projects/BODIESReg
 python scripts/categorized_error_analysis.py
 ```
 

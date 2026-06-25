@@ -102,10 +102,10 @@ CUSTOM_TRANSFORMATION = None#"./results/s03_Kick_17_person0_frame0/transformatio
 #   transformation first, then transformation_UI.
 CUSTOM_TRANSFORMATION_UI = None  # Example: "./results/example/transformation_UI.json"
  
-if MODE == "manual" and "FASTREG_DEVICE" not in os.environ:
-    os.environ["FASTREG_DEVICE"] = "cpu"
-    os.environ["FASTREG_DISABLE_MPS"] = "1"
-    os.environ.setdefault("FASTREG_THREAD_MODE", "safe")
+if MODE == "manual" and "BODIESREG_DEVICE" not in os.environ:
+    os.environ["BODIESREG_DEVICE"] = "cpu"
+    os.environ["BODIESREG_DISABLE_MPS"] = "1"
+    os.environ.setdefault("BODIESREG_THREAD_MODE", "safe")
 
 from utils_python.utils_config import Config
 

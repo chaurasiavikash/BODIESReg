@@ -1,13 +1,13 @@
 cff-version: 1.2.0
-title: FastReg
+title: BODIESReg
 message: "If you use this software, please cite it using the metadata from this file."
 type: software
 authors:
   - family-names: Chaurasia
     given-names: Vikash
     orcid: "https://orcid.org/YOUR-ORCID-HERE"
-repository-code: "https://github.com/chaurasiavikash/FastReg"
-url: "https://github.com/chaurasiavikash/FastReg"
+repository-code: "https://github.com/chaurasiavikash/BODIESReg"
+url: "https://github.com/chaurasiavikash/BODIESReg"
 abstract: "Automatic mesh registration with projection-based pose estimation for SMPL/SMPLH/SMPLX body models."
 keywords:
   - 3D reconstruction

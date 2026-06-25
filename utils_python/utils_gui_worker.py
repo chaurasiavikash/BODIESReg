@@ -14,9 +14,9 @@ import os
 import pickle
 import sys
 
-os.environ["FASTREG_DEVICE"] = "cpu"
-os.environ["FASTREG_DISABLE_MPS"] = "1"
-os.environ["FASTREG_THREAD_MODE"] = "safe"
+os.environ["BODIESREG_DEVICE"] = "cpu"
+os.environ["BODIESREG_DISABLE_MPS"] = "1"
+os.environ["BODIESREG_THREAD_MODE"] = "safe"
 os.environ["OMP_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
 os.environ["OPENBLAS_NUM_THREADS"] = "1"

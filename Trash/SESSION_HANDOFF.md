@@ -1,4 +1,4 @@
-# FastReg Session Handoff
+# BODIESReg Session Handoff
 
 Date: 2026-06-16
 
@@ -9,7 +9,7 @@ Date: 2026-06-16
 - Runtime detection is centralized in `utils_python/utils_main.py`.
 - CPU default is conservative: `smpl_to_scan` Chamfer, smaller chunks, safe thread caps.
 - CUDA default is accuracy-oriented: bidirectional Chamfer, larger chunks, balanced thread caps.
-- MPS remains opt-in via `FASTREG_DEVICE=mps`.
+- MPS remains opt-in via `BODIESREG_DEVICE=mps`.
 
 ## Important Changes Made
 
@@ -19,14 +19,14 @@ Date: 2026-06-16
   - `load_mesh_open3d`
   - `open3d_mesh_vertices`
 - Added `RuntimeConfig` and env overrides:
-  - `FASTREG_DEVICE`
-  - `FASTREG_THREAD_MODE`
-  - `FASTREG_CHAMFER_DIRECTION`
-  - `FASTREG_CHAMFER_SCAN_TO_SMPL_WEIGHT`
-  - `FASTREG_CHAMFER_CHUNK_SIZE`
-  - `FASTREG_DOWNSAMPLING`
-  - `FASTREG_FINAL_BIDIR_FRACTION`
-  - `FASTREG_FINAL_SCAN_TO_SMPL_WEIGHT`
+  - `BODIESREG_DEVICE`
+  - `BODIESREG_THREAD_MODE`
+  - `BODIESREG_CHAMFER_DIRECTION`
+  - `BODIESREG_CHAMFER_SCAN_TO_SMPL_WEIGHT`
+  - `BODIESREG_CHAMFER_CHUNK_SIZE`
+  - `BODIESREG_DOWNSAMPLING`
+  - `BODIESREG_FINAL_BIDIR_FRACTION`
+  - `BODIESREG_FINAL_SCAN_TO_SMPL_WEIGHT`
 - Extended Chamfer loss to support:
   - `smpl_to_scan`
   - `scan_to_smpl`
@@ -92,11 +92,11 @@ Date: 2026-06-16
     - no behavior change unless verified
     - compile and smoke test after each meaningful edit
 - Long-term quality goal:
-  - See `QUALITY_ROADMAP.md` for the plan to bring FastReg to a publication-quality and portfolio-quality engineering standard after the current feature/fix pass is complete.
+  - See `QUALITY_ROADMAP.md` for the plan to bring BODIESReg to a publication-quality and portfolio-quality engineering standard after the current feature/fix pass is complete.
   - The goal is for the code to demonstrate serious human-modeling engineering quality, suitable for research publication, collaboration, and future high-level technical job applications.
 - Publication-level cleanup pass for the current core workflow:
   - Make the current `auto`, `manual`, and `post_processor` code paths clean, consistent, and publication-ready.
-  - Add professional file headers/license/copyright notices where appropriate. Use the MPG/SMPL-style header as a reference pattern, but verify what text is legally appropriate for FastReg before copying third-party wording directly.
+  - Add professional file headers/license/copyright notices where appropriate. Use the MPG/SMPL-style header as a reference pattern, but verify what text is legally appropriate for BODIESReg before copying third-party wording directly.
   - Standardize script entry points so users can run direct commands such as `python scripts/main.py` and `python scripts/post_processor.py`.
   - Keep the core implementation organized around the current files:
     - `scripts/main.py`
@@ -112,10 +112,10 @@ Date: 2026-06-16
   - Add or polish visualization of the registered mesh.
   - Add or polish Blender visualization/export helpers.
   - Add or polish registration/error calculation tools.
-  - Reuse the user's existing working scripts from different locations, then coordinate naming, imports, config paths, and outputs so they fit the main FastReg workflow.
+  - Reuse the user's existing working scripts from different locations, then coordinate naming, imports, config paths, and outputs so they fit the main BODIESReg workflow.
 - Make Step 8 fine-tuning iterations configurable, probably with `FINE_TUNE_ITERATIONS` in `scripts/main.py` and an optional `fine_tune_iterations` argument in `run_pipeline`.
 - Add a printed line before Step 6 and Step 8 showing the exact iteration count.
-- Consider adding a quick `FASTREG_NUM_ITERATIONS` env override for reproducible command-line tests.
+- Consider adding a quick `BODIESREG_NUM_ITERATIONS` env override for reproducible command-line tests.
 - Later, replace hard-coded iteration counts with adaptive stopping for Step 6 and Step 8:
   - Use `base_loss` as the primary stopping and best-parameter-selection metric because it measures geometric mesh fit.
   - Treat `reg_loss` as diagnostic/guardrail behavior because it penalizes deviation from the initial SMPL parameters.
@@ -130,6 +130,6 @@ Date: 2026-06-16
 ```bash
 python -m scripts.main
 python scripts/main_test4.py
-FASTREG_CHAMFER_DIRECTION=bidirectional python -m scripts.main
-FASTREG_FINAL_BIDIR_FRACTION=0.1 FASTREG_FINAL_SCAN_TO_SMPL_WEIGHT=0.1 python -m scripts.main
+BODIESREG_CHAMFER_DIRECTION=bidirectional python -m scripts.main
+BODIESREG_FINAL_BIDIR_FRACTION=0.1 BODIESREG_FINAL_SCAN_TO_SMPL_WEIGHT=0.1 python -m scripts.main
 ```

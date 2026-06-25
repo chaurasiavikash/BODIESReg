@@ -377,18 +377,18 @@ BODIESReg chooses hardware automatically:
 Useful overrides:
 
 ```bash
-FASTREG_DEVICE=cpu python scripts/main.py
-FASTREG_DEVICE=cuda python scripts/main.py
-FASTREG_DEVICE=mps python scripts/main.py
-FASTREG_DISABLE_MPS=1 python scripts/main.py
+BODIESREG_DEVICE=cpu python scripts/main.py
+BODIESREG_DEVICE=cuda python scripts/main.py
+BODIESREG_DEVICE=mps python scripts/main.py
+BODIESREG_DISABLE_MPS=1 python scripts/main.py
 ```
 
 Thread modes:
 
 ```bash
-FASTREG_THREAD_MODE=safe python scripts/main.py
-FASTREG_THREAD_MODE=balanced python scripts/main.py
-FASTREG_THREAD_MODE=max python scripts/main.py
+BODIESREG_THREAD_MODE=safe python scripts/main.py
+BODIESREG_THREAD_MODE=balanced python scripts/main.py
+BODIESREG_THREAD_MODE=max python scripts/main.py
 ```
 
 Use `safe` if segmentation faults occur. Use `balanced` when more speed is needed. Use `max` only for controlled benchmarking.
@@ -469,7 +469,7 @@ python -B scripts/main.py
 If manual mode crashes on macOS or during Open3D GUI launch:
 
 ```bash
-FASTREG_DEVICE=cpu FASTREG_DISABLE_MPS=1 FASTREG_THREAD_MODE=safe python scripts/main.py
+BODIESREG_DEVICE=cpu BODIESREG_DISABLE_MPS=1 BODIESREG_THREAD_MODE=safe python scripts/main.py
 ```
 
 ### MPS Issues
@@ -477,7 +477,7 @@ FASTREG_DEVICE=cpu FASTREG_DISABLE_MPS=1 FASTREG_THREAD_MODE=safe python scripts
 MPS can speed up some PyTorch operations on Apple Silicon, but behavior depends on PyTorch version. If a run fails with an MPS device error, force CPU:
 
 ```bash
-FASTREG_DEVICE=cpu FASTREG_DISABLE_MPS=1 python scripts/main.py
+BODIESREG_DEVICE=cpu BODIESREG_DISABLE_MPS=1 python scripts/main.py
 ```
 
 ## More Details

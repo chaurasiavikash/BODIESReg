@@ -410,23 +410,23 @@ This distinction is important. The pipeline may normalize units internally, but 
 Device selection:
 
 ```bash
-FASTREG_DEVICE=cpu python scripts/main.py
-FASTREG_DEVICE=cuda python scripts/main.py
-FASTREG_DEVICE=mps python scripts/main.py
+BODIESREG_DEVICE=cpu python scripts/main.py
+BODIESREG_DEVICE=cuda python scripts/main.py
+BODIESREG_DEVICE=mps python scripts/main.py
 ```
 
 Disable MPS:
 
 ```bash
-FASTREG_DISABLE_MPS=1 python scripts/main.py
+BODIESREG_DISABLE_MPS=1 python scripts/main.py
 ```
 
 Thread mode:
 
 ```bash
-FASTREG_THREAD_MODE=safe python scripts/main.py
-FASTREG_THREAD_MODE=balanced python scripts/main.py
-FASTREG_THREAD_MODE=max python scripts/main.py
+BODIESREG_THREAD_MODE=safe python scripts/main.py
+BODIESREG_THREAD_MODE=balanced python scripts/main.py
+BODIESREG_THREAD_MODE=max python scripts/main.py
 ```
 
 Recommended use:
@@ -438,7 +438,7 @@ Recommended use:
 Downsampling override:
 
 ```bash
-FASTREG_DOWNSAMPLING=10000 python scripts/main.py
+BODIESREG_DOWNSAMPLING=10000 python scripts/main.py
 ```
 
 In `scripts/main.py`, `DOWNSAMPLING = None` means runtime defaults are used.
@@ -897,7 +897,7 @@ FINE_TUNE_ITERATIONS = 1000
 For manual mode stability:
 
 ```bash
-FASTREG_DEVICE=cpu FASTREG_DISABLE_MPS=1 FASTREG_THREAD_MODE=safe python scripts/main.py
+BODIESREG_DEVICE=cpu BODIESREG_DISABLE_MPS=1 BODIESREG_THREAD_MODE=safe python scripts/main.py
 ```
 
 ## Common Failure Modes
@@ -920,7 +920,7 @@ Open3D GUI crash:
 
 MPS error:
 
-- force CPU with `FASTREG_DEVICE=cpu FASTREG_DISABLE_MPS=1`
+- force CPU with `BODIESREG_DEVICE=cpu BODIESREG_DISABLE_MPS=1`
 
 Bad auto pose:
 

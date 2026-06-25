@@ -24,8 +24,8 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 # Debug/visualization script: keep CPU to avoid MPS placeholder-storage issues.
-os.environ.setdefault("FASTREG_DEVICE", "cpu")
-os.environ.setdefault("FASTREG_DISABLE_MPS", "1")
+os.environ.setdefault("BODIESREG_DEVICE", "cpu")
+os.environ.setdefault("BODIESREG_DISABLE_MPS", "1")
 
 import numpy as np
 import open3d as o3d

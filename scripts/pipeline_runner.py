@@ -248,7 +248,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         if fine_tune_iterations is None
         else fine_tune_iterations
     )
-    show_debug_plots = os.getenv("FASTREG_SHOW_DEBUG_PLOTS", "0") == "1"
+    show_debug_plots = os.getenv("BODIESREG_SHOW_DEBUG_PLOTS", "0") == "1"
 
     if verbose:
         print_runtime_config(runtime_config)
