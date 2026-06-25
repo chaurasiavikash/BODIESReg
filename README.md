@@ -169,11 +169,13 @@ Model files are not redistributed with this repository. Download them from the o
 
 Required external files:
 
-- SMPL models: `[SMPL download link](https://smpl.is.tue.mpg.de/download.php)`
-- SMPL-H models: `[SMPL-H download link](https://mano.is.tue.mpg.de/download.php)`
-- SMPL-X models: `[SMPL-X download link](https://smpl-x.is.tue.mpg.de/download.php)`
-- VPoser: `[VPoser download link](https://smpl-x.is.tue.mpg.de/download.php)`
-- MediaPipe pose landmarker task file: `[https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task]`
+- **SMPL Models**: [Download here](https://smpl.is.tue.mpg.de/download.php)
+- **SMPL-H Models**: [Download here](https://mano.is.tue.mpg.de/download.php)
+- **SMPL-X Models**: [Download here](https://smpl-x.is.tue.mpg.de/download.php)
+- **VPoser**: [Download here](https://smpl-x.is.tue.mpg.de/download.php)
+- **MediaPipe Pose Task**: [pose_landmarker_heavy.task](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task)
+
+More information on MediaPipe can be explored here : [MediaPipe](https://developers.google.com/edge/mediapipe/solutions/guide)
 
 Provided by this repository:
 
