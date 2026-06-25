@@ -171,9 +171,16 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
     # 6. Add back the source centroid
     inverse_transformed_vertices = transformed_vertices + source_centroid
 
+    # Step 2 converts raw scan coordinates to meters before alignment.
+    # Undo that unit conversion here so saved original-frame outputs match
+    # the input scan coordinate system and units.
+    unit_scale_to_meters = transform_params.get('unit_scale_to_meters', 1.0)
+    if unit_scale_to_meters not in (0, 1.0):
+        inverse_transformed_vertices = inverse_transformed_vertices / unit_scale_to_meters
+
     # Calculate and print centroid error for verification
     reconstructed_centroid = np.mean(inverse_transformed_vertices, axis=0)
-    original_centroid = source_centroid
+    original_centroid = source_centroid / unit_scale_to_meters if unit_scale_to_meters not in (0, 1.0) else source_centroid
     centroid_error = np.linalg.norm(reconstructed_centroid - original_centroid)
     print(f"Centroid error after inverse transformation: {centroid_error:.9f}")
     0
@@ -400,6 +407,7 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, 
     target_count = target_count or 10000
 
     original_mesh, original_vertices, original_faces, original_colors = _load_mass_preservation_input_mesh(config)
+    raw_original_vertices = original_vertices.copy()
     original_mesh, original_vertices, detected_unit, unit_scale_to_meters = _convert_mass_preservation_mesh_to_meters(
         original_mesh, original_vertices
     )
@@ -430,7 +438,7 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, 
     transform_params ['source_centroid']=  np.mean(original_vertices,axis=0)
 
     print("transformation of input to smpl complete. returning results.")
-    return aligned_vertices, original_vertices, original_colors, transformed_mesh, original_faces, transform_params
+    return aligned_vertices, raw_original_vertices, original_colors, transformed_mesh, original_faces, transform_params
 
 
 def load_transformation_json(transformation):
@@ -457,6 +465,7 @@ def load_and_apply_transformation(config, smpl_vertices, custom_transformation, 
     target_count = target_count or 10000
 
     original_mesh, original_vertices, original_faces, original_colors = _load_mass_preservation_input_mesh(config)
+    raw_original_vertices = original_vertices.copy()
     original_mesh, original_vertices, detected_unit, unit_scale_to_meters = _convert_mass_preservation_mesh_to_meters(
         original_mesh, original_vertices
     )
@@ -486,7 +495,7 @@ def load_and_apply_transformation(config, smpl_vertices, custom_transformation, 
     if num_original_vertices > 30000:
         original_faces = None
 
-    return aligned_vertices, original_vertices, original_colors, transformed_mesh, original_faces, transform_params
+    return aligned_vertices, raw_original_vertices, original_colors, transformed_mesh, original_faces, transform_params
 
 
 def apply_transformation_to_vertices(vertices, transform_params=None, transform_UI=False):

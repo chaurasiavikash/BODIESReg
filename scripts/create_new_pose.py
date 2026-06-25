@@ -60,7 +60,7 @@ def run_custom_pose_creator(config, save_name=SAVE_NAME):
     print("################################")
 
     bm, faces = load_body_model(config)
-    body_params, _, smpl_vertices0 = load_amass_parameters(config, bm)
+    body_params,  smpl_vertices0 = load_amass_parameters(config, bm)
 
     print("################################")
     print("Step 2. Editing joints")

@@ -31,7 +31,6 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
 
         body_output = bm(**optimized_params)
         num_joints = 22
-
         joints = body_output.Jtr[0, :num_joints]
         joints = joints.cpu().detach().numpy()
 

@@ -1,36 +1,45 @@
 # Next Action Plan
 
-## Today
-
-### Headless batch processor
-
-- Make `scripts/batch_processor.py` run auto batch jobs without opening GUI windows.
-- Keep terminal output compact.
-- Write full worker output to per-file logs.
-- Write `results/.batch_state/batch_summary.csv`.
-- Keep lock files and done markers unchanged.
-
 ## Tomorrow
 
-### GUI polish
+### 1. Clean repository clutter
 
-- Review vertex aligner presentation.
-- Consider a simple grid or reference floor in the Open3D scene.
-- Keep controls simple.
-- Revisit correspondence selector aspect ratio.
-- Compare compact layout against preserved-aspect layout.
+- Review files in `extra/`.
+- Review loose files at repository root.
+- Decide what should stay, move to `docs/`, move to `extra/`, or be removed.
+- Avoid deleting anything unless purpose is known or backup exists.
 
-### Copyright and license preambles
+### 2. Blender result visualizer
 
-- Decide project-owned header text.
-- Do not copy third-party proprietary headers into project-owned code.
-- Leave inherited/vendor files with their existing headers.
-- Add short author/copyright header only where appropriate.
+- Add or polish Blender visualization script for registered results.
+- Use existing working code as source.
+- Make paths user-editable and consistent with `results/<mesh_name>/`.
+- Load saved vertices, mesh, joints, and segmentation where useful.
+- Keep command/run instructions simple.
 
-### Final checks
+### 3. Naming cleanup
+
+- Replace remaining `FastReg` text with `BODIESReg` in project-owned files.
+- Keep environment name and local paths unchanged unless there is a strong reason.
+- Check README, manual, script comments, printed messages, and metadata files.
+- Make a safe repo-rename plan:
+  - rename GitHub repository after code text is cleaned
+  - verify clone URL and remote URL
+  - update README links after repo rename
+  - keep old links redirected where GitHub supports it
+
+### 4. High-value release checklist
+
+- Final README and user manual pass.
+- Linux and Windows smoke tests.
+- One clean example dataset with expected output notes.
+- License, citation, and authorship wording check.
+- Small final dead-code pass after naming cleanup.
+- Preflight/config diagnostics review so missing files fail with clear messages.
+
+### Final smoke checks
 
 - Run syntax checks.
-- Run one single-scan smoke test.
+- Run one `python scripts/main.py` smoke test.
 - Run one small batch smoke test.
-- Run post-processing smoke test.
-- Review README and user manual against current behavior.
+- Run visualization and post-processing smoke tests.

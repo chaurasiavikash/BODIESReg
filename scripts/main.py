@@ -49,12 +49,12 @@ OUTPUT_DIR = "./results/"
 #   OBJ_FILE_NAME = "subject01.obj"
 # Leave empty to process every non-hidden file in INPUT_DIR sequentially:
 #   OBJ_FILE_NAME = ""
-OBJ_FILE_NAME = "s03_Kick_17_person0_frame0.obj"
+OBJ_FILE_NAME = "3DScan_058_01_mesh_open.obj"
 
 # Body model gender.
 # Must match available model folder under support_data/body_models.
 # Common options: "neutral", "male", "female".
-GENDER = "neutral"
+GENDER = "female"
 
 # Registration mode.
 #   "auto"   - projection-based automatic pose estimate, no GUI selection
@@ -70,8 +70,8 @@ VERBOSE =  True
 # Remaining iterations use LBFGS:
 #   LBFGS iterations = max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS)
 # For Adam-only behavior, set NUM_ADAM_ITERATIONS = NUM_ITERATIONS.
-NUM_ITERATIONS = 20
-NUM_ADAM_ITERATIONS = 10
+NUM_ITERATIONS =  500
+NUM_ADAM_ITERATIONS = 100
 
 # Step 8 dense-correspondence fine-tuning iterations.
 # Increase for final publication-quality polish. Decrease for quick tests.
