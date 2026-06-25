@@ -90,3 +90,4 @@ debug/
 # Local Codex/session artifacts
 .pycache_tmp/
 QUALITY_ROADMAP.md
+graphify-out/

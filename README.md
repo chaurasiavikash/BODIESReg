@@ -48,26 +48,41 @@ The saved files reflect this design:
 - `transformed_smpl_vertices.npy` stores registered vertices mapped back to original scan frame.
 
 ```mermaid
-flowchart TD
-    A["Input scan mesh"] --> B["Detect unit and convert working copy to meters"]
-    B --> C["Estimate original-to-SMPL transform"]
-    C --> D["Apply transform to scan"]
-    D --> E["Aligned scan in SMPL frame"]
-    E --> F{"Mode"}
-    F -->|Auto| G["Projection images and MediaPipe landmarks"]
-    G --> H["Pose initialization"]
-    F -->|Manual| I["Vertex aligner"]
-    I --> J["Pose editor"]
-    J --> K["Correspondence selector"]
-    H --> L["Step 6 full-body optimization"]
-    K --> L
-    L --> M["Step 7 dense correspondence"]
-    M --> N["Step 8 fine tuning"]
-    N --> O["Registered SMPL in SMPL frame"]
-    O --> P["Apply inverse UI transform if used"]
-    P --> Q["Apply inverse base transform"]
-    Q --> R["Registered body in original scan frame"]
-    R --> S["Save vertices, joints, errors, segmentation"]
+flowchart LR
+    A["Input scan"] --> B["Unit to meters"]
+    B --> C["Original-to-SMPL transform"]
+    C --> D["Aligned scan"]
+
+    D --> E{"Mode"}
+    E -->|Auto| F["MediaPipe landmarks"]
+    F --> G["Pose init"]
+    E -->|Manual| H["Vertex aligner"]
+    H --> I["Pose editor"]
+    I --> J["Correspondence selector"]
+
+    G --> K["Full-body fit"]
+    J --> K
+    K --> L["Dense correspondence"]
+    L --> M["Fine tuning"]
+    M --> N["SMPL-frame result"]
+    N --> O["Inverse transforms"]
+    O --> P["Original-frame result"]
+    P --> Q["Saved outputs"]
+```
+
+Plain-text fallback:
+
+```text
+input scan
+  -> unit normalization
+  -> original-to-SMPL transform
+  -> aligned scan in SMPL frame
+  -> auto pose or manual tools
+  -> full-body optimization
+  -> dense correspondence and fine tuning
+  -> inverse transforms
+  -> registered body in original scan frame
+  -> saved vertices, joints, errors, and segmentation
 ```
 
 For scanner batches, the saved transform can be reused when scans share a similar coordinate system. This is why `CUSTOM_PARAMETERS`, `CUSTOM_TRANSFORMATION`, and optional `CUSTOM_TRANSFORMATION_UI` are useful together.
@@ -486,9 +501,18 @@ BODIESReg uses ideas and software from several projects. Please follow their lic
 - SMPL, SMPL-H, and SMPL-X body models from the Michael J. Black research group and collaborators
 - VPoser
 - AMASS
+- Close Human Interaction 3D (CHI3D): `[CHI3D link placeholder]`
 - MediaPipe
 - Open3D
 - PyTorch
+
+For CHI3D, this repository includes a helper script that converts train SMPL-X JSON files into colored PLY/OBJ point clouds:
+
+```bash
+python extra/chi3d_smplx_extractor.py
+```
+
+See [docs/user_manual.md](docs/user_manual.md#chi3d-smpl-x-extractor) for setup details.
 
 ## Citation
 

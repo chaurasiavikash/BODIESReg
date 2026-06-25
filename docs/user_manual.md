@@ -20,9 +20,11 @@ This manual explains how the registration pipeline works and which settings usua
 - [Reusing Parameters And Transformations](#reusing-parameters-and-transformations)
 - [Batch Processing](#batch-processing)
 - [Create A Custom Pose](#create-a-custom-pose)
+- [Visualize Saved Registration](#visualize-saved-registration)
 - [Post-Processing](#post-processing)
 - [Segment Error Analysis](#segment-error-analysis)
 - [Extra Tools](#extra-tools)
+- [Developer Smoke Tests](#developer-smoke-tests)
 - [Common Failure Modes](#common-failure-modes)
 
 ## Main Entry Points
@@ -396,6 +398,13 @@ File meanings:
 
 Use `v2v_error_original.txt` when reporting practical registration error in the scan coordinate system. Use `v2v_error.txt` when a check must stay in SMPL frame.
 
+Unit convention:
+
+- `aligned_vertices.npy`, `smpl_vertices.npy`, `joints_smpl.json`, and `v2v_error.txt` are in SMPL frame.
+- `registered_vertices_original_frame.npy`, `transformed_smpl_vertices.npy`, `joints_original.json`, and `v2v_error_original.txt` are in the original scan frame and original scan units.
+
+This distinction is important. The pipeline may normalize units internally, but final original-frame outputs are mapped back to the coordinate system and units of the input scan.
+
 ## Runtime Settings
 
 Device selection:
@@ -501,7 +510,9 @@ Batch state:
 results/.batch_state/
 |-- file_list.txt                  # files discovered for this batch
 |-- locks/                         # active worker lock files
-`-- done/                          # completed scan markers
+|-- done/                          # completed scan markers
+|-- logs/                          # per-scan stdout, stderr, and traceback
+`-- batch_summary.csv              # one-row summary per scan
 ```
 
 If a process crashes, a lock can remain. Remove only stale lock files:
@@ -511,6 +522,10 @@ rm results/.batch_state/locks/*.lock
 ```
 
 `done/` stores successful scans. Delete it only when rerunning completed files.
+
+Batch output is intentionally quieter than `scripts/main.py`. The terminal shows start, done, failed, and final count messages. Full details go to the per-file log under `results/.batch_state/logs/`.
+
+If a file fails, first open its log. The log usually tells whether the problem was a missing result folder, a missing model file, a parameter/model mismatch, or a native crash. The summary CSV records file name, status, runtime, and log path.
 
 ## Create A Custom Pose
 
@@ -546,6 +561,44 @@ results/<mesh_name>/
 The parameter file can be reused as an initial pose, a teaching example, or a manually created annotation target.
 
 The pose editor also supports reference images. Double-click the XZ or YZ view to load a background image, then adjust image position and scale with the image controls. This helps when a desired pose is easier to specify from an image than from a scan.
+
+## Visualize Saved Registration
+
+Run:
+
+```bash
+python scripts/load_registered_data.py
+```
+
+Use this script when a saved result needs to be inspected without rerunning registration.
+
+It loads:
+
+- `parameters.pt`
+- `aligned_vertices.npy`
+- `smpl_vertices.npy`
+- `transformed_smpl_vertices.npy`
+- `registered_vertices_original_frame.npy`
+- `joints_smpl.json`
+- `joints_original.json`
+
+It then shows the main consistency checks:
+
+- registered SMPL vertices and joints in SMPL frame
+- matched original scan vertices and joints in original frame
+- transformed SMPL vertices and joints in original frame
+
+This is the fastest way to debug frame errors. If `transformed_smpl_vertices.npy` overlaps the original scan but `joints_original.json` is shifted, the issue is usually in joint inverse transformation. If both are shifted, inspect `transformation.json` and `transformation_UI.json`.
+
+Edit the user configuration at the top of the file:
+
+```python
+MODEL_NAME = "smplh"
+INPUT_DIR = "./data/"
+OUTPUT_DIR = "./results/"
+OBJ_FILE_NAME = "subject01.obj"
+GENDER = "neutral"
+```
 
 ## Post-Processing
 
@@ -613,6 +666,7 @@ The `extra/` folder contains small utilities for inspecting and reusing registra
 ```text
 extra/
 |-- blender_results.py  # Blender overlay of original scan and registered SMPL
+|-- chi3d_smplx_extractor.py  # CHI3D SMPL-X JSON to colored point clouds
 |-- repose.py           # copy pose from one registration to another
 `-- reshape.py          # copy shape from one registration to another
 ```
@@ -669,6 +723,52 @@ SCAN_PART_HIDE_MARGIN = 0.02
 ```
 
 This scan-part removal is approximate because the raw scan has no direct segmentation.
+
+### CHI3D SMPL-X Extractor
+
+Run:
+
+```bash
+python extra/chi3d_smplx_extractor.py
+```
+
+Use this script to construct colored point clouds from CHI3D train SMPL-X JSON files.
+
+Edit:
+
+```python
+TRAIN_JSON_ROOT = "./datasets/chi3d/train"
+SMPLX_MODEL_DIR = "./smplx_body_models/smplx"
+OUTPUT_DIR = "./data/chi3d_smplx_point_clouds"
+```
+
+Expected common input layout:
+
+```text
+datasets/chi3d/train/
+|-- s03/
+|   `-- smplx/
+|       `-- action_name.json
+`-- s04/
+    `-- smplx/
+        `-- action_name.json
+```
+
+Outputs are saved as colored PLY and OBJ point clouds:
+
+```text
+data/chi3d_smplx_point_clouds/
+|-- ply/
+`-- obj/
+```
+
+By default the script writes point clouds without faces. Set:
+
+```python
+WRITE_FACES = True
+```
+
+only when mesh faces are needed for another viewer.
 
 ### Repose
 
@@ -754,6 +854,26 @@ results/<source>/reshaped_to_<shape_donor>/
 ```
 
 `smpl_vertices.npy` is in SMPL frame. `transformed_smpl_vertices.npy` is mapped back to the source original frame.
+
+## Developer Smoke Tests
+
+These tests are useful after editing GUI or utility code.
+
+Run the vertex aligner alone:
+
+```bash
+python scripts/smoke_vertex_aligner.py
+```
+
+This creates synthetic point clouds and launches only the vertex aligner. It does not need SMPL files, AMASS data, or a full registration result.
+
+Run Python syntax checks:
+
+```bash
+python -m py_compile scripts/*.py utils_python/utils_*.py error_analysis/*.py extra/*.py
+```
+
+These checks do not validate registration quality. They catch broken imports, syntax errors, and missing module-level dependencies before running a longer pipeline.
 
 ## Practical Defaults
 
