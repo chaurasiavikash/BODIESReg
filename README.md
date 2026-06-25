@@ -169,18 +169,16 @@ Model files are not redistributed with this repository. Download them from the o
 
 Required external files:
 
-- SMPL models: `[SMPL download link]`
-- SMPL-H models: `[SMPL-H download link]`
-- SMPL-X models: `[SMPL-X download link]`
-- VPoser: `[VPoser download link]`
-- MediaPipe pose landmarker task file: `[MediaPipe task file link]`
+- SMPL models: `[SMPL download link](https://smpl.is.tue.mpg.de/download.php)`
+- SMPL-H models: `[SMPL-H download link](https://mano.is.tue.mpg.de/download.php)`
+- SMPL-X models: `[SMPL-X download link](https://smpl-x.is.tue.mpg.de/download.php)`
+- VPoser: `[VPoser download link](https://smpl-x.is.tue.mpg.de/download.php)`
+- MediaPipe pose landmarker task file: `[https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task]`
 
 Provided by this repository:
 
 - `support_data/json_files/smpl_vert_segmentation.json`
 - `support_data/json_files/smplx_vert_segmentation.json`
-- `support_data/json_files/body_parts_to_joints.json`
-- `support_data/json_files/joints.json`
 
 Expected folder pattern:
 
@@ -206,8 +204,7 @@ support_data/
 |-- json_files/
 |   |-- smpl_vert_segmentation.json
 |   |-- smplx_vert_segmentation.json
-|   |-- body_parts_to_joints.json
-|   `-- joints.json
+|   `-- body_parts_to_joints.json
 |-- pretrained_models/
 |   |-- pose_landmarker_heavy.task
 |   `-- amass_sample.npz
@@ -489,8 +486,8 @@ See [docs/user_manual.md](docs/user_manual.md) for pipeline steps, settings, out
 BODIESReg was developed by Vikash Chaurasia as part of a research collaboration with BODIESLab.
 
 - Author: Vikash Chaurasia
-- Personal website: https://chaurasiavikash.github.io/
-- Lab website: https://bodieslab.com/
+- Personal website : https://chaurasiavikash.github.io/
+- BODIES Lab website : https://bodieslab.com/
 
 This repository is the original development repository. A BODIESLab fork may be used as the manuscript-facing repository for institutional continuity.
 
@@ -522,7 +519,7 @@ Manuscript citation placeholder:
 
 ```bibtex
 @article{chaurasia_bodiesreg_2026,
-  author = {Chaurasia, Vikash and others},
+  author = {Chaurasia, Vikash},
   title = {BODIESReg: [manuscript title]},
   journal = {[journal]},
   year = {2026},
