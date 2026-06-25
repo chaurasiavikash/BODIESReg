@@ -11,6 +11,7 @@ This manual explains how the registration pipeline works and which settings usua
 - [Step 2: Unit Normalization And Alignment](#step-2-unit-normalization-and-alignment)
 - [Step 3-5: Auto Mode](#step-3-5-auto-mode)
 - [Step 3-5: Manual Mode](#step-3-5-manual-mode)
+- [Manual Tools](#manual-tools)
 - [Step 6: Full-Body Optimization](#step-6-full-body-optimization)
 - [Step 7: Dense Correspondence](#step-7-dense-correspondence)
 - [Step 8: Fine Tuning](#step-8-fine-tuning)
@@ -18,8 +19,10 @@ This manual explains how the registration pipeline works and which settings usua
 - [Runtime Settings](#runtime-settings)
 - [Reusing Parameters And Transformations](#reusing-parameters-and-transformations)
 - [Batch Processing](#batch-processing)
+- [Create A Custom Pose](#create-a-custom-pose)
 - [Post-Processing](#post-processing)
 - [Segment Error Analysis](#segment-error-analysis)
+- [Extra Tools](#extra-tools)
 - [Common Failure Modes](#common-failure-modes)
 
 ## Main Entry Points
@@ -52,6 +55,12 @@ Compute per-segment errors:
 
 ```bash
 python error_analysis/categorized_segment_analysis.py
+```
+
+Create a custom pose:
+
+```bash
+python scripts/create_new_pose.py
 ```
 
 ## Core Settings In `scripts/main.py`
@@ -201,19 +210,59 @@ MODE = "manual"
 
 Manual mode opens three tools.
 
+## Manual Tools
+
+Manual mode uses three small tools before full-body optimization. Each tool handles one part of the problem: coarse alignment, pose initialization, and local correspondence.
+
 ### Vertex Aligner
 
 The vertex aligner adjusts scan position, rotation, and scale in the SMPL frame. It is useful when the automatic Step 2 alignment is close but not good enough.
 
 The returned UI transform is stored separately from the base transform. This matters because the final inverse mapping must undo both transforms in reverse order.
 
+GIF placeholder:
+
+```text
+docs/media/vertex_aligner.gif
+```
+
+Typical use:
+
+- align the scan and template roughly by eye
+- use X, Y, Z, and Free views to inspect overlap
+- click Apply when scan and template are close enough for pose editing
+
 ### Pose Editor
 
 The pose editor lets the user drag SMPL joints to better match the scan. The edited landmarks are passed to inverse-kinematics pose fitting.
 
+GIF placeholder:
+
+```text
+docs/media/pose_editor.gif
+```
+
+Typical use:
+
+- drag major joints first, especially shoulders, elbows, hips, knees, and wrists
+- focus on pose direction, not exact surface fit
+- close the editor when the skeleton matches the scan pose well enough
+
 ### Correspondence Selector
 
 The correspondence selector lets the user mark matching body regions on the scan and SMPL mesh. These manual correspondences act as local anchors before global Chamfer fitting.
+
+GIF placeholder:
+
+```text
+docs/media/correspondence_selector.gif
+```
+
+Typical use:
+
+- select the same body region on target and template
+- append each correspondence group before selecting the next region
+- use clear body regions first, such as torso, upper arms, thighs, and lower legs
 
 ## Step 6: Full-Body Optimization
 
@@ -387,7 +436,7 @@ In `scripts/main.py`, `DOWNSAMPLING = None` means runtime defaults are used.
 
 ## Reusing Parameters And Transformations
 
-For scans from the same scanner setup, a saved transform can give a good first alignment without recalculating Step 2.
+Saved parameters and transformations are useful when one registration should initialize later registrations.
 
 Use:
 
@@ -397,7 +446,37 @@ CUSTOM_TRANSFORMATION = "./results/example/transformation.json"
 CUSTOM_TRANSFORMATION_UI = "./results/example/transformation_UI.json"
 ```
 
-Use `CUSTOM_PARAMETERS` when a previous registration is a good initialization. Use saved transforms when several scans share the same coordinate system.
+Use cases:
+
+- start from a non-standard pose instead of the default AMASS pose
+- reuse one careful manual registration as initialization for similar scans
+- batch-process scans acquired in a similar scanner coordinate system
+
+Recommended batch workflow:
+
+1. Register one representative scan manually.
+2. Inspect the result.
+3. Reuse its `parameters.pt`, `transformation.json`, and optional `transformation_UI.json`.
+4. Run later scans in automatic mode.
+
+This works best when scans have similar pose and similar coordinate system. Small translation, rotation, and height differences are acceptable because optimization can still correct them.
+
+Important caveat:
+
+Do not use `CUSTOM_PARAMETERS` alone for scanner-batch initialization. Even when poses are similar, Step 2 may choose a different original-to-SMPL alignment for each scan, including a different 180-degree flip. If the pose parameters come from one alignment but the new scan uses another alignment, registration can fail.
+
+For batch processing, use one of these two options:
+
+- no custom initialization
+- `CUSTOM_PARAMETERS`, `CUSTOM_TRANSFORMATION`, and `CUSTOM_TRANSFORMATION_UI` together
+
+If the representative registration did not use the manual vertex aligner, set:
+
+```python
+CUSTOM_TRANSFORMATION_UI = None
+```
+
+The saved base transformation is still required when reusing custom parameters across scans from the same setup.
 
 ## Batch Processing
 
@@ -432,6 +511,41 @@ rm results/.batch_state/locks/*.lock
 ```
 
 `done/` stores successful scans. Delete it only when rerunning completed files.
+
+## Create A Custom Pose
+
+Run:
+
+```bash
+python scripts/create_new_pose.py
+```
+
+This script opens the pose editor on a default SMPL-family template. The user drags joints manually, then the script optimizes body parameters to match the edited joint locations.
+
+Edit the user configuration at the top of the file:
+
+```python
+MODEL_NAME = "smpl"
+INPUT_DIR = "./data/"
+OUTPUT_DIR = "./results/"
+OBJ_FILE_NAME = "subject01.obj"
+GENDER = "neutral"
+SAVE_NAME = "custom_pose"
+```
+
+The input file name is used to choose the result folder. The scan itself is not registered by this script.
+
+Outputs are saved under:
+
+```text
+results/<mesh_name>/
+|-- custom_pose_params.pt
+`-- custom_pose.obj
+```
+
+The parameter file can be reused as an initial pose, a teaching example, or a manually created annotation target.
+
+The pose editor also supports reference images. Double-click the XZ or YZ view to load a background image, then adjust image position and scale with the image controls. This helps when a desired pose is easier to specify from an image than from a scan.
 
 ## Post-Processing
 
@@ -491,6 +605,155 @@ SMPL-X uses:
 ```text
 support_data/json_files/smplx_vert_segmentation.json
 ```
+
+## Extra Tools
+
+The `extra/` folder contains small utilities for inspecting and reusing registration results. These scripts are optional. They assume registration results already exist under `results/<mesh_name>/`.
+
+```text
+extra/
+|-- blender_results.py  # Blender overlay of original scan and registered SMPL
+|-- repose.py           # copy pose from one registration to another
+`-- reshape.py          # copy shape from one registration to another
+```
+
+### Blender Results Viewer
+
+Run:
+
+```bash
+blender --python extra/blender_results.py
+```
+
+Edit the user configuration at the top of the file:
+
+```python
+INPUT_DIR = "./data/"
+OUTPUT_DIR = "./results/"
+OBJ_FILE_NAME = "subject01.obj"
+RESULT_NAME = None
+```
+
+The script loads:
+
+- original scan mesh from `INPUT_DIR / OBJ_FILE_NAME`
+- registered SMPL vertices from `results/<mesh_name>/transformed_smpl_vertices.npy`
+- optional segmentation from `results/<mesh_name>/segmentation.json`
+
+Default display:
+
+- original scan as blue points
+- registered SMPL as red mesh
+
+Display modes:
+
+```python
+ORIGINAL_DISPLAY_MODE = "points"      # "points", "wireframe", or "solid"
+REGISTERED_DISPLAY_MODE = "solid"     # "points", "wireframe", or "solid"
+```
+
+Large scans can be displayed as a downsampled point cloud:
+
+```python
+DOWNSAMPLE_ORIGINAL = True
+ORIGINAL_TARGET_POINTS = 10000
+```
+
+The viewer normalizes the Blender display to meters and centers the scene for inspection. This display normalization does not change saved result files.
+
+Scan parts can be hidden using registered SMPL segment boxes:
+
+```python
+SCAN_PARTS_TO_HIDE = ["head"]
+SCAN_PART_HIDE_MARGIN = 0.02
+```
+
+This scan-part removal is approximate because the raw scan has no direct segmentation.
+
+### Repose
+
+Run:
+
+```bash
+python extra/repose.py
+```
+
+Use this when one registered subject should keep its body shape but adopt another registration's pose.
+
+Edit:
+
+```python
+SOURCE_OBJ_FILE_NAME = "source.obj"
+POSE_DONOR_OBJ_FILE_NAME = "pose_donor.obj"
+```
+
+The script loads:
+
+- source `parameters.pt`
+- donor `parameters.pt`
+- source `transformation.json`
+- optional source `transformation_UI.json`
+
+By default it copies:
+
+```python
+POSE_KEYS_TO_COPY = ["root_orient", "pose_body", "pose_hand", "trans"]
+```
+
+Remove `"trans"` if the source should keep its own global translation in SMPL frame.
+
+Outputs are saved under:
+
+```text
+results/<source>/reposed_to_<pose_donor>/
+|-- parameters.pt
+|-- smpl_vertices.npy
+|-- transformed_smpl_vertices.npy
+|-- smpl_vertices.obj
+|-- transformed_smpl_vertices.obj
+`-- before_after_repose_original_frame.png
+```
+
+`smpl_vertices.npy` is in SMPL frame. `transformed_smpl_vertices.npy` is mapped back to the source original frame.
+
+### Reshape
+
+Run:
+
+```bash
+python extra/reshape.py
+```
+
+Use this when one registered subject should keep its pose but adopt another registration's body shape.
+
+Edit:
+
+```python
+SOURCE_OBJ_FILE_NAME = "source.obj"
+SHAPE_DONOR_OBJ_FILE_NAME = "shape_donor.obj"
+```
+
+By default it copies:
+
+```python
+SHAPE_KEYS_TO_COPY = ["betas"]
+```
+
+Add `"dmpls"` only if DMPL transfer is intended and both registrations use a compatible SMPL-family model.
+
+Outputs are saved under:
+
+```text
+results/<source>/reshaped_to_<shape_donor>/
+|-- parameters.pt
+|-- smpl_vertices.npy
+|-- transformed_smpl_vertices.npy
+|-- smpl_vertices.obj
+|-- transformed_smpl_vertices.obj
+`-- before_after_reshape_original_frame.png
+```
+
+`smpl_vertices.npy` is in SMPL frame. `transformed_smpl_vertices.npy` is mapped back to the source original frame.
 
 ## Practical Defaults
 

@@ -8,6 +8,7 @@ The code is written for research use. Defaults favor stable runs on laptops and 
 
 - [Installation](#installation)
 - [Support Data](#support-data)
+- [Pipeline Idea](#pipeline-idea)
 - [Quickstart](#quickstart)
 - [Register One Scan](#register-one-scan)
 - [Register A Dataset Folder](#register-a-dataset-folder)
@@ -28,6 +29,48 @@ Use this repository if you want to:
 - inspect registration quality
 - compute body measurements after registration
 - run manual correction when automatic pose estimation fails
+
+## Pipeline Idea
+
+BODIESReg first maps the input scan into the SMPL coordinate frame, performs registration there, then maps the registered body back to the original scan frame.
+
+This matters because raw scan coordinates can be far from the SMPL template and may use different units, such as millimeters, centimeters, or meters. Direct optimization would then spend many iterations searching for global translation, rotation, and scale before fitting pose and shape. BODIESReg records this initial transform explicitly:
+
+```text
+original scan frame -> SMPL frame -> registration -> original scan frame
+```
+
+The saved files reflect this design:
+
+- `transformation.json` maps original scan frame to SMPL frame.
+- `transformation_UI.json` stores optional manual correction from the vertex aligner.
+- `smpl_vertices.npy` stores registered vertices in SMPL frame.
+- `transformed_smpl_vertices.npy` stores registered vertices mapped back to original scan frame.
+
+```mermaid
+flowchart TD
+    A["Input scan mesh"] --> B["Detect unit and convert working copy to meters"]
+    B --> C["Estimate original-to-SMPL transform"]
+    C --> D["Apply transform to scan"]
+    D --> E["Aligned scan in SMPL frame"]
+    E --> F{"Mode"}
+    F -->|Auto| G["Projection images and MediaPipe landmarks"]
+    G --> H["Pose initialization"]
+    F -->|Manual| I["Vertex aligner"]
+    I --> J["Pose editor"]
+    J --> K["Correspondence selector"]
+    H --> L["Step 6 full-body optimization"]
+    K --> L
+    L --> M["Step 7 dense correspondence"]
+    M --> N["Step 8 fine tuning"]
+    N --> O["Registered SMPL in SMPL frame"]
+    O --> P["Apply inverse UI transform if used"]
+    P --> Q["Apply inverse base transform"]
+    Q --> R["Registered body in original scan frame"]
+    R --> S["Save vertices, joints, errors, segmentation"]
+```
+
+For scanner batches, the saved transform can be reused when scans share a similar coordinate system. This is why `CUSTOM_PARAMETERS`, `CUSTOM_TRANSFORMATION`, and optional `CUSTOM_TRANSFORMATION_UI` are useful together.
 
 ## Repository Layout
 
@@ -374,9 +417,12 @@ If many scans come from the same scanner coordinate system, one saved transforma
 In `scripts/main.py`:
 
 ```python
+CUSTOM_PARAMETERS = "./results/example/parameters.pt"
 CUSTOM_TRANSFORMATION = "./results/example/transformation.json"
 CUSTOM_TRANSFORMATION_UI = "./results/example/transformation_UI.json"
 ```
+
+For batch processing, avoid using `CUSTOM_PARAMETERS` alone. Use either no custom initialization, or use `CUSTOM_PARAMETERS`, `CUSTOM_TRANSFORMATION`, and optional `CUSTOM_TRANSFORMATION_UI` together. This avoids inconsistent original-to-SMPL alignment across scans.
 
 Forward order is:
 

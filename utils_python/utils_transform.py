@@ -110,11 +110,11 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
 
     ### Step 2: Inverse of transformation due to automatic alignment
     # Extract transformation parameters
-    target_centroid  = transform_params['target_centroid']
-    source_centroid  = transform_params['source_centroid']
-    rotation_matrix1 = transform_params['rotation_matrix1']
-    rotation_matrix2 = transform_params['rotation_matrix2']
-    rotation_matrix3 = transform_params['rotation_matrix3']
+    target_centroid  = np.asarray(transform_params['target_centroid'])
+    source_centroid  = np.asarray(transform_params['source_centroid'])
+    rotation_matrix1 = np.asarray(transform_params['rotation_matrix1'])
+    rotation_matrix2 = np.asarray(transform_params['rotation_matrix2'])
+    rotation_matrix3 = np.asarray(transform_params['rotation_matrix3'])
     scale_factor     = transform_params['scale_factor']
     mass_scale_factor = transform_params.get('mass_scale_factor', 1.0)
 
