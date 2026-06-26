@@ -219,7 +219,14 @@ Each model and gender folder should contain exactly one model file. If multiple 
 
 ## Quickstart
 
-The `data/` folder contains example OBJ files. To run one example:
+The `data/` folder contains two small example files:
+
+- `colored_data.obj`: vertex-only OBJ with vertex colors
+- `colorless_data.obj`: vertex-only OBJ without vertex colors
+
+Both are included so users can test that BODIESReg works with colored and colorless point-cloud-style OBJ files.
+
+To run one example:
 
 1. Open `scripts/main.py`.
 2. Set:
@@ -228,7 +235,7 @@ The `data/` folder contains example OBJ files. To run one example:
 MODEL_NAME = "smplh"
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
-OBJ_FILE_NAME = "3DScan_058_01_mesh_open.obj"
+OBJ_FILE_NAME = "colored_data.obj"
 GENDER = "neutral"
 MODE = "auto"
 ```
@@ -242,7 +249,7 @@ python scripts/main.py
 The output is saved under:
 
 ```text
-results/3DScan_058_01_mesh_open/
+results/colored_data/
 ```
 
 ## Register One Scan
