@@ -205,8 +205,7 @@ support_data/
 |           `-- model.npz
 |-- json_files/
 |   |-- smpl_vert_segmentation.json
-|   |-- smplx_vert_segmentation.json
-|   `-- body_parts_to_joints.json
+|   `-- smplx_vert_segmentation.json
 |-- pretrained_models/
 |   |-- pose_landmarker_heavy.task
 |   `-- amass_sample.npz
@@ -491,7 +490,6 @@ BODIESReg was developed by Vikash Chaurasia as part of a research collaboration 
 - Personal website : https://chaurasiavikash.github.io/
 - BODIES Lab website : https://bodieslab.com/
 
-This repository is the original development repository. A BODIESLab fork may be used as the manuscript-facing repository for institutional continuity.
 
 ## Acknowledgments
 
@@ -505,7 +503,10 @@ BODIESReg uses ideas and software from several projects. Please follow their lic
 - Open3D
 - PyTorch
 
-For CHI3D, this repository includes a helper script that converts train SMPL-X JSON files into colored PLY/OBJ point clouds:
+We used Close Human Interaction Dataset for evaluation which provides json files corresponding to SMPLX model. The JSON files can be downloaded at 
+- [CHI3D](https://ci3d.imar.ro/chi3d)
+
+To convert the CHI3D SMPL-X JSON files into colored PLY/OBJ point clouds:
 
 ```bash
 python extra/chi3d_smplx_extractor.py
@@ -527,9 +528,7 @@ Manuscript citation placeholder:
   year = {2026},
   doi = {[doi]}
 }
-```
-
-Also cite SMPL, SMPL-H, SMPL-X, VPoser, AMASS, and MediaPipe when those components are used.
+``` 
 
 ## License
 

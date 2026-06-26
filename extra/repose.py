@@ -49,7 +49,7 @@ GENDER = "neutral"
 VERBOSE = True
 # Source keeps shape. Pose donor provides pose.
 SOURCE_OBJ_FILE_NAME = "3DScan_058_01_mesh_open.obj"
-POSE_DONOR_OBJ_FILE_NAME = "s03_Kick_17_person0_frame0.obj"
+POSE_DONOR_OBJ_FILE_NAME = "3DScan_058_03_mesh_open.obj"
 
 # Leave None to infer result folder from file name without extension.
 SOURCE_RESULT_NAME = None
@@ -194,6 +194,9 @@ def main():
         source_transform_ui,
     )
 
+  
+
+
     output_dir = source_dir / f"{OUTPUT_PREFIX}_to_{result_name(POSE_DONOR_OBJ_FILE_NAME, POSE_DONOR_RESULT_NAME)}"
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -204,18 +207,25 @@ def main():
     original_obj_path = output_dir / "transformed_smpl_vertices.obj"
     comparison_path = output_dir / "before_after_repose_original_frame.png"
 
-    print("################################")
-    print("Saving reposed outputs")
-    print("################################")
-    torch.save(reposed_params, params_path)
-    print(f"Parameters saved to {params_path}")
-    save_vertices_numpy(reposed_smpl_vertices, str(smpl_vertices_path))
-    save_vertices_numpy(reposed_original_vertices, str(original_vertices_path))
-    save_mesh_obj(reposed_smpl_vertices, faces, smpl_obj_path)
-    save_mesh_obj(reposed_original_vertices, faces, original_obj_path)
+
+     
 
     if source_original_vertices_path.exists():
         source_original_vertices = np.load(source_original_vertices_path)
+        ## traslation adjustment needed to align the reposed original vertices with the source original vertices.
+        #adjusted_centroid = source_original_vertices[0] - reposed_original_vertices[0]  # Using the first vertex of the original target as the reference point
+        #reposed_original_vertices = reposed_original_vertices + adjusted_centroid
+        
+        print("################################")
+        print("Saving reposed outputs")
+        print("################################")
+        torch.save(reposed_params, params_path)
+        print(f"Parameters saved to {params_path}")
+        save_vertices_numpy(reposed_smpl_vertices, str(smpl_vertices_path))
+        save_vertices_numpy(reposed_original_vertices, str(original_vertices_path))
+        save_mesh_obj(reposed_smpl_vertices, faces, smpl_obj_path)
+        save_mesh_obj(reposed_original_vertices, faces, original_obj_path)
+
         visualize_point_cloud(
             source_original_vertices,
             reposed_original_vertices,

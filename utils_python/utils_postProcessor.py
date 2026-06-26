@@ -72,6 +72,33 @@ KINEMATIC_TREE = [
     19,   # 21 right_wrist
 ]
 
+BODY_PART_TO_JOINTS = {
+    "rightUpLeg": {"joint1": "right_knee", "joint2": "right_hip"},
+    "rightLeg": {"joint1": "right_ankle", "joint2": "right_knee"},
+    "leftUpLeg": {"joint1": "left_knee", "joint2": "left_hip"},
+    "leftLeg": {"joint1": "left_ankle", "joint2": "left_knee"},
+    "rightFoot": {"joint1": "right_foot", "joint2": "right_ankle"},
+    "leftFoot": {"joint1": "left_foot", "joint2": "left_ankle"},
+    "rightToeBase": {"joint1": "right_foot", "joint2": None},
+    "leftToeBase": {"joint1": "left_foot", "joint2": None},
+    "rightArm": {"joint1": "right_shoulder", "joint2": "right_elbow"},
+    "leftArm": {"joint1": "left_shoulder", "joint2": "left_elbow"},
+    "rightForeArm": {"joint1": "right_elbow", "joint2": "right_wrist"},
+    "leftForeArm": {"joint1": "left_elbow", "joint2": "left_wrist"},
+    "rightHand": {"joint1": "right_wrist", "joint2": None},
+    "leftHand": {"joint1": "left_wrist", "joint2": None},
+    "rightHandIndex1": {"joint1": "right_wrist", "joint2": None},
+    "leftHandIndex1": {"joint1": "left_wrist", "joint2": None},
+    "spine": {"joint1": "pelvis", "joint2": "spine1"},
+    "spine1": {"joint1": "spine1", "joint2": "spine2"},
+    "spine2": {"joint1": "spine2", "joint2": "spine3"},
+    "hips": {"joint1": "pelvis", "joint2": None},
+    "rightShoulder": {"joint1": "right_collar", "joint2": "right_shoulder"},
+    "leftShoulder": {"joint1": "left_collar", "joint2": "left_shoulder"},
+    "neck": {"joint1": "spine3", "joint2": "neck"},
+    "head": {"joint1": "neck", "joint2": "head"},
+}
+
 # No default CROSS_SECTION_SPECS — requests are always passed in explicitly
 # from post_processor.py so the user has full control.
 
@@ -372,7 +399,7 @@ def _filter_competing_segments(candidate_indices, original_vertices, target_dist
         other_seg_dist, other_seg_axial = _axis_distance_and_axial(
             other_seg, other_joint1, other_unit
         )
-        axial_pad = other_seg_axial.ptp() * 0.05
+        axial_pad = np.ptp(other_seg_axial) * 0.05
         axial_lo = other_seg_axial.min() - axial_pad
         axial_hi = other_seg_axial.max() + axial_pad
         other_radius = other_seg_dist.max() * _segment_radius_multiplier(other_part)
@@ -531,9 +558,9 @@ def _choose_cross_section_candidate(vertices, joint1, unit_vec, position,
     return best_candidate
 
 
-def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_json_path,
-                             segmentation_json_path, original_vertices, registered_vertices,
-                             distance, key_measure="relative", debug=False):
+def calculate_cross_section(body_part, joints_json_path, segmentation_json_path,
+                             original_vertices, registered_vertices, distance,
+                             key_measure="relative", debug=False):
     """
     Calculate the cross-section area of *body_part* at *distance* along its
     principal axis.
@@ -542,7 +569,6 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
     ----------
     body_part                    : str  e.g. "leftUpLeg"
     joints_json_path             : str  joints_original.json
-    body_parts_to_joints_json_path: str body_parts_to_joints.json
     segmentation_json_path        : str  vertex segmentation JSON
     original_vertices             : (M,3)  original scan vertices
     registered_vertices           : (N,3)  registered SMPL vertices
@@ -568,11 +594,10 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
     # ── axis-aware vertex selection for cross-section ───────────────────────
     # We need this AFTER loading joints so we can decompose into axial and
     # perpendicular components. Load joints first, then select vertices.
-    with open(body_parts_to_joints_json_path, "r") as f:
-        bp_to_joints = json.load(f)
-    if body_part not in bp_to_joints:
-        raise ValueError(f"Body part '{body_part}' not in body_parts_to_joints mapping.")
+    if body_part not in BODY_PART_TO_JOINTS:
+        raise ValueError(f"Body part '{body_part}' not in built-in joint mapping.")
 
+    bp_to_joints = BODY_PART_TO_JOINTS
     joint1_name = bp_to_joints[body_part]["joint1"]
     joint2_name = bp_to_joints[body_part]["joint2"]
 
@@ -612,8 +637,9 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
     seg_axial     = np.dot(seg_coarse - joint1, unit_vec)          # (K,)
     all_orig_axial = np.dot(original_vertices - joint1, unit_vec)  # (M,)
 
-    axial_lo    = seg_axial.min() - seg_axial.ptp() * 0.05
-    axial_hi    = seg_axial.max() + seg_axial.ptp() * 0.05
+    seg_axial_extent = np.ptp(seg_axial)
+    axial_lo    = seg_axial.min() - seg_axial_extent * 0.05
+    axial_hi    = seg_axial.max() + seg_axial_extent * 0.05
     axial_mask  = (all_orig_axial >= axial_lo) & (all_orig_axial <= axial_hi)
 
     # Perpendicular components (vectors in the plane ⊥ to unit_vec)
@@ -682,7 +708,7 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
 
     # ── adaptive slab thickness and slice-prior filtering ───────────────────
     proj_len = np.dot(vertices - joint1, unit_vec)
-    axial_extent = float(proj_len.ptp())
+    axial_extent = float(np.ptp(proj_len))
     candidate = _choose_cross_section_candidate(
         vertices,
         joint1,
@@ -733,11 +759,9 @@ def calculate_cross_section(body_part, joints_json_path, body_parts_to_joints_js
     return result
 
 
-def calculate_cross_sections(original_vertices, registered_vertices,
-                               joints_json_path, body_parts_joints_json_path,
+def calculate_cross_sections(original_vertices, registered_vertices, joints_json_path,
                                segmentation_json_path, output_json_path,
-                               cross_section_requests,
-                               visualize=False):
+                               cross_section_requests, visualize=False):
     """
     Compute cross-section areas (cm²) for the segments and positions
     specified in *cross_section_requests*, and append results to
@@ -779,7 +803,6 @@ def calculate_cross_sections(original_vertices, registered_vertices,
                 res = calculate_cross_section(
                     body_part=body_part,
                     joints_json_path=joints_json_path,
-                    body_parts_to_joints_json_path=body_parts_joints_json_path,
                     segmentation_json_path=segmentation_json_path,
                     original_vertices=original_vertices,
                     registered_vertices=registered_vertices,
@@ -917,7 +940,7 @@ def visualize_cross_section(vertices, cross_section_vertices,
                color=_VIZ["plane"], linewidth=2.0, arrow_length_ratio=0.3)
 
     # cutting-plane quad
-    scale   = np.array([vertices[:, d].ptp() for d in range(3)]).max() * 0.38
+    scale   = np.array([np.ptp(vertices[:, d]) for d in range(3)]).max() * 0.38
     corners = np.array([
         position + tangent1 * scale + tangent2 * scale,
         position + tangent1 * scale - tangent2 * scale,
@@ -954,7 +977,7 @@ def visualize_cross_section(vertices, cross_section_vertices,
     # equal-aspect bounding box – frame around full body if available
     ref = full_body_vertices if (full_body_vertices is not None
                                   and len(full_body_vertices) > 0) else vertices
-    spans = [ref[:, d].ptp() for d in range(3)]
+    spans = [np.ptp(ref[:, d]) for d in range(3)]
     mids  = [(ref[:, d].max() + ref[:, d].min()) / 2 for d in range(3)]
     # expand to also cover skeleton joints
     if joints_data is not None and jpts:

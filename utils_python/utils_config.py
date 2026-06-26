@@ -41,7 +41,6 @@ class Config:
         self.vposer_body_model_dir = resolve_body_model_file(self.support_dir, model_name, gender)
         self.pose_detection_model = os.path.join(self.support_dir,  'pretrained_models', 'pose_landmarker_heavy.task')
         self.template_segmentation =os.path.join(self.support_dir,  'json_files',  'smpl_vert_segmentation.json')
-        self.body_parts_joints_path  = os.path.join(self.support_dir,  'json_files', 'body_parts_to_joints.json')
         # Model and optimization settings
         self.colors_file = os.path.join(self.support_dir,  'json_files',  'smpl_part_colors.json')
         self.smpl_faces = os.path.join(self.support_dir, 'pretrained_models',  'smpl_faces.npy')

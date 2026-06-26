@@ -50,7 +50,7 @@ VERBOSE = True
 
 # Source keeps pose. Shape donor provides shape.
 SOURCE_OBJ_FILE_NAME = "3DScan_058_01_mesh_open.obj"
-SHAPE_DONOR_OBJ_FILE_NAME = "s03_Kick_17_person0_frame0.obj"
+SHAPE_DONOR_OBJ_FILE_NAME = "3DScan_058_03_mesh_open.obj"
 
 # Leave None to infer result folder from file name without extension.
 SOURCE_RESULT_NAME = None

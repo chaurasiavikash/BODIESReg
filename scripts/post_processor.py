@@ -27,9 +27,9 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 import numpy as np
-import open3d as o3d
 
 from utils_python.utils_config import Config
+from utils_python.utils_mesh import load_o3d_mesh_vertices_safe
 from utils_python.utils_postProcessor import (
     calculate_segment_lengths,
     calculate_segment_volumes,
@@ -161,12 +161,9 @@ config = Config(
 def main(cfg):
     """Compute selected measurements from one registered result folder."""
     registered_vertices = np.load(cfg.registered_vertices)
-    original_vertices   = np.asarray(
-        o3d.io.read_triangle_mesh(cfg.obj_file).vertices
-    )
+    _, original_vertices, _, _ = load_o3d_mesh_vertices_safe(cfg.obj_file)
 
     joints_path         = cfg.joints_original_path
-    body_parts_path     = cfg.body_parts_joints_path
     segmentation_path   = cfg.template_segmentation
     output_path         = cfg.processed_data          # object_dir/processed_data.json
 
@@ -195,7 +192,6 @@ def main(cfg):
             original_vertices=original_vertices,
             registered_vertices=registered_vertices,
             joints_json_path=joints_path,
-            body_parts_joints_json_path=body_parts_path,
             segmentation_json_path=segmentation_path,
             output_json_path=output_path,
             cross_section_requests=CROSS_SECTION_REQUESTS,

@@ -18,6 +18,8 @@ import numpy as np
 import open3d as o3d
 import torch
 
+from utils_python.utils_mesh import load_o3d_mesh_vertices_safe
+
 
 def apply_inverse_transformation(vertices, transform_params, transform_UI = False):
     """
@@ -280,21 +282,12 @@ def _load_mass_preservation_input_mesh(config):
 
     print(f"Loading mesh file: {config.obj_file}")
     extension = config.obj_file.split('.')[-1].lower()
+    original_mesh, original_vertices, original_faces, original_colors = load_o3d_mesh_vertices_safe(config.obj_file)
 
-    if extension in ['obj', 'ply', 'stl', 'off', 'gltf', 'glb']:
-        original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
-        original_vertices = np.asarray(original_mesh.vertices)
-        original_faces = np.asarray(original_mesh.triangles)
-
-        has_colors = original_mesh.has_vertex_colors()
-        if has_colors:
-            print(f"Original {extension} mesh has vertex colors - these will be preserved")
-            original_colors = np.asarray(original_mesh.vertex_colors)
-        else:
-            print(f"Original {extension} mesh does not have vertex colors")
-            original_colors = None
+    if original_colors is not None:
+        print(f"Original {extension} mesh has vertex colors - these will be preserved")
     else:
-        raise ValueError(f"Unsupported file format: {extension}")
+        print(f"Original {extension} mesh does not have vertex colors; using gray default")
 
     return original_mesh, original_vertices, original_faces, original_colors
 

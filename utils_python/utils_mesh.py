@@ -80,6 +80,107 @@ def open3d_mesh_vertices(mesh):
     return np.asarray(mesh.vertices, dtype=np.float32)
 
 
+def load_o3d_mesh_vertices_safe(file_path):
+    """
+    Load mesh or point cloud data into an Open3D TriangleMesh plus arrays.
+
+    Faces and colors are optional. OBJ vertex-only point clouds are parsed
+    directly because Open3D's triangle loader can reject them.
+    """
+    extension = str(file_path).split('.')[-1].lower()
+    supported = ['obj', 'ply', 'stl', 'off', 'gltf', 'glb']
+    if extension not in supported:
+        raise ValueError(f"Unsupported file format: {extension}")
+
+    original_colors = None
+
+    if extension == 'obj' and not _obj_has_faces(file_path):
+        original_vertices, original_colors = _load_obj_vertices_and_colors(file_path)
+        mesh = o3d.geometry.TriangleMesh()
+        mesh.vertices = o3d.utility.Vector3dVector(original_vertices)
+        original_faces = np.empty((0, 3), dtype=np.int32)
+        if original_colors is not None:
+            mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
+        print("Loaded OBJ as vertex-only point cloud")
+    else:
+        mesh = o3d.io.read_triangle_mesh(file_path)
+        original_vertices = np.asarray(mesh.vertices)
+        original_faces = np.asarray(mesh.triangles)
+
+    if len(original_vertices) == 0 and extension == 'obj':
+        original_vertices, original_colors = _load_obj_vertices_and_colors(file_path)
+        mesh = o3d.geometry.TriangleMesh()
+        mesh.vertices = o3d.utility.Vector3dVector(original_vertices)
+        original_faces = np.empty((0, 3), dtype=np.int32)
+        if original_colors is not None:
+            mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
+        print("Loaded OBJ as vertex-only point cloud")
+    elif len(original_vertices) == 0:
+        point_cloud = o3d.io.read_point_cloud(file_path)
+        original_vertices = np.asarray(point_cloud.points)
+        mesh = o3d.geometry.TriangleMesh()
+        mesh.vertices = o3d.utility.Vector3dVector(original_vertices)
+        original_faces = np.empty((0, 3), dtype=np.int32)
+        if point_cloud.has_colors():
+            original_colors = np.asarray(point_cloud.colors)
+            mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
+            print(f"Loaded {extension} as colored point cloud")
+        elif len(original_vertices) > 0:
+            print(f"Loaded {extension} as colorless point cloud")
+
+    if len(original_vertices) == 0:
+        raise ValueError(
+            f"Could not load vertices from {file_path}. "
+            "File may be empty or unsupported by Open3D."
+        )
+
+    if mesh.has_vertex_colors() and original_colors is None:
+        original_colors = np.asarray(mesh.vertex_colors)
+
+    return mesh, original_vertices, original_faces, original_colors
+
+
+def _obj_has_faces(obj_file):
+    """Return True when OBJ contains face records."""
+    with open(obj_file, "r") as f:
+        for line in f:
+            if line.startswith("f "):
+                return True
+    return False
+
+
+def _load_obj_vertices_and_colors(obj_file):
+    """Load vertex-only OBJ files that Open3D triangle loader may reject."""
+    vertices = []
+    colors = []
+    has_colors = False
+
+    with open(obj_file, "r") as f:
+        for line in f:
+            if not line.startswith("v "):
+                continue
+            values = line.strip().split()
+            if len(values) < 4:
+                continue
+            vertices.append([float(values[1]), float(values[2]), float(values[3])])
+            if len(values) >= 7:
+                colors.append([float(values[4]), float(values[5]), float(values[6])])
+                has_colors = True
+            else:
+                colors.append([0.5, 0.5, 0.5])
+
+    vertices = np.asarray(vertices, dtype=float)
+    if has_colors:
+        colors = np.asarray(colors, dtype=float)
+        if np.max(colors) > 1.0:
+            colors = colors / 255.0
+        colors = np.clip(colors, 0.0, 1.0)
+    else:
+        colors = None
+
+    return vertices, colors
+
+
 def downsample_mesh(file_path, target_num_vertices, output_path=None):
     """
     Downsample a mesh using Open3D to approximately the target number of vertices.
@@ -102,9 +203,7 @@ def downsample_mesh(file_path, target_num_vertices, output_path=None):
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"Input file not found: {file_path}")
 
-    mesh = o3d.io.read_triangle_mesh(file_path, enable_post_processing=False)
-    if mesh.is_empty():
-        raise ValueError(f"Open3D could not load mesh: {file_path}")
+    mesh, _, _, _ = load_o3d_mesh_vertices_safe(file_path)
 
     original_vertices = len(mesh.vertices)
     print(f"Original mesh vertices: {original_vertices}")

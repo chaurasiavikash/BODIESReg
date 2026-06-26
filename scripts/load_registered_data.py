@@ -28,11 +28,10 @@ os.environ.setdefault("BODIESREG_DEVICE", "cpu")
 os.environ.setdefault("BODIESREG_DISABLE_MPS", "1")
 
 import numpy as np
-import open3d as o3d
 import trimesh
 
 from utils_python.utils_config import Config
-from utils_python.utils_mesh import c2c, colors
+from utils_python.utils_mesh import c2c, colors, load_o3d_mesh_vertices_safe
 from utils_python.utils_model import load_body_model, load_body_parameters_pt
 from utils_python.utils_runtime import comp_device
 from utils_python.utils_visualization import (
@@ -119,8 +118,7 @@ def main():
 
     ##-- loading the original mesh
 
-    original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
-    original_vertices = np.asarray(original_mesh.vertices)
+    _, original_vertices, _, _ = load_o3d_mesh_vertices_safe(config.obj_file)
 
     correspondence_indices = np.load(config.correspondence_original_smpl)
     original_registered_vertices = original_vertices[correspondence_indices]  # equivalent to np.load(config.registered_vertices) this is the original low resolution vertices
