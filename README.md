@@ -6,6 +6,7 @@ The code is written for research use. Defaults favor stable runs on laptops and 
 
 ## Table Of Contents
 
+- [Usage](#usage)
 - [Installation](#installation)
 - [Support Data](#support-data)
 - [Pipeline Idea](#pipeline-idea)
@@ -20,15 +21,15 @@ The code is written for research use. Defaults favor stable runs on laptops and 
 - [Citation](#citation)
 - [User Manual](#more-details)
 
-## Who This Is For
+## Usage
 
-Use this repository if you want to:
+BODIESReg supports:
 
-- register human body scans to SMPL-family templates
-- process one scan or a dataset folder
-- inspect registration quality
-- compute body measurements after registration
-- run manual correction when automatic pose estimation fails
+- registration of human body scans to SMPL-family models
+- single-scan and dataset-level processing
+- visual and quantitative assessment of registration accuracy
+- post-registration calculation of body measurements
+- manual correction when automatic pose estimation fails
 
 ## Pipeline Idea
 
@@ -48,26 +49,26 @@ The saved files reflect this design:
 - `transformed_smpl_vertices.npy` stores registered vertices mapped back to original scan frame.
 
 ```mermaid
-flowchart LR
-    A["Input scan"] --> B["Unit to meters"]
-    B --> C["Original-to-SMPL transform"]
-    C --> D["Aligned scan"]
-
-    D --> E{"Mode"}
-    E -->|Auto| F["MediaPipe landmarks"]
-    F --> G["Pose init"]
-    E -->|Manual| H["Vertex aligner"]
-    H --> I["Pose editor"]
-    I --> J["Correspondence selector"]
-
-    G --> K["Full-body fit"]
-    J --> K
-    K --> L["Dense correspondence"]
-    L --> M["Fine tuning"]
-    M --> N["SMPL-frame result"]
-    N --> O["Inverse transforms"]
-    O --> P["Original-frame result"]
-    P --> Q["Saved outputs"]
+flowchart TD
+    A["Input scan mesh"] --> B["Detect unit and convert working copy to meters"]
+    B --> C["Estimate original-to-SMPL transform"]
+    C --> D["Apply transform to scan"]
+    D --> E["Aligned scan in SMPL frame"]
+    E --> F{"Mode"}
+    F -->|Auto| G["Projection images and MediaPipe landmarks"]
+    G --> H["Pose initialization"]
+    F -->|Manual| I["Vertex aligner"]
+    I --> J["Pose editor"]
+    J --> K["Correspondence selector"]
+    H --> L["Step 6 full-body optimization"]
+    K --> L
+    L --> M["Step 7 dense correspondence"]
+    M --> N["Step 8 fine tuning"]
+    N --> O["Registered SMPL in SMPL frame"]
+    O --> P["Apply inverse UI transform if used"]
+    P --> Q["Apply inverse base transform"]
+    Q --> R["Registered body in original scan frame"]
+    R --> S["Save vertices, joints, errors, segmentation"]
 ```
 
 Plain-text fallback:

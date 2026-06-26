@@ -44,3 +44,50 @@
 - Windows test.
 - Add GIFs for vertex aligner, pose editor, and correspondence selector.
 - Add one polished example result folder or expected-output screenshots.
+
+## Next Release Pass
+
+### 1. Finalize current documentation
+
+- Review the vertical pipeline chart and Usage section in `README.md`.
+- Replace the remaining CHI3D link placeholder when the final link is available.
+- Commit the documentation checkpoint.
+
+### 2. Run core regression tests
+
+- Run automatic registration with `colored_data.obj`.
+- Run automatic registration with `colorless_data.obj`.
+- Run manual registration through the vertex aligner, pose editor, and correspondence selector.
+- Verify that saved vertices, joints, correspondences, and errors use the documented coordinate frames and original input units.
+- Run the post-processor and NPY exporter.
+
+### 3. Test supported platforms
+
+- Test macOS with CPU and MPS.
+- Test Linux with CPU and CUDA when available.
+- Test Windows with CPU and CUDA when available.
+- Record the command, Python version, PyTorch version, device, result, and failure details for each test.
+
+### 4. Check repository contents
+
+- Confirm Git tracks only the example meshes and `support_data/pretrained_models/smpl_faces.npy` from restricted support data.
+- Confirm model weights, private datasets, generated results, caches, and `.DS_Store` files remain ignored.
+- Check that README paths match files present in a clean clone.
+
+### 5. Prepare the release candidate
+
+- Run syntax checks across project-owned Python modules.
+- Review license, authorship, citation, and third-party acknowledgments.
+- Add GUI GIFs after functional testing.
+- Create a release tag only after cross-platform checks pass.
+
+### Release acceptance criteria
+
+- Colored and colorless example scans complete registration.
+- Manual GUI sequence remains responsive and contains native GUI crashes within child processes.
+- Saved outputs use the documented coordinate frames and units.
+- Post-processing completes without warnings.
+- A clean clone contains every required example file and no private assets.
+- README instructions work in a clean environment.
+
+Keep the current architecture fixed except for confirmed bugs. Avoid further refactoring before the release candidate.
