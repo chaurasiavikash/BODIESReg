@@ -237,6 +237,7 @@ MODEL_NAME = "smplh"
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
 OBJ_FILE_NAME = "colored_data.obj"
+INPUT_UNIT = "auto"
 GENDER = "neutral"
 MODE = "auto"
 ```
@@ -264,9 +265,12 @@ MODEL_NAME = "smplh"          # "smpl", "smplh", or "smplx"
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
 OBJ_FILE_NAME = "subject01.obj"
+INPUT_UNIT = "auto"           # "auto", "m", "cm", or "mm"
 GENDER = "neutral"
 MODE = "auto"                 # "auto" or "manual"
 ```
+
+`INPUT_UNIT = "auto"` detects meters, centimeters, or millimeters from robust full-body extent. Set the unit explicitly for incomplete scans or when the acquisition unit is known.
 
 Run:
 
@@ -315,6 +319,7 @@ BATCH_PARALLEL = True
 BATCH_WORKERS = None
 BATCH_DEVICE = "cpu"
 BATCH_THREAD_MODE = "safe"
+INPUT_UNIT = "auto"           # "auto", "m", "cm", or "mm"
 BATCH_SKIP_COMPLETED = True
 BATCH_USE_LOCKFILES = True
 ```

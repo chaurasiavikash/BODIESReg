@@ -74,6 +74,7 @@ MODEL_NAME = "smplh"          # "smpl", "smplh", or "smplx"
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
 OBJ_FILE_NAME = "subject01.obj"
+INPUT_UNIT = "auto"           # "auto", "m", "cm", or "mm"
 GENDER = "neutral"
 MODE = "auto"                 # "auto" or "manual"
 ```
@@ -152,7 +153,7 @@ If `CUSTOM_PARAMETERS` is used, tensor shapes are checked against the selected m
 
 ## Step 2: Unit Normalization And Alignment
 
-Raw scan units are often unknown. BODIESReg estimates whether the scan is in meters, centimeters, or millimeters using robust mesh extent. It then converts coordinates to meters.
+Raw scan units are often unknown. BODIESReg estimates whether the scan is in meters, centimeters, or millimeters using the largest robust mesh extent. Extents below `10` are interpreted as meters, extents from `10` up to but excluding `500` as centimeters, and extents of at least `500` as millimeters. These boundaries separate the expected numerical ranges of full-body scans. Set `INPUT_UNIT` to `"m"`, `"cm"`, or `"mm"` when the unit is known or the scan is incomplete.
 
 Unit conversion is applied directly:
 
@@ -161,6 +162,8 @@ vertices_m = vertices_raw * unit_scale_to_meters
 ```
 
 No centroid shift is used for unit conversion. Units and translation must be scaled together.
+
+After conversion, automatic detection checks that the robust scan extent lies between `0.5` and `3.0` meters. Values outside this range stop the run with a message requesting an explicit `INPUT_UNIT`. An explicit unit is always respected, although an implausible extent produces a warning.
 
 After unit conversion, the input mesh is aligned to the SMPL frame. The transform is saved as:
 
@@ -498,6 +501,7 @@ BATCH_PARALLEL = True
 BATCH_WORKERS = None
 BATCH_DEVICE = "cpu"
 BATCH_THREAD_MODE = "safe"
+INPUT_UNIT = "auto"
 BATCH_SKIP_COMPLETED = True
 BATCH_USE_LOCKFILES = True
 ```

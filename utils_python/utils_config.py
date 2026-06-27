@@ -19,7 +19,7 @@ from utils_python.body_model import resolve_body_model_file
 class Config:
     """Configuration class to hold all parameters."""
 
-    def __init__(self, obj_file_name, input_dir, output_dir, gender, model_name):
+    def __init__(self, obj_file_name, input_dir, output_dir, gender, model_name, input_unit="auto"):
         # Base path setup
         project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 
@@ -50,6 +50,7 @@ class Config:
         self.num_dmpls = None if model_name == 'smplx' else 16
         self.subject_gender = gender
         self.model_name = model_name
+        self.input_unit = input_unit
         self.learning_rate = 0.01
         # Build the optimisation parameter list: exclude 'dmpls' for smplx
         _first_stage_params = ['root_orient', 'pose_body', 'betas', 'trans', 'pose_hand']

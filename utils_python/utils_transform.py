@@ -292,35 +292,62 @@ def _load_mass_preservation_input_mesh(config):
     return original_mesh, original_vertices, original_faces, original_colors
 
 
-def detect_mesh_unit_and_scale_to_meters(vertices):
+def detect_mesh_unit_and_scale_to_meters(vertices, input_unit="auto"):
     """
-    Detect common scan units from robust body extent and return conversion to meters.
+    Resolve scan unit and return its conversion factor to meters.
+
+    Automatic detection uses robust full-body extent. Explicit units bypass
+    detection but still report implausible converted extents.
     """
+
+    input_unit = str(input_unit).lower()
+    unit_scales = {"m": 1.0, "cm": 0.01, "mm": 0.001}
+    if input_unit not in ("auto", *unit_scales):
+        raise ValueError(
+            f"Unsupported input unit '{input_unit}'. Use 'auto', 'm', 'cm', or 'mm'."
+        )
 
     robust_min = np.percentile(vertices, 1, axis=0)
     robust_max = np.percentile(vertices, 99, axis=0)
     robust_extent = robust_max - robust_min
     max_extent = float(np.max(robust_extent))
 
-    if max_extent > 100:
+    if input_unit != "auto":
+        detected_unit = input_unit
+    elif max_extent >= 500:
         detected_unit = "mm"
-        unit_scale_to_meters = 0.001
-    elif max_extent > 10:
+    elif max_extent >= 10:
         detected_unit = "cm"
-        unit_scale_to_meters = 0.01
     else:
         detected_unit = "m"
-        unit_scale_to_meters = 1.0
+
+    unit_scale_to_meters = unit_scales[detected_unit]
+    converted_extent = robust_extent * unit_scale_to_meters
+    converted_max_extent = max_extent * unit_scale_to_meters
+
+    if not 0.5 <= converted_max_extent <= 3.0:
+        message = (
+            f"Scan extent becomes {converted_max_extent:.3f} m when interpreted as "
+            f"'{detected_unit}', outside expected full-body range 0.5-3.0 m."
+        )
+        if input_unit == "auto":
+            raise ValueError(
+                f"{message} Set INPUT_UNIT explicitly to 'm', 'cm', or 'mm'."
+            )
+        print(f"WARNING: {message}")
 
     print(f"Detected scan unit: {detected_unit} (scale to meters: {unit_scale_to_meters})")
     print(f"Robust scan extent before unit conversion: {robust_extent}")
+    print(f"Robust scan extent after unit conversion: {converted_extent} m")
     return detected_unit, unit_scale_to_meters
 
 
-def _convert_mass_preservation_mesh_to_meters(original_mesh, original_vertices):
+def _convert_mass_preservation_mesh_to_meters(original_mesh, original_vertices, input_unit="auto"):
     """Convert raw scan coordinates to meters before any alignment math."""
 
-    detected_unit, unit_scale_to_meters = detect_mesh_unit_and_scale_to_meters(original_vertices)
+    detected_unit, unit_scale_to_meters = detect_mesh_unit_and_scale_to_meters(
+        original_vertices, input_unit=input_unit
+    )
     if unit_scale_to_meters != 1.0:
         original_vertices = original_vertices * unit_scale_to_meters
         original_mesh.vertices = o3d.utility.Vector3dVector(original_vertices)
@@ -402,7 +429,7 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, 
     original_mesh, original_vertices, original_faces, original_colors = _load_mass_preservation_input_mesh(config)
     raw_original_vertices = original_vertices.copy()
     original_mesh, original_vertices, detected_unit, unit_scale_to_meters = _convert_mass_preservation_mesh_to_meters(
-        original_mesh, original_vertices
+        original_mesh, original_vertices, input_unit=config.input_unit
     )
 
     downsampled_for_alignment = _downsample_mass_preservation_alignment_vertices(
@@ -460,7 +487,7 @@ def load_and_apply_transformation(config, smpl_vertices, custom_transformation, 
     original_mesh, original_vertices, original_faces, original_colors = _load_mass_preservation_input_mesh(config)
     raw_original_vertices = original_vertices.copy()
     original_mesh, original_vertices, detected_unit, unit_scale_to_meters = _convert_mass_preservation_mesh_to_meters(
-        original_mesh, original_vertices
+        original_mesh, original_vertices, input_unit=config.input_unit
     )
 
     transform_params = load_transformation_json(custom_transformation)

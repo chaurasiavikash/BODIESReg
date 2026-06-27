@@ -49,7 +49,12 @@ OUTPUT_DIR = "./results/"
 #   OBJ_FILE_NAME = "subject01.obj"
 # Leave empty to process every non-hidden file in INPUT_DIR sequentially:
 #   OBJ_FILE_NAME = ""
-OBJ_FILE_NAME = "s04_Grab_3_person1_frame0.obj"
+OBJ_FILE_NAME = "colored_data.obj"
+
+# Input scan coordinate unit.
+# Use "auto" to infer meters, centimeters, or millimeters from robust body extent.
+# Set "m", "cm", or "mm" to override automatic detection.
+INPUT_UNIT = "auto"
 
 # Body model gender.
 # Must match available model folder under support_data/body_models.
@@ -120,7 +125,8 @@ config = Config(
         input_dir=INPUT_DIR,
         output_dir=OUTPUT_DIR,
         gender=GENDER,
-        model_name=MODEL_NAME
+        model_name=MODEL_NAME,
+        input_unit=INPUT_UNIT,
     ) 
 def main(config):
     """Run one registration job from the user configuration above."""
@@ -153,7 +159,8 @@ if __name__ == "__main__":
                 input_dir=INPUT_DIR,
                 output_dir=OUTPUT_DIR,
                 gender=GENDER,
-                model_name=MODEL_NAME
+                model_name=MODEL_NAME,
+                input_unit=INPUT_UNIT,
             )
             main(config)
     else:
@@ -162,6 +169,7 @@ if __name__ == "__main__":
             input_dir=INPUT_DIR,
             output_dir=OUTPUT_DIR,
             gender=GENDER,
-            model_name=MODEL_NAME
+            model_name=MODEL_NAME,
+            input_unit=INPUT_UNIT,
         )
         main(config)

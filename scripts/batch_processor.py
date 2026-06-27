@@ -35,6 +35,7 @@ MODEL_NAME = "smplh"          # Options: "smpl", "smplh", "smplx"
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
 OBJ_FILE_NAME = ""            # Empty string processes all non-hidden files in INPUT_DIR.
+INPUT_UNIT = "auto"           # "auto", "m", "cm", or "mm".
 GENDER = "neutral"            # Options depend on available body model folders.
 MODE = "auto"                 # "auto" or "manual". Manual GUI mode is forced to sequential.
 
@@ -255,6 +256,7 @@ def run_pipeline_for_file(file_name):
         output_dir=OUTPUT_DIR,
         gender=GENDER,
         model_name=MODEL_NAME,
+        input_unit=INPUT_UNIT,
     )
 
     run_pipeline(
@@ -347,6 +349,7 @@ def write_batch_summary(results):
 
 def run_batch():
     """Run configured batch, optionally in parallel, with duplicate-work protection."""
+    batch_start_seconds = time.perf_counter()
     files = collect_input_files()
     if not files:
         raise ValueError(f"No input files found in {INPUT_DIR}")
@@ -371,7 +374,8 @@ def run_batch():
             result = run_one_mesh(file_name)
             results.append(result)
             log_note = f", see log: {result['log_path']}" if result["status"] == "failed" and result["log_path"] else ""
-            print(f"[{result['status']}] {file_name}{log_note}")
+            runtime_note = f" ({result['runtime_seconds']:.2f} s)" if result["status"] in ("done", "failed") else ""
+            print(f"[{result['status']}] {file_name}{runtime_note}{log_note}")
             if result["status"] == "failed" and not BATCH_CONTINUE_ON_ERROR:
                 break
     else:
@@ -383,7 +387,8 @@ def run_batch():
                 file_name = result["file"]
                 status = result["status"]
                 log_note = f", see log: {result['log_path']}" if status == "failed" and result["log_path"] else ""
-                print(f"[{status}] {file_name}{log_note}")
+                runtime_note = f" ({result['runtime_seconds']:.2f} s)" if status in ("done", "failed") else ""
+                print(f"[{status}] {file_name}{runtime_note}{log_note}")
                 if status == "failed" and not BATCH_CONTINUE_ON_ERROR:
                     break
 
@@ -393,6 +398,8 @@ def run_batch():
     successes = sum(1 for result in results if result["status"] == "done")
     skipped_done = sum(1 for result in results if result["status"] == "skipped_done")
     skipped_locked = sum(1 for result in results if result["status"] == "skipped_locked")
+    successful_runtimes = [result["runtime_seconds"] for result in results if result["status"] == "done"]
+    total_runtime = time.perf_counter() - batch_start_seconds
 
     print("################################")
     print("Batch summary")
@@ -401,6 +408,9 @@ def run_batch():
     print(f"Skipped already done: {skipped_done}")
     print(f"Skipped locked: {skipped_locked}")
     print(f"Failed: {len(failures)}")
+    print(f"Total batch time: {total_runtime:.2f} s")
+    if successful_runtimes:
+        print(f"Average time per successful case: {sum(successful_runtimes) / len(successful_runtimes):.2f} s")
     print(f"Summary CSV: {batch_summary_path()}")
 
     if failures:
