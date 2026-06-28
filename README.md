@@ -559,7 +559,7 @@ BODIESREG_DEVICE=cpu BODIESREG_DISABLE_MPS=1 python scripts/main.py
 
 See [docs/user_manual.md](docs/user_manual.md) for pipeline steps, settings, output files, and batch behavior.
 
-## Authorship And Project Context
+
 
 BODIESReg was developed by Vikash Chaurasia as part of a research collaboration with BODIESLab.
 
@@ -573,8 +573,8 @@ BODIESReg was developed by Vikash Chaurasia as part of a research collaboration 
 BODIESReg uses ideas and software from several projects. Please follow their license and citation requirements.
 
 - SMPL, SMPL-H, and SMPL-X body models
-- VPoser -[https://github.com/nghorbani/human_body_prior]
-- Close Human Interaction 3D (CHI3D): `[https://ci3d.imar.ro]`
+- [VPoser](https://github.com/nghorbani/human_body_prior)
+- [Close Human Interaction 3D (CHI3D)](https://ci3d.imar.ro) 
 - MediaPipe 
 - Open3D
 - PyTorch
@@ -594,15 +594,14 @@ See [docs/user_manual.md](docs/user_manual.md#chi3d-smpl-x-extractor) for setup 
 
 If you use BODIESReg in a publication, please cite the associated manuscript and the body models used in your work.
 
-Manuscript citation placeholder:
+The manuscript is in preparation for submission to *Computers in Biology and Medicine*. Until publication details are available, use:
 
 ```bibtex
-@article{chaurasia_bodiesreg_2026,
-  author = {Chaurasia, Vikash},
-  title = {BODIESReg: [manuscript title]},
-  journal = {[journal]},
+@unpublished{chaurasia_bodiesreg_2026,
+  author = {Chaurasia, Vikash and {Cueto Fernandez}, Judit and Prendergast, Micah and van der Kruk, Eline},
+  title = {{BODIESReg}: An open-source pipeline for registering 3D body scans using pose-aligned initialization},
   year = {2026},
-  doi = {[doi]}
+  note = {Manuscript in preparation for submission to Computers in Biology and Medicine}
 }
 ``` 
 
