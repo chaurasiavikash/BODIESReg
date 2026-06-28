@@ -18,7 +18,7 @@ The code is written for research use. Defaults favor stable runs on laptops and 
 - [Create A Custom Pose](#create-a-custom-pose)
 - [Runtime Settings](#runtime-settings)
 - [Troubleshooting](#troubleshooting)
-- [Authorship And Project Context](#authorship-and-project-context)
+- [Contact](#contact)
 - [Citation](#citation)
 - [User Manual](#more-details)
 
@@ -559,13 +559,14 @@ BODIESREG_DEVICE=cpu BODIESREG_DISABLE_MPS=1 python scripts/main.py
 
 See [docs/user_manual.md](docs/user_manual.md) for pipeline steps, settings, output files, and batch behavior.
 
+## Contact
 
+BODIESReg was developed by Vikash Chaurasia in collaboration with BODIESLab.
 
-BODIESReg was developed by Vikash Chaurasia as part of a research collaboration with BODIESLab.
+For questions about the code, contact Vikash Chaurasia at `chaurasiavik@gmail.com`.
 
-- Author: Vikash Chaurasia
-- Personal website : https://chaurasiavikash.github.io/
-- BODIES Lab website : https://bodieslab.com/
+- Personal website: https://chaurasiavikash.github.io/
+- BODIESLab website: https://bodieslab.com/
 
 
 ## Acknowledgments
