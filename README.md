@@ -173,7 +173,7 @@ Model files are not redistributed with this repository. Download them from the o
 
 Required external files:
 
-- **SMPL Models**: [Download here](https://smpl.is.tue.mpg.de/download.php)
+- **SMPL and DMPLS Models**: [Download here](https://smpl.is.tue.mpg.de/download.php)
 - **SMPL-H Models**: [Download here](https://mano.is.tue.mpg.de/download.php)
 - **SMPL-X Models**: [Download here](https://smpl-x.is.tue.mpg.de/download.php)
 - **VPoser**: [Download here](https://smpl-x.is.tue.mpg.de/download.php)
@@ -212,7 +212,7 @@ support_data/
 |   `-- smplx_vert_segmentation.json
 |-- pretrained_models/
 |   |-- pose_landmarker_heavy.task
-|   `-- amass_sample.npz
+|   `-- dmpl_sample.npz
 `-- vposer_v2_05/
     |-- V02_05.yaml
     `-- snapshots/
@@ -523,11 +523,10 @@ BODIESReg was developed by Vikash Chaurasia as part of a research collaboration 
 
 BODIESReg uses ideas and software from several projects. Please follow their license and citation requirements.
 
-- SMPL, SMPL-H, and SMPL-X body models from the Michael J. Black research group and collaborators
-- VPoser
-- AMASS
-- Close Human Interaction 3D (CHI3D): `[CHI3D link placeholder]`
-- MediaPipe
+- SMPL, SMPL-H, and SMPL-X body models
+- VPoser -[https://github.com/nghorbani/human_body_prior]
+- Close Human Interaction 3D (CHI3D): `[https://ci3d.imar.ro]`
+- MediaPipe 
 - Open3D
 - PyTorch
 

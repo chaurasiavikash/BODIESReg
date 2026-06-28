@@ -137,7 +137,7 @@ support_data/
 |           `-- model.npz
 |-- pretrained_models/
 |   |-- pose_landmarker_heavy.task
-|   `-- amass_sample.npz
+|   `-- dmpl_sample.npz
 `-- vposer_v2_05/
     |-- V02_05.yaml
     `-- snapshots/
@@ -146,7 +146,7 @@ support_data/
 
 Initial parameters come from one of two places:
 
-1. default AMASS/sample parameters in `support_data/pretrained_models/`
+1. default AMASS parameters in `support_data/pretrained_models/dmpl_sample.npz`
 2. user-provided `CUSTOM_PARAMETERS`
 
 If `CUSTOM_PARAMETERS` is used, tensor shapes are checked against the selected model before calling the body model. This catches common errors such as loading SMPL-H parameters with an SMPL-X model.
