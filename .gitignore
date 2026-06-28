@@ -105,3 +105,8 @@ third_party/*
 !support_data/pretrained_models/
 !support_data/pretrained_models/smpl_faces.npy
 !support_data/pretrained_models/dmpl_sample.npz
+!support_data/json_files/
+!support_data/json_files/smpl_part_colors.json
+!support_data/json_files/smpl_vert_segmentation.json
+!support_data/json_files/smplx_part_colors.json
+!support_data/json_files/smplx_vert_segmentation.json
