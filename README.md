@@ -93,22 +93,34 @@ For scanner batches, the saved transform can be reused when scans share a simila
 
 ```text
 BODIESReg/
+|-- README.md                     # installation and quickstart
+|-- environment.yml              # optional Conda environment
+|-- requirements.txt             # pip dependencies except PyTorch
 |-- data/                         # example input meshes
 |-- results/                      # output folders, one per input mesh
 |-- scripts/
 |   |-- main.py                   # single scan or simple sequential batch
 |   |-- batch_processor.py        # restartable parallel batch processing
 |   |-- load_registered_data.py   # visualize saved registration outputs
-|   `-- post_processor.py         # body measurements after registration
+|   |-- pipeline_runner.py        # registration pipeline steps
+|   |-- post_processor.py         # body measurements after registration
+|   `-- smoke_vertex_aligner.py   # standalone vertex-aligner smoke test
 |-- error_analysis/
-|   `-- categorized_segment_analysis.py
+|   `-- error_analysis.py         # per-segment registration errors
 |-- extra/
-|   `-- create_new_pose.py        # create and save a custom SMPL-family pose
+|   |-- blender_results.py        # inspect registration in Blender
+|   |-- chi3d_smplx_extractor.py  # convert CHI3D SMPL-X JSON data
+|   |-- create_new_pose.py        # create a custom SMPL-family pose
+|   |-- mesh_upsampler.py         # increase triangle-mesh resolution
+|   |-- npy_exporter.py           # export NPY vertices to mesh formats
+|   |-- repose.py                 # transfer pose between registrations
+|   `-- reshape.py                # transfer shape between registrations
 |-- support_data/
 |   |-- body_models/              # SMPL, SMPL-H, SMPL-X files, user supplied
-|   |-- json_files/               # segmentation and joint mapping files
+|   |-- json_files/               # segmentation and display-color files
 |   |-- pretrained_models/        # default parameters and MediaPipe model
 |   `-- vposer_v2_05/             # VPoser model files
+|-- third_party/                  # user-downloaded upstream source files
 |-- utils_python/                 # pipeline implementation
 `-- docs/
     `-- user_manual.md            # detailed pipeline notes
@@ -181,10 +193,44 @@ Required external files:
 
 More information on MediaPipe can be explored here : [MediaPipe](https://developers.google.com/edge/mediapipe/solutions/guide)
 
-Provided by this repository:
+### Human Body Prior Source Files
+
+BODIESReg does not redistribute source files from
+[nghorbani/human_body_prior](https://github.com/nghorbani/human_body_prior).
+Review and accept the upstream license, then obtain these files directly from
+the original repository:
+
+```text
+body_model.py
+ik_engine.py
+lbs.py
+omni_tools.py
+rotation_tools.py
+tgm_conversion.py
+```
+
+Place them under:
+
+```text
+third_party/
+|-- body_model.py
+|-- ik_engine.py
+|-- lbs.py
+|-- omni_tools.py
+|-- rotation_tools.py
+`-- tgm_conversion.py
+```
+
+Keep upstream copyright and license notices unchanged.
+
+Required project support files:
 
 - `support_data/json_files/smpl_vert_segmentation.json`
 - `support_data/json_files/smplx_vert_segmentation.json`
+- `support_data/json_files/smpl_part_colors.json`
+- `support_data/json_files/smplx_part_colors.json`
+- `support_data/pretrained_models/dmpl_sample.npz`
+- `support_data/pretrained_models/smpl_faces.npy`
 
 Expected folder pattern:
 
@@ -208,11 +254,14 @@ support_data/
 |       `-- neutral/
 |           `-- model.npz
 |-- json_files/
+|   |-- smpl_part_colors.json
 |   |-- smpl_vert_segmentation.json
+|   |-- smplx_part_colors.json
 |   `-- smplx_vert_segmentation.json
 |-- pretrained_models/
+|   |-- dmpl_sample.npz
 |   |-- pose_landmarker_heavy.task
-|   `-- dmpl_sample.npz
+|   `-- smpl_faces.npy
 `-- vposer_v2_05/
     |-- V02_05.yaml
     `-- snapshots/
@@ -375,7 +424,7 @@ Available measurements:
 For per-segment registration error analysis:
 
 ```bash
-python error_analysis/categorized_segment_analysis.py
+python error_analysis/error_analysis.py
 ```
 
 This writes CSV, Markdown, and LaTeX-ready segment error summaries.

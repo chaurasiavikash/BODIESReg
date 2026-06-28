@@ -92,9 +92,16 @@ debug/
 .pycache_tmp/
 QUALITY_ROADMAP.md
 graphify-out/
+/Trash/
+/trash/
+
+# User-downloaded third-party source files
+third_party/*
+!third_party/.gitkeep
 
 # Small example data shipped for quickstart
 !data/colored_data.obj
 !data/colorless_data.obj
 !support_data/pretrained_models/
 !support_data/pretrained_models/smpl_faces.npy
+!support_data/pretrained_models/dmpl_sample.npz

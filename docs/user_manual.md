@@ -56,7 +56,7 @@ python scripts/post_processor.py
 Compute per-segment errors:
 
 ```bash
-python error_analysis/categorized_segment_analysis.py
+python error_analysis/error_analysis.py
 ```
 
 Create a custom pose:
@@ -136,8 +136,14 @@ support_data/
 |       `-- neutral/
 |           `-- model.npz
 |-- pretrained_models/
+|   |-- dmpl_sample.npz
 |   |-- pose_landmarker_heavy.task
-|   `-- dmpl_sample.npz
+|   `-- smpl_faces.npy
+|-- json_files/
+|   |-- smpl_part_colors.json
+|   |-- smpl_vert_segmentation.json
+|   |-- smplx_part_colors.json
+|   `-- smplx_vert_segmentation.json
 `-- vposer_v2_05/
     |-- V02_05.yaml
     `-- snapshots/
@@ -627,7 +633,7 @@ Cross-section requests are set in `CROSS_SECTION_REQUESTS`. Use relative positio
 Run:
 
 ```bash
-python error_analysis/categorized_segment_analysis.py
+python error_analysis/error_analysis.py
 ```
 
 Set:
@@ -665,13 +671,15 @@ support_data/json_files/smplx_vert_segmentation.json
 
 ## Extra Tools
 
-The `extra/` folder contains small utilities for inspecting and reusing registration results. These scripts are optional. They assume registration results already exist under `results/<mesh_name>/`.
+The `extra/` folder contains optional utilities for preparing meshes, creating poses, exporting data, and reusing registration results.
 
 ```text
 extra/
 |-- blender_results.py  # Blender overlay of original scan and registered SMPL
 |-- chi3d_smplx_extractor.py  # CHI3D SMPL-X JSON to colored point clouds
 |-- create_new_pose.py  # create and save a custom SMPL-family pose
+|-- mesh_upsampler.py   # increase triangle-mesh resolution
+|-- npy_exporter.py     # export NPY vertices to OBJ, PLY, or STL
 |-- repose.py           # copy pose from one registration to another
 `-- reshape.py          # copy shape from one registration to another
 ```
@@ -774,6 +782,43 @@ WRITE_FACES = True
 ```
 
 only when mesh faces are needed for another viewer.
+
+### Mesh Upsampler
+
+Run:
+
+```bash
+python extra/mesh_upsampler.py
+```
+
+Use this script to increase triangle-mesh density through midpoint subdivision. Edit:
+
+```python
+INPUT_MESH_PATH = "./data/low_resolution.obj"
+OUTPUT_OBJ_PATH = "./data/high_resolution.obj"
+TARGET_VERTICES = 10000
+```
+
+The input must contain triangle faces. Subdivision adds vertices on the existing surface but cannot recover missing geometric detail. Open3D may return a vertex count close to, rather than exactly equal to, the requested count.
+
+### NPY Exporter
+
+Run:
+
+```bash
+python extra/npy_exporter.py
+```
+
+Use this script to export an `(N, 3)` NumPy vertex array to OBJ, PLY, or STL:
+
+```python
+INPUT_NPY_PATH = "./results/subject01/transformed_smpl_vertices.npy"
+OUTPUT_PATH = "./data/subject01.obj"
+OUTPUT_FORMAT = "obj"
+FACES_NPY_PATH = "./support_data/pretrained_models/smpl_faces.npy"
+```
+
+OBJ and PLY can store vertices without faces. STL requires `FACES_NPY_PATH`. Faces are also optional for OBJ and PLY mesh output.
 
 ### Repose
 

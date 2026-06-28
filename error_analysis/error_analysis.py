@@ -10,7 +10,7 @@
 Per-segment registration error analysis.
 
 Edit USER CONFIGURATION, then run:
-    python error_analysis/categorized_segment_analysis.py
+    python error_analysis/error_analysis.py
 
 Use OBJ_FILE_NAME for one scan, or leave empty to aggregate all mesh files in INPUT_DIR.
 """
