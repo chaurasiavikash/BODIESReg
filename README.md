@@ -15,6 +15,7 @@ The code is written for research use. Defaults favor stable runs on laptops and 
 - [Register A Dataset Folder](#register-a-dataset-folder)
 - [Visualize Saved Registration](#visualize-saved-registration)
 - [Post-Processing](#post-processing)
+- [Create A Custom Pose](#create-a-custom-pose)
 - [Runtime Settings](#runtime-settings)
 - [Troubleshooting](#troubleshooting)
 - [Authorship And Project Context](#authorship-and-project-context)
@@ -101,6 +102,8 @@ BODIESReg/
 |   `-- post_processor.py         # body measurements after registration
 |-- error_analysis/
 |   `-- categorized_segment_analysis.py
+|-- extra/
+|   `-- create_new_pose.py        # create and save a custom SMPL-family pose
 |-- support_data/
 |   |-- body_models/              # SMPL, SMPL-H, SMPL-X files, user supplied
 |   |-- json_files/               # segmentation and joint mapping files
@@ -376,6 +379,18 @@ python error_analysis/categorized_segment_analysis.py
 ```
 
 This writes CSV, Markdown, and LaTeX-ready segment error summaries.
+
+## Create A Custom Pose
+
+Edit `extra/create_new_pose.py`, then run:
+
+```bash
+python extra/create_new_pose.py
+```
+
+This opens the pose editor on a default SMPL-family template and saves the
+edited pose parameters and mesh. See [Create A Custom Pose](docs/user_manual.md#create-a-custom-pose)
+for configuration and output details.
 
 ## Runtime Settings
 

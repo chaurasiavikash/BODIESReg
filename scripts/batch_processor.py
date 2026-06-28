@@ -32,7 +32,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 # -----------------------------------------------------------------------------
 
 MODEL_NAME = "smplh"          # Options: "smpl", "smplh", "smplx"
-INPUT_DIR = "./data/"
+INPUT_DIR = "./data/chi3d"
 OUTPUT_DIR = "./results/"
 OBJ_FILE_NAME = ""            # Empty string processes all non-hidden files in INPUT_DIR.
 INPUT_UNIT = "auto"           # "auto", "m", "cm", or "mm".

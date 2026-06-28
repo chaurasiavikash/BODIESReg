@@ -62,7 +62,7 @@ python error_analysis/categorized_segment_analysis.py
 Create a custom pose:
 
 ```bash
-python scripts/create_new_pose.py
+python extra/create_new_pose.py
 ```
 
 ## Core Settings In `scripts/main.py`
@@ -536,7 +536,7 @@ If a file fails, first open its log. The log usually tells whether the problem w
 Run:
 
 ```bash
-python scripts/create_new_pose.py
+python extra/create_new_pose.py
 ```
 
 This script opens the pose editor on a default SMPL-family template. The user drags joints manually, then the script optimizes body parameters to match the edited joint locations.
@@ -671,6 +671,7 @@ The `extra/` folder contains small utilities for inspecting and reusing registra
 extra/
 |-- blender_results.py  # Blender overlay of original scan and registered SMPL
 |-- chi3d_smplx_extractor.py  # CHI3D SMPL-X JSON to colored point clouds
+|-- create_new_pose.py  # create and save a custom SMPL-family pose
 |-- repose.py           # copy pose from one registration to another
 `-- reshape.py          # copy shape from one registration to another
 ```

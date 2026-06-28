@@ -49,7 +49,7 @@ OUTPUT_DIR = "./results/"
 #   OBJ_FILE_NAME = "subject01.obj"
 # Leave empty to process every non-hidden file in INPUT_DIR sequentially:
 #   OBJ_FILE_NAME = ""
-OBJ_FILE_NAME = ""
+OBJ_FILE_NAME = "custom_pose_upsampled.obj"
 
 # Input scan coordinate unit.
 # Use "auto" to infer meters, centimeters, or millimeters from robust body extent.
@@ -64,7 +64,7 @@ GENDER = "female"
 # Registration mode.
 #   "auto"   - projection-based automatic pose estimate, no GUI selection
 #   "manual" - GUI vertex aligner, pose editor, and correspondence selector
-MODE = "auto"
+MODE = "manual"
 
 # Show intermediate point-cloud visualizations and extra progress output.
 VERBOSE =  False

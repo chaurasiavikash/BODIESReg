@@ -181,6 +181,47 @@ def _load_obj_vertices_and_colors(obj_file):
     return vertices, colors
 
 
+def upsample_triangle_mesh(mesh, target_num_vertices):
+    """Increase triangle-mesh density to approximately the target vertex count."""
+    if not mesh.has_vertices():
+        raise ValueError("Input mesh contains no vertices.")
+    if not mesh.has_triangles():
+        raise ValueError(
+            "Input contains no triangle faces. Surface subdivision requires a mesh, not a point cloud."
+        )
+
+    target_num_vertices = int(target_num_vertices)
+    current_vertices = len(mesh.vertices)
+
+    if target_num_vertices <= 0:
+        raise ValueError("Target vertex count must be greater than zero.")
+    if target_num_vertices < current_vertices:
+        raise ValueError(
+            f"Target vertex count ({target_num_vertices}) is below input count ({current_vertices})."
+        )
+
+    mesh.remove_duplicated_vertices()
+    mesh.remove_duplicated_triangles()
+    mesh.remove_degenerate_triangles()
+    mesh.remove_unreferenced_vertices()
+
+    while len(mesh.vertices) < target_num_vertices:
+        mesh = mesh.subdivide_midpoint(number_of_iterations=1)
+
+    # Subdivision grows in discrete levels. Decimation brings an oversampled
+    # level close to the requested vertex count.
+    if len(mesh.vertices) > target_num_vertices:
+        triangle_ratio = len(mesh.triangles) / len(mesh.vertices)
+        target_triangles = max(4, round(target_num_vertices * triangle_ratio))
+        mesh = mesh.simplify_quadric_decimation(target_triangles)
+
+    mesh.remove_degenerate_triangles()
+    mesh.remove_duplicated_triangles()
+    mesh.remove_unreferenced_vertices()
+    mesh.compute_vertex_normals()
+    return mesh
+
+
 def downsample_mesh(file_path, target_num_vertices, output_path=None):
     """
     Downsample a mesh using Open3D to approximately the target number of vertices.

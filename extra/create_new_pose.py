@@ -13,7 +13,7 @@ Loads a default body model, opens the joint editor, optimizes SMPL parameters to
 the edited joints, and saves the resulting parameters and mesh.
 
 Run:
-    python scripts/create_new_pose.py
+    python extra/create_new_pose.py
 """
 
 import os
@@ -47,7 +47,7 @@ from utils_python.utils_pose_editor import create_smpl_dictionary, edit_smpl_joi
 MODEL_NAME = 'smpl'  # Options: 'smpl', 'smplx', 'smplh'
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
-OBJ_FILE_NAME = "s04_HoldingHands_3_person1_frame0.obj"
+OBJ_FILE_NAME = "custom1.obj"
 GENDER = "neutral"
 
 SAVE_NAME = "custom_pose"
