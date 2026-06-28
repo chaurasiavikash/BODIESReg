@@ -26,6 +26,18 @@ os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 import numpy as np
 
 
+def _write_pickle_atomic(output_path, value):
+    """Publish GUI output only after the complete pickle is on disk."""
+    temporary_path = f"{output_path}.{os.getpid()}.tmp"
+    try:
+        with open(temporary_path, "wb") as f:
+            pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(temporary_path, output_path)
+    finally:
+        if os.path.exists(temporary_path):
+            os.unlink(temporary_path)
+
+
 def _run_vertex_aligner(input_path, output_path):
     from utils_python.utils_aligner import VertexAlignerGUI, cleanup_gui_resources
 
@@ -34,21 +46,29 @@ def _run_vertex_aligner(input_path, output_path):
     if np.isnan(downsample_voxel):
         downsample_voxel = None
 
+    output_written = False
+
+    def save_result(working_vertices, transformation):
+        nonlocal output_written
+        if output_written:
+            return
+        _write_pickle_atomic(output_path, {
+            "working_vertices": working_vertices,
+            "transformation": transformation,
+        })
+        output_written = True
+
     aligner = VertexAlignerGUI(
         data["source_vertices"],
         data["target_vertices"],
         downsample_voxel=downsample_voxel,
+        on_complete=save_result,
     )
     try:
         working_vertices, transformation = aligner.run()
+        save_result(working_vertices, transformation)
     finally:
         cleanup_gui_resources("vertex aligner worker", sleep_seconds=0.1)
-
-    with open(output_path, "wb") as f:
-        pickle.dump({
-            "working_vertices": working_vertices,
-            "transformation": transformation,
-        }, f, protocol=pickle.HIGHEST_PROTOCOL)
 
 
 def _run_pose_editor(input_path, output_path):
@@ -62,8 +82,7 @@ def _run_pose_editor(input_path, output_path):
         smpl_landmarks=data["smpl_landmarks"],
     )
 
-    with open(output_path, "wb") as f:
-        pickle.dump({"edited_landmarks": edited_landmarks}, f, protocol=pickle.HIGHEST_PROTOCOL)
+    _write_pickle_atomic(output_path, {"edited_landmarks": edited_landmarks})
 
 
 def _run_correspondence_selector(input_path, output_path):
@@ -73,8 +92,7 @@ def _run_correspondence_selector(input_path, output_path):
     selector = CorrespondenceSelector(data["aligned_input_vertices"], data["smpl_vertices"])
     correspondences = selector.run()
 
-    with open(output_path, "wb") as f:
-        pickle.dump({"correspondences": correspondences}, f, protocol=pickle.HIGHEST_PROTOCOL)
+    _write_pickle_atomic(output_path, {"correspondences": correspondences})
 
 
 def main():

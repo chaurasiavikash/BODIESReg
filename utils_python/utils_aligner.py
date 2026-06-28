@@ -72,7 +72,8 @@ def run_vertex_aligner_subprocess(source_vertices, target_vertices, downsample_v
 class VertexAlignerGUI:
     """Single-window Open3D aligner for manual scan-to-template correction."""
 
-    def __init__(self, source_vertices, target_vertices, downsample_voxel=None):
+    def __init__(self, source_vertices, target_vertices, downsample_voxel=None,
+                 on_complete=None):
         """
         Single-window Open3D GUI for manually aligning two vertex sets.
 
@@ -92,6 +93,8 @@ class VertexAlignerGUI:
         self.rotation = [0.0, 0.0, 0.0]
         self.scale = 1.0
         self.downsample_voxel = downsample_voxel
+        self._on_complete_callback = on_complete
+        self._completion_emitted = False
         self._closed = False
         self._geometry_ready = False
 
@@ -383,13 +386,42 @@ class VertexAlignerGUI:
         self.status_label.text = "Status: Reset to original"
 
     def apply_transformation(self):
+        self._emit_completion()
         self.close()
 
     def _on_close(self):
+        if self._closed:
+            return True
+
+        self._emit_completion()
         self._closed = True
         self._release_scene()
+        # On Linux, closing the last Open3D window does not reliably stop the
+        # application event loop. The caller is waiting for this GUI process,
+        # so explicitly quit just as the Apply-button path does.
+        try:
+            self.app.quit()
+        except Exception:
+            pass
         gc.collect()
         return True
+
+    def _current_transformation(self):
+        return {
+            'translation': list(self.translation),
+            'rotation': list(self.rotation),
+            'scale': self.scale,
+        }
+
+    def _emit_completion(self):
+        """Persist the result before asking Open3D's native event loop to exit."""
+        if self._completion_emitted or self._on_complete_callback is None:
+            return
+        self._on_complete_callback(
+            np.copy(self.working_vertices),
+            self._current_transformation(),
+        )
+        self._completion_emitted = True
 
     def _release_scene(self):
         try:
@@ -426,9 +458,4 @@ class VertexAlignerGUI:
             self._release_scene()
             gc.collect()
 
-        transformation = {
-            'translation': self.translation,
-            'rotation': self.rotation,
-            'scale': self.scale
-        }
-        return self.working_vertices, transformation
+        return self.working_vertices, self._current_transformation()

@@ -41,7 +41,7 @@ MODEL_NAME = 'smplh'
 # Input/output folders.
 # INPUT_DIR should contain mesh files such as .obj, .ply, .stl, .off, .gltf, or .glb.
 # OUTPUT_DIR receives one result folder per scan, named from mesh filename.
-INPUT_DIR = "./data/"
+INPUT_DIR = "./data/bodies/"
 OUTPUT_DIR = "./results/"
 
 # Scan filename inside INPUT_DIR.
@@ -49,7 +49,7 @@ OUTPUT_DIR = "./results/"
 #   OBJ_FILE_NAME = "subject01.obj"
 # Leave empty to process every non-hidden file in INPUT_DIR sequentially:
 #   OBJ_FILE_NAME = ""
-OBJ_FILE_NAME = "colored_data.obj"
+OBJ_FILE_NAME = ""
 
 # Input scan coordinate unit.
 # Use "auto" to infer meters, centimeters, or millimeters from robust body extent.
@@ -67,7 +67,7 @@ GENDER = "female"
 MODE = "auto"
 
 # Show intermediate point-cloud visualizations and extra progress output.
-VERBOSE =  True
+VERBOSE =  False
 
 # Step 6 optimizer budget.
 # NUM_ITERATIONS is total Step 6 iterations.
@@ -75,8 +75,8 @@ VERBOSE =  True
 # Remaining iterations use LBFGS:
 #   LBFGS iterations = max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS)
 # For Adam-only behavior, set NUM_ADAM_ITERATIONS = NUM_ITERATIONS.
-NUM_ITERATIONS =  50
-NUM_ADAM_ITERATIONS = 10
+NUM_ITERATIONS =  2000
+NUM_ADAM_ITERATIONS = 100
 
 # Step 8 dense-correspondence fine-tuning iterations.
 # Increase for final publication-quality polish. Decrease for quick tests.
@@ -99,7 +99,7 @@ CUSTOM_PARAMETERS =   None#"./results/s03_Kick_17_person0_frame0/parameters.pt"
 #   CUSTOM_TRANSFORMATION = None
 # Use path to a saved transformation.json for fast batch processing when scans share coordinate system:
 #   CUSTOM_TRANSFORMATION = "./results/example/transformation.json"
-CUSTOM_TRANSFORMATION = None#"./results/s03_Kick_17_person0_frame0/transformation.json"
+CUSTOM_TRANSFORMATION = "./results/3DScan_002_01_mesh_open/transformation.json"#"./results/s03_Kick_17_person0_frame0/transformation.json"
 
 # Optional saved UI transform from manual vertex aligner.
 # Use None if no manual UI transform should be reused.
@@ -114,6 +114,8 @@ if MODE == "manual" and "BODIESREG_DEVICE" not in os.environ:
 
 from utils_python.utils_config import Config
 
+import time
+start_time = time.time()
 
 try:
     from .pipeline_runner import run_pipeline
@@ -173,3 +175,6 @@ if __name__ == "__main__":
             input_unit=INPUT_UNIT,
         )
         main(config)
+
+    end_time = time.time()
+    print(f"Total execution time: {end_time - start_time:.2f} seconds")

@@ -15,6 +15,7 @@ import pickle
 import subprocess
 import sys
 import tempfile
+import time
 
 import numpy as np
 
@@ -34,23 +35,55 @@ def _safe_gui_env():
         "OPENBLAS_NUM_THREADS": "1",
         "VECLIB_MAXIMUM_THREADS": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONUNBUFFERED": "1",
     })
     return env
+
+
+def _stop_process(process):
+    """Stop a GUI worker that left native Linux GUI threads running."""
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=3.0)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=3.0)
 
 
 def _run_gui_worker(command, input_path, output_path):
     log_path = f"{output_path}.log"
     with open(log_path, "w") as log_file:
-        result = subprocess.run(
+        process = subprocess.Popen(
             [sys.executable, "-B", "-m", "utils_python.utils_gui_worker", command, input_path, output_path],
             cwd=_project_root(),
             env=_safe_gui_env(),
             stdout=log_file,
-            stderr=log_file,
+            stderr=subprocess.STDOUT,
             text=True,
         )
 
-    if result.returncode != 0:
+        try:
+            while process.poll() is None and not os.path.exists(output_path):
+                time.sleep(0.05)
+
+            if os.path.exists(output_path) and process.poll() is None:
+                try:
+                    process.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    print(
+                        f"GUI worker '{command}' saved its result but did not exit; "
+                        "terminating lingering Linux GUI process."
+                    )
+                    _stop_process(process)
+            else:
+                process.wait()
+        except BaseException:
+            _stop_process(process)
+            raise
+
+    if process.returncode != 0 and not os.path.exists(output_path):
         details = ""
         if os.path.exists(log_path):
             with open(log_path, "r") as log_file:
@@ -58,7 +91,7 @@ def _run_gui_worker(command, input_path, output_path):
         if len(details) > 2500:
             details = details[-2500:]
         raise RuntimeError(
-            f"Manual GUI worker '{command}' crashed with exit code {result.returncode}.\n"
+            f"Manual GUI worker '{command}' crashed with exit code {process.returncode}.\n"
             f"Child process output:\n{details}"
         )
 

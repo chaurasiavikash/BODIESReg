@@ -65,6 +65,7 @@ build/
 
 # Operating System files
 .DS_Store
+._*
 Thumbs.db
 
 # folders
