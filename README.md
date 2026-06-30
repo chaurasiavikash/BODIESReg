@@ -120,7 +120,6 @@ BODIESReg/
 |   |-- json_files/               # segmentation and display-color files
 |   |-- pretrained_models/        # default parameters and MediaPipe model
 |   `-- vposer_v2_05/             # VPoser model files
-|-- third_party/                  # user-downloaded upstream source files
 |-- utils_python/                 # pipeline implementation
 `-- docs/
     `-- user_manual.md            # detailed pipeline notes
@@ -193,35 +192,16 @@ Required external files:
 
 More information on MediaPipe can be explored here : [MediaPipe](https://developers.google.com/edge/mediapipe/solutions/guide)
 
-### Human Body Prior Source Files
+### Body Model and Pose Prior Code
 
-BODIESReg does not redistribute source files from
-[nghorbani/human_body_prior](https://github.com/nghorbani/human_body_prior).
-Review and accept the upstream license, then obtain these files directly from
-the original repository:
+BODIESReg does not require Python source files from Human Body Prior. The
+repository contains its own SMPL-family model evaluation, linear blend
+skinning, rotation conversion, and VPoser checkpoint inference code.
 
-```text
-body_model.py
-ik_engine.py
-lbs.py
-omni_tools.py
-rotation_tools.py
-tgm_conversion.py
-```
-
-Place them under:
-
-```text
-third_party/
-|-- body_model.py
-|-- ik_engine.py
-|-- lbs.py
-|-- omni_tools.py
-|-- rotation_tools.py
-`-- tgm_conversion.py
-```
-
-Keep upstream copyright and license notices unchanged.
+Users still need to download the official SMPL-family model files and VPoser
+checkpoint listed above. Those assets remain subject to their original licence
+and citation requirements. BODIESReg reads the model tensors and checkpoint
+weights without importing upstream runtime code.
 
 Required project support files:
 

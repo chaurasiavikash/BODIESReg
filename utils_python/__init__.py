@@ -1,1 +1,1 @@
-# Earlier implementation removed after project code cleanup
+"""Core BODIESReg registration utilities."""
