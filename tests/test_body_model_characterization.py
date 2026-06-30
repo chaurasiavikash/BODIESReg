@@ -8,7 +8,10 @@ import numpy as np
 import torch
 
 from utils_python.body_model import BodyModel, resolve_body_model_file
-from utils_python.utils_model import load_default_body_parameters
+from utils_python.utils_model import (
+    load_default_body_parameters,
+    verify_body_parameters_match_model,
+)
 
 
 MODEL_LAYOUTS = {
@@ -71,6 +74,25 @@ def _write_model(path, model_name):
 
 
 class BodyModelCharacterizationTests(unittest.TestCase):
+    def test_parameter_verifier_reports_model_family_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model_path = Path(directory) / "smplh.npz"
+            _write_model(model_path, "smplh")
+            model = BodyModel(model_path.as_posix(), num_betas=4, dtype=torch.float64)
+            parameters, _ = load_default_body_parameters(model)
+            parameters["pose_hand"] = torch.zeros(1, 6, dtype=torch.float64)
+
+            with self.assertRaisesRegex(
+                ValueError,
+                "Saved body parameters do not match configured 'smplh' model",
+            ):
+                verify_body_parameters_match_model(
+                    parameters,
+                    model,
+                    "smplh",
+                    "parameters.pt",
+                )
+
     def test_static_defaults_apply_canonical_z_up_orientation(self):
         with tempfile.TemporaryDirectory() as directory:
             model_path = Path(directory) / "smplx.npz"
@@ -88,7 +110,10 @@ class BodyModelCharacterizationTests(unittest.TestCase):
                 self.assertEqual(value.device, model.init_v_template.device)
             torch.testing.assert_close(
                 parameters["root_orient"],
-                torch.tensor([[math.pi / 2.0, 0.0, 0.0]], dtype=torch.float64),
+                torch.tensor(
+                    [[0.0, math.pi / math.sqrt(2.0), math.pi / math.sqrt(2.0)]],
+                    dtype=torch.float64,
+                ),
             )
             for name in ("pose_body", "pose_hand", "trans", "betas"):
                 torch.testing.assert_close(

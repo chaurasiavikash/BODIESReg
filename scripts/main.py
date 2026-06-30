@@ -36,7 +36,7 @@ if project_root not in sys.path:
 #   "smpl"  - body only
 #   "smplh" - body + hands
 #   "smplx" - body + hands + face
-MODEL_NAME = 'smpl'
+MODEL_NAME = 'smplh'
 
 # Input/output folders.
 # INPUT_DIR should contain mesh files such as .obj, .ply, .stl, .off, .gltf, or .glb.
@@ -64,7 +64,7 @@ GENDER = "female"
 # Registration mode.
 #   "auto"   - projection-based automatic pose estimate, no GUI selection
 #   "manual" - GUI vertex aligner, pose editor, and correspondence selector
-MODE = "manual"
+MODE = "auto"
 
 # Show intermediate point-cloud visualizations and extra progress output.
 VERBOSE = True
@@ -75,8 +75,8 @@ VERBOSE = True
 # Remaining iterations use LBFGS:
 #   LBFGS iterations = max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS)
 # For Adam-only behavior, set NUM_ADAM_ITERATIONS = NUM_ITERATIONS.
-NUM_ITERATIONS =  20 
-NUM_ADAM_ITERATIONS = 10
+NUM_ITERATIONS = 500
+NUM_ADAM_ITERATIONS = 20
 
 # Step 8 dense-correspondence fine-tuning iterations.
 # Increase for final publication-quality polish. Decrease for quick tests.

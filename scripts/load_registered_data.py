@@ -32,7 +32,11 @@ import trimesh
 
 from utils_python.utils_config import Config
 from utils_python.utils_mesh import c2c, colors, load_o3d_mesh_vertices_safe
-from utils_python.utils_model import load_body_model, load_body_parameters_pt
+from utils_python.utils_model import (
+    load_body_model,
+    load_body_parameters_pt,
+    verify_body_parameters_match_model,
+)
 from utils_python.utils_runtime import comp_device
 from utils_python.utils_visualization import (
     visualize_joints_and_point_cloud,
@@ -81,6 +85,12 @@ def main():
     print("################################")
     print("smpl parameters loaded from ", config.parameter_file)
     print("################################")
+    verify_body_parameters_match_model(
+        smpl_parameters,
+        bm,
+        config.model_name,
+        config.parameter_file,
+    )
     # now creating smpl mesh by feeding the registered smpl parameters to the smpl model.
      
     body_output = bm(**smpl_parameters)

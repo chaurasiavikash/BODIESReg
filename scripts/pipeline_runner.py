@@ -25,7 +25,12 @@ from utils_python.utils_aligner import run_vertex_aligner_subprocess
 from utils_python.utils_correspondence import spatial_filter_correspondence
 from utils_python.utils_io import save_vertices_numpy
 from utils_python.utils_mesh import colors, make_o3d_triangle_mesh, open3d_mesh_vertices
-from utils_python.utils_model import load_body_model, load_body_parameters_pt, load_default_body_parameters
+from utils_python.utils_model import (
+    load_body_model,
+    load_body_parameters_pt,
+    load_default_body_parameters,
+    verify_body_parameters_match_model,
+)
 from utils_python.utils_optimization import finetune_optimized_body_parameters, optimize_body_parameters
 from utils_python.utils_output import smpl_to_original
 from utils_python.utils_pose_correction import estimate_pose_and_update_body_params
@@ -153,40 +158,6 @@ def verify_pipeline_inputs(config, mode, custom_parameters=None,
 
     _PREFLIGHT_SHARED_CACHE.add(shared_key)
     print("Configuration check passed.")
-
-
-def verify_body_parameters_match_model(body_params, bm, model_name, parameter_path):
-    """Check saved body parameter tensor shapes before calling BodyModel."""
-    expected = {
-        'root_orient': (1, 3),
-        'pose_body': (1, 63),
-        'trans': (1, 3),
-        'betas': (1, int(bm.num_betas)),
-    }
-
-    pose_hand_dim = int(getattr(bm, 'init_pose_hand', torch.zeros(1, 0)).shape[1])
-    if pose_hand_dim > 0:
-        expected['pose_hand'] = (1, pose_hand_dim)
-
-    if bm.num_dmpls is not None:
-        expected['dmpls'] = (1, int(bm.num_dmpls))
-
-    errors = []
-    for key, shape in expected.items():
-        if key not in body_params:
-            errors.append(f"{parameter_path}: missing parameter '{key}', expected shape {shape}")
-            continue
-        value = body_params[key]
-        if not torch.is_tensor(value):
-            errors.append(f"{parameter_path}: parameter '{key}' is not a torch tensor")
-            continue
-        if tuple(value.shape) != shape:
-            errors.append(
-                f"{parameter_path}: parameter '{key}' has shape {tuple(value.shape)}, expected {shape}"
-            )
-
-    if errors:
-        raise ValueError(_format_preflight_errors(errors))
 
 
 def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, downsampling=None,
