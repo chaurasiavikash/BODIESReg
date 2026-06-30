@@ -118,7 +118,7 @@ BODIESReg/
 |-- support_data/
 |   |-- body_models/              # SMPL, SMPL-H, SMPL-X files, user supplied
 |   |-- json_files/               # segmentation and display-color files
-|   |-- pretrained_models/        # default parameters and MediaPipe model
+|   |-- pretrained_models/        # MediaPipe model and mesh support data
 |   `-- vposer_v2_05/             # VPoser model files
 |-- utils_python/                 # pipeline implementation
 `-- docs/
@@ -184,7 +184,7 @@ Model files are not redistributed with this repository. Download them from the o
 
 Required external files:
 
-- **SMPL and DMPLS Models**: [Download here](https://smpl.is.tue.mpg.de/download.php)
+- **SMPL Models**: [Download here](https://smpl.is.tue.mpg.de/download.php)
 - **SMPL-H Models**: [Download here](https://mano.is.tue.mpg.de/download.php)
 - **SMPL-X Models**: [Download here](https://smpl-x.is.tue.mpg.de/download.php)
 - **VPoser**: [Download here](https://smpl-x.is.tue.mpg.de/download.php)
@@ -216,13 +216,16 @@ checkpoint listed above. Those assets remain subject to their original licence
 and citation requirements. BODIESReg reads the model tensors and checkpoint
 weights without importing upstream runtime code.
 
+Default registration uses a static rest pose with a fixed 90-degree X-axis root
+rotation. This establishes Z as upward, XZ as the front projection, and YZ as
+the side projection without requiring an AMASS motion sample.
+
 Required project support files:
 
 - `support_data/json_files/smpl_vert_segmentation.json`
 - `support_data/json_files/smplx_vert_segmentation.json`
 - `support_data/json_files/smpl_part_colors.json`
 - `support_data/json_files/smplx_part_colors.json`
-- `support_data/pretrained_models/dmpl_sample.npz`
 - `support_data/pretrained_models/smpl_faces.npy`
 
 Expected folder pattern:
@@ -243,16 +246,12 @@ support_data/
 |   |-- smplx/
 |   |   `-- neutral/
 |   |       `-- model.npz
-|   `-- dmpls/
-|       `-- neutral/
-|           `-- model.npz
 |-- json_files/
 |   |-- smpl_part_colors.json
 |   |-- smpl_vert_segmentation.json
 |   |-- smplx_part_colors.json
 |   `-- smplx_vert_segmentation.json
 |-- pretrained_models/
-|   |-- dmpl_sample.npz
 |   |-- pose_landmarker_heavy.task
 |   `-- smpl_faces.npy
 `-- vposer_v2_05/

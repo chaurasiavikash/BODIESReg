@@ -36,7 +36,6 @@ class Config:
         self.html_folder = os.path.join(project_root, 'utils_html')
 
         # Data and model files
-        self.amass_npz_fname = os.path.join(self.support_dir,  'pretrained_models', 'dmpl_sample.npz')
         self.vposer_expr_dir = os.path.join(self.support_dir,    'vposer_v2_05')
         self.vposer_body_model_dir = resolve_body_model_file(self.support_dir, model_name, gender)
         self.pose_detection_model = os.path.join(self.support_dir,  'pretrained_models', 'pose_landmarker_heavy.task')
@@ -45,17 +44,13 @@ class Config:
         self.colors_file = os.path.join(self.support_dir,  'json_files',  'smpl_part_colors.json')
         self.smpl_faces = os.path.join(self.support_dir, 'pretrained_models',  'smpl_faces.npy')
 
-        self.num_betas = 16  # AMASS stores 16 betas; use as-is (no padding)
-        # DMPLs are only supported by SMPL/SMPLH – disable for smplx
-        self.num_dmpls = None if model_name == 'smplx' else 16
+        self.num_betas = 16
+        self.num_dmpls = None
         self.subject_gender = gender
         self.model_name = model_name
         self.input_unit = input_unit
         self.learning_rate = 0.01
-        # Build the optimisation parameter list: exclude 'dmpls' for smplx
         _first_stage_params = ['root_orient', 'pose_body', 'betas', 'trans', 'pose_hand']
-        if model_name != 'smplx':
-            _first_stage_params.append('dmpls')
         self.to_optimize = {
             'first_stage': _first_stage_params,
             'second_stage': ['betas']  # Focus on shape parameters in second stage

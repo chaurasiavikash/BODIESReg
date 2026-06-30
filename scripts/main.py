@@ -36,7 +36,7 @@ if project_root not in sys.path:
 #   "smpl"  - body only
 #   "smplh" - body + hands
 #   "smplx" - body + hands + face
-MODEL_NAME = 'smplh'
+MODEL_NAME = 'smpl'
 
 # Input/output folders.
 # INPUT_DIR should contain mesh files such as .obj, .ply, .stl, .off, .gltf, or .glb.
@@ -67,7 +67,7 @@ GENDER = "female"
 MODE = "manual"
 
 # Show intermediate point-cloud visualizations and extra progress output.
-VERBOSE =  True
+VERBOSE = True
 
 # Step 6 optimizer budget.
 # NUM_ITERATIONS is total Step 6 iterations.
@@ -75,8 +75,8 @@ VERBOSE =  True
 # Remaining iterations use LBFGS:
 #   LBFGS iterations = max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS)
 # For Adam-only behavior, set NUM_ADAM_ITERATIONS = NUM_ITERATIONS.
-NUM_ITERATIONS =  200 
-NUM_ADAM_ITERATIONS = 100
+NUM_ITERATIONS =  20 
+NUM_ADAM_ITERATIONS = 10
 
 # Step 8 dense-correspondence fine-tuning iterations.
 # Increase for final publication-quality polish. Decrease for quick tests.
@@ -88,7 +88,7 @@ FINE_TUNE_ITERATIONS = 100
 DOWNSAMPLING = None
 
 # Optional saved SMPL parameters.
-# Use None for normal initialization from AMASS/default pose:
+# Use None for initialization from the body model's static rest pose:
 #   CUSTOM_PARAMETERS = None
 # Use path to a saved parameters.pt to start from an existing registration:
 #   CUSTOM_PARAMETERS = "./results/example/parameters.pt"

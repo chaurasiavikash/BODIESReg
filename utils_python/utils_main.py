@@ -29,7 +29,7 @@ from utils_python.utils_mesh import (
 from utils_python.utils_model import (
     load_body_model,
     load_body_parameters_pt,
-    load_amass_parameters,
+    load_default_body_parameters,
 )
 from utils_python.utils_optimization import (
     _chunk_min_distances,

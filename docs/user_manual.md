@@ -132,11 +132,7 @@ support_data/
 |   |-- smplx/
 |   |   `-- neutral/
 |   |       `-- model.npz
-|   `-- dmpls/
-|       `-- neutral/
-|           `-- model.npz
 |-- pretrained_models/
-|   |-- dmpl_sample.npz
 |   |-- pose_landmarker_heavy.task
 |   `-- smpl_faces.npy
 |-- json_files/
@@ -150,10 +146,12 @@ support_data/
         `-- V02_05_epoch=08_val_loss=0.03.ckpt
 ```
 
-Initial parameters come from one of two places:
-
-1. default AMASS parameters in `support_data/pretrained_models/dmpl_sample.npz`
-2. user-provided `CUSTOM_PARAMETERS`
+By default, registration starts from the selected body model's static rest pose.
+A fixed 90-degree rotation about the X axis establishes the BODIESReg coordinate
+convention: Z points upward, XZ is the front projection, and YZ is the side
+projection. Body pose, translation, shape, and dynamic coefficients start at
+zero. No AMASS motion sample is required. A user-provided `CUSTOM_PARAMETERS`
+file can override these defaults.
 
 If `CUSTOM_PARAMETERS` is used, tensor shapes are checked against the selected model before calling the body model. This catches common errors such as loading SMPL-H parameters with an SMPL-X model.
 

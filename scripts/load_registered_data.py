@@ -50,7 +50,7 @@ MODEL_NAME = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 # Paths (adjust to your dataset)
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
-OBJ_FILE_NAME = "s03_Kick_17_person0_frame0.obj"  # Example OBJ file name (without path)
+OBJ_FILE_NAME = "colored_data.obj"  # Example OBJ file name (without path)
 GENDER = "neutral"
 SEGMENTATION_JSON   = './support_data/json_files/smpl_vert_segmentation.json'
 

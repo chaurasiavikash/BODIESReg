@@ -25,7 +25,7 @@ from utils_python.utils_aligner import run_vertex_aligner_subprocess
 from utils_python.utils_correspondence import spatial_filter_correspondence
 from utils_python.utils_io import save_vertices_numpy
 from utils_python.utils_mesh import colors, make_o3d_triangle_mesh, open3d_mesh_vertices
-from utils_python.utils_model import load_amass_parameters, load_body_model, load_body_parameters_pt
+from utils_python.utils_model import load_body_model, load_body_parameters_pt, load_default_body_parameters
 from utils_python.utils_optimization import finetune_optimized_body_parameters, optimize_body_parameters
 from utils_python.utils_output import smpl_to_original
 from utils_python.utils_pose_correction import estimate_pose_and_update_body_params
@@ -128,13 +128,7 @@ def verify_pipeline_inputs(config, mode, custom_parameters=None,
         except Exception as exc:
             errors.append(str(exc))
 
-        if config.model_name != 'smplx':
-            dmpl_path = os.path.join(config.support_dir, f'body_models/dmpls/{config.subject_gender}/model.npz')
-            _check_path_exists(errors, dmpl_path, "DMPL model")
-
-        if custom_parameters is None:
-            _check_path_exists(errors, config.amass_npz_fname, "AMASS/default parameter file")
-        else:
+        if custom_parameters is not None:
             _check_path_exists(errors, custom_parameters, "CUSTOM_PARAMETERS")
 
         if custom_transformation_UI is not None and custom_transformation is None:
@@ -174,7 +168,7 @@ def verify_body_parameters_match_model(body_params, bm, model_name, parameter_pa
     if pose_hand_dim > 0:
         expected['pose_hand'] = (1, pose_hand_dim)
 
-    if model_name != 'smplx' and bm.num_dmpls is not None:
+    if bm.num_dmpls is not None:
         expected['dmpls'] = (1, int(bm.num_dmpls))
 
     errors = []
@@ -266,7 +260,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         body_output = bm(**body_params)
         smpl_vertices  = body_output.v[0].cpu().numpy()
     else:
-        body_params, smpl_vertices = load_amass_parameters(config, bm) # loads a default parameter file from the support_data folder. 
+        body_params, smpl_vertices = load_default_body_parameters(bm)
     print("Template prepared")
      
     # ─── Step 2: Align input mesh to template ───────────────────────────────

@@ -1,4 +1,5 @@
 import pickle
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ import numpy as np
 import torch
 
 from utils_python.body_model import BodyModel, resolve_body_model_file
+from utils_python.utils_model import load_default_body_parameters
 
 
 MODEL_LAYOUTS = {
@@ -69,6 +71,58 @@ def _write_model(path, model_name):
 
 
 class BodyModelCharacterizationTests(unittest.TestCase):
+    def test_static_defaults_apply_canonical_z_up_orientation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model_path = Path(directory) / "smplx.npz"
+            _write_model(model_path, "smplx")
+            model = BodyModel(model_path.as_posix(), num_betas=4, dtype=torch.float64)
+
+            parameters, vertices = load_default_body_parameters(model)
+
+            self.assertEqual(
+                set(parameters),
+                {"root_orient", "pose_body", "pose_hand", "trans", "betas"},
+            )
+            for value in parameters.values():
+                self.assertEqual(value.dtype, torch.float64)
+                self.assertEqual(value.device, model.init_v_template.device)
+            torch.testing.assert_close(
+                parameters["root_orient"],
+                torch.tensor([[math.pi / 2.0, 0.0, 0.0]], dtype=torch.float64),
+            )
+            for name in ("pose_body", "pose_hand", "trans", "betas"):
+                torch.testing.assert_close(
+                    parameters[name], torch.zeros_like(parameters[name])
+                )
+            torch.testing.assert_close(
+                torch.as_tensor(vertices),
+                model(root_orient=parameters["root_orient"]).v[0].detach().cpu(),
+                atol=1e-12,
+                rtol=1e-12,
+            )
+
+    def test_static_defaults_include_zero_dmpls_when_model_uses_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model_path = root / "smplh.npz"
+            dmpl_path = root / "dmpl.npz"
+            _write_model(model_path, "smplh")
+            np.savez(dmpl_path, eigvec=np.ones((4, 3, 3), dtype=np.float64))
+            model = BodyModel(
+                model_path.as_posix(),
+                num_betas=4,
+                num_dmpls=3,
+                dmpl_fname=dmpl_path.as_posix(),
+                dtype=torch.float64,
+            )
+
+            parameters, _ = load_default_body_parameters(model)
+
+            self.assertEqual(tuple(parameters["dmpls"].shape), (1, 3))
+            torch.testing.assert_close(
+                parameters["dmpls"], torch.zeros_like(parameters["dmpls"])
+            )
+
     def test_default_outputs_for_supported_model_families(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -29,7 +29,7 @@ import numpy as np
 
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
-OBJ_FILE_NAME = "s03_Kick_17_person0_frame0.obj"
+OBJ_FILE_NAME = "colored_data.obj"
 
 # Leave None to infer from OBJ_FILE_NAME without extension.
 RESULT_NAME = None
