@@ -383,6 +383,8 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     # Save parameters
     print(f'Saving parameters to {config.parameter_file}')
     torch.save(optimized_params, config.parameter_file)
+    np.save(config.faces_file, faces)
+    print(f'Model faces saved to {config.faces_file}')
 
     if verbose and show_debug_plots:
         visualize_point_cloud(aligned_input_vertices, smpl_vertices,

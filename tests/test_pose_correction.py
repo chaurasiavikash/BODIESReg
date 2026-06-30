@@ -61,8 +61,9 @@ class PoseCorrectionTests(unittest.TestCase):
             snapshots.mkdir()
             torch.save(
                 {"state_dict": _checkpoint_state(expected)},
-                snapshots / "pose_prior.ckpt",
+                snapshots / pose_correction.VPOSER_CHECKPOINT_FILENAME,
             )
+            torch.save({"unused": True}, snapshots / "another_epoch.ckpt")
             loaded = pose_correction._load_vposer_checkpoint(directory, "cpu")
 
         pose = torch.linspace(-0.1, 0.1, 126).reshape(2, 63)
@@ -71,6 +72,18 @@ class PoseCorrectionTests(unittest.TestCase):
             torch.testing.assert_close(loaded.encode_mean(pose), expected.encode_mean(pose))
             torch.testing.assert_close(loaded.decode(latent), expected.decode(latent))
         self.assertFalse(any(parameter.requires_grad for parameter in loaded.parameters()))
+
+    def test_checkpoint_loader_names_required_checkpoint_when_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            snapshots = Path(directory) / "snapshots"
+            snapshots.mkdir()
+            torch.save({"unused": True}, snapshots / "another_epoch.ckpt")
+
+            with self.assertRaisesRegex(
+                FileNotFoundError,
+                pose_correction.VPOSER_CHECKPOINT_FILENAME,
+            ):
+                pose_correction._load_vposer_checkpoint(directory, "cpu")
 
     def test_hybrid_schedule_keeps_shape_fixed_and_does_not_mutate_input(self):
         original_adam = torch.optim.Adam

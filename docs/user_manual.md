@@ -132,9 +132,8 @@ support_data/
 |   |-- smplx/
 |   |   `-- neutral/
 |   |       `-- model.npz
-|-- pretrained_models/
-|   |-- pose_landmarker_heavy.task
-|   `-- smpl_faces.npy
+|-- pose_detector/
+|   `-- pose_landmarker_heavy.task
 |-- json_files/
 |   |-- smpl_part_colors.json
 |   |-- smpl_vert_segmentation.json
@@ -145,6 +144,12 @@ support_data/
     `-- snapshots/
         `-- V02_05_epoch=08_val_loss=0.03.ckpt
 ```
+
+Extract the VPoser 2.0 archive directly into `support_data/vposer_v2_05/`.
+The archive may contain multiple checkpoint files. BODIESReg loads
+`snapshots/V02_05_epoch=08_val_loss=0.03.ckpt` explicitly and ignores the
+others. To test another compatible checkpoint, rename it to the expected
+filename; the downloaded default is recommended.
 
 By default, registration starts from the selected body model's static rest pose.
 A fixed 90-degree rotation about the X axis establishes the BODIESReg coordinate
@@ -363,6 +368,7 @@ Common files:
 ```text
 results/<mesh_name>/
 |-- parameters.pt                          # optimized SMPL-family parameters
+|-- faces.npy                              # selected model's triangle topology
 |-- aligned_vertices.npy                   # target vertices in SMPL frame
 |-- smpl_vertices.npy                      # registered SMPL vertices in SMPL frame
 |-- transformed_smpl_vertices.npy          # registered SMPL vertices in original frame
@@ -387,6 +393,7 @@ File meanings:
 | File | Meaning |
 | --- | --- |
 | `parameters.pt` | Optimized SMPL, SMPL-H, or SMPL-X parameters. Use this to reload the registered body model. |
+| `faces.npy` | Triangle topology from the selected body model, compatible with the saved SMPL-family vertices. |
 | `aligned_vertices.npy` | Downsampled target vertices in SMPL frame, reordered by correspondence to match SMPL vertex order. |
 | `smpl_vertices.npy` | Registered SMPL vertices in SMPL frame. |
 | `transformed_smpl_vertices.npy` | Registered SMPL vertices mapped back to the original scan frame. |
@@ -703,6 +710,7 @@ The script loads:
 
 - original scan mesh from `INPUT_DIR / OBJ_FILE_NAME`
 - registered SMPL vertices from `results/<mesh_name>/transformed_smpl_vertices.npy`
+- model-specific faces from `results/<mesh_name>/faces.npy`
 - optional segmentation from `results/<mesh_name>/segmentation.json`
 
 Default display:
@@ -813,7 +821,7 @@ Use this script to export an `(N, 3)` NumPy vertex array to OBJ, PLY, or STL:
 INPUT_NPY_PATH = "./results/subject01/transformed_smpl_vertices.npy"
 OUTPUT_PATH = "./data/subject01.obj"
 OUTPUT_FORMAT = "obj"
-FACES_NPY_PATH = "./support_data/pretrained_models/smpl_faces.npy"
+FACES_NPY_PATH = "./results/subject01/faces.npy"
 ```
 
 OBJ and PLY can store vertices without faces. STL requires `FACES_NPY_PATH`. Faces are also optional for OBJ and PLY mesh output.

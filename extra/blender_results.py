@@ -85,8 +85,7 @@ def resolve_paths():
         "result_dir": result_dir,
         "registered_vertices": result_dir / "transformed_smpl_vertices.npy",
         "segmentation": result_dir / "segmentation.json",
-        "smpl_faces": root / "support_data" / "pretrained_models" / "smpl_faces.npy",
-        "temp_faces": root / "support_data" / "pretrained_models" / "temp_faces.npy",
+        "faces": result_dir / "faces.npy",
     }
     return paths
 
@@ -171,18 +170,18 @@ def load_registered_vertices(path):
     return vertices.astype(np.float32)
 
 
-def load_registered_faces(paths, vertex_count):
-    """Load SMPL faces when face indices match registered vertex count."""
-    for key in ("smpl_faces", "temp_faces"):
-        path = paths[key]
-        if not path.exists():
-            continue
-        faces = np.load(path)
-        if faces.size and int(np.max(faces)) < vertex_count:
-            print(f"Loaded registered mesh faces: {path}")
-            return faces.astype(int).tolist()
-    print("Registered faces unavailable or incompatible. Registered display will use points.")
-    return None
+def load_registered_faces(path, vertex_count):
+    """Load result-specific faces when indices match registered vertices."""
+    if not path.exists():
+        print(f"Registered faces not found: {path}. Registered display will use points.")
+        return None
+    faces = np.load(path)
+    if faces.ndim != 2 or faces.shape[1] != 3:
+        raise ValueError(f"Expected faces shape (N, 3), got {faces.shape}: {path}")
+    if faces.size and (int(np.min(faces)) < 0 or int(np.max(faces)) >= vertex_count):
+        raise ValueError(f"Face indices are incompatible with {vertex_count} vertices: {path}")
+    print(f"Loaded registered mesh faces: {path}")
+    return faces.astype(int).tolist()
 
 
 def load_segmentation(path):
@@ -525,7 +524,7 @@ def main():
     scan_vertices, scan_faces = load_original_scan(paths["scan"])
     registered_vertices = load_registered_vertices(paths["registered_vertices"])
     segmentation = load_segmentation(paths["segmentation"])
-    registered_faces = load_registered_faces(paths, len(registered_vertices))
+    registered_faces = load_registered_faces(paths["faces"], len(registered_vertices))
 
     scan_vertices, registered_vertices = normalize_vertices_for_view(
         scan_vertices,

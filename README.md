@@ -48,6 +48,7 @@ The saved files reflect this design:
 - `transformation_UI.json` stores optional manual correction from the vertex aligner.
 - `smpl_vertices.npy` stores registered vertices in SMPL frame.
 - `transformed_smpl_vertices.npy` stores registered vertices mapped back to original scan frame.
+- `faces.npy` stores topology from the selected SMPL-family model.
 
 ```mermaid
 flowchart TD
@@ -118,7 +119,7 @@ BODIESReg/
 |-- support_data/
 |   |-- body_models/              # SMPL, SMPL-H, SMPL-X files, user supplied
 |   |-- json_files/               # segmentation and display-color files
-|   |-- pretrained_models/        # MediaPipe model and mesh support data
+|   |-- pose_detector/            # MediaPipe pose detector model
 |   `-- vposer_v2_05/             # VPoser model files
 |-- utils_python/                 # pipeline implementation
 `-- docs/
@@ -187,25 +188,26 @@ Required external files:
 - **SMPL Models**: [Download here](https://smpl.is.tue.mpg.de/download.php)
 - **SMPL-H Models**: [Download here](https://mano.is.tue.mpg.de/download.php)
 - **SMPL-X Models**: [Download here](https://smpl-x.is.tue.mpg.de/download.php)
-- **VPoser**: [Download here](https://smpl-x.is.tue.mpg.de/download.php)
+- **VPoser**: [Download VPoser 2.0](https://download.is.tue.mpg.de/download.php?domain=smplx&sfile=V02_05.zip)
 - **MediaPipe Pose Task**: [pose_landmarker_heavy.task](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task)
 
 More information on MediaPipe can be explored here : [MediaPipe](https://developers.google.com/edge/mediapipe/solutions/guide)
 
-### Body Model and Pose Prior Code
+Extract the downloaded VPoser 2.0 contents into
+`support_data/vposer_v2_05/`. The archive may contain multiple checkpoints;
+BODIESReg uses the recommended
+`snapshots/V02_05_epoch=08_val_loss=0.03.ckpt` file and ignores other
+checkpoints. Advanced users can substitute another compatible checkpoint by
+renaming it to this expected filename, but the provided default is recommended.
 
-BODIESReg does not require Python source files from Human Body Prior. The
-repository contains its own SMPL-family model evaluation, linear blend
+### Body Model and Pose Prior
+
+The registration pipeline includes SMPL-family model evaluation, linear blend
 skinning, rotation conversion, and VPoser-compatible checkpoint inference.
 
 ### VPoser-Guided Pose Fitting
 
-BODIESReg uses a checkpoint-compatible implementation of VPoser inference for
-body-pose fitting. It performs the model operations required by the pretrained
-VPoser checkpoint without including or importing Human Body Prior source code.
-
-Early BODIESReg prototypes used Human Body Prior components before the current
-source-independent implementation was developed.
+BODIESReg uses the pretrained VPoser checkpoint to initialise body-pose fitting.
 
 Ghorbani et al. developed VPoser as part of Human Body Prior. See the
 [original implementation](https://github.com/nghorbani/human_body_prior) and
@@ -213,8 +215,7 @@ cite the associated work when using this functionality.
 
 Users still need to download the official SMPL-family model files and VPoser
 checkpoint listed above. Those assets remain subject to their original licence
-and citation requirements. BODIESReg reads the model tensors and checkpoint
-weights without importing upstream runtime code.
+and citation requirements.
 
 Default registration uses a static rest pose with a fixed 90-degree X-axis root
 rotation. This establishes Z as upward, XZ as the front projection, and YZ as
@@ -226,7 +227,6 @@ Required project support files:
 - `support_data/json_files/smplx_vert_segmentation.json`
 - `support_data/json_files/smpl_part_colors.json`
 - `support_data/json_files/smplx_part_colors.json`
-- `support_data/pretrained_models/smpl_faces.npy`
 
 Expected folder pattern:
 
@@ -251,9 +251,8 @@ support_data/
 |   |-- smpl_vert_segmentation.json
 |   |-- smplx_part_colors.json
 |   `-- smplx_vert_segmentation.json
-|-- pretrained_models/
-|   |-- pose_landmarker_heavy.task
-|   `-- smpl_faces.npy
+|-- pose_detector/
+|   `-- pose_landmarker_heavy.task
 `-- vposer_v2_05/
     |-- V02_05.yaml
     `-- snapshots/
@@ -261,6 +260,13 @@ support_data/
 ```
 
 Each model and gender folder should contain exactly one model file. If multiple model files exist in one folder, BODIESReg stops and prints a clear error.
+
+Multiple VPoser checkpoint files may remain in `snapshots/`; BODIESReg selects
+`V02_05_epoch=08_val_loss=0.03.ckpt` explicitly.
+
+Each registration result stores model-specific topology in `faces.npy` beside
+the registered vertices. This avoids sharing SMPL face indices with SMPL-H or
+SMPL-X results.
 
 ## Quickstart
 

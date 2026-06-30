@@ -150,6 +150,8 @@ _CHECKPOINT_LAYER_MAP = {
     "decoder_net.5": "decoder_output",
 }
 
+VPOSER_CHECKPOINT_FILENAME = "V02_05_epoch=08_val_loss=0.03.ckpt"
+
 
 def _read_checkpoint(path):
     try:
@@ -159,15 +161,17 @@ def _read_checkpoint(path):
 
 
 def _load_vposer_checkpoint(vposer_directory, device):
-    """Load one VPoser checkpoint without importing upstream source code."""
-    checkpoint_files = sorted((Path(vposer_directory) / "snapshots").glob("*.ckpt"))
-    if len(checkpoint_files) != 1:
-        raise ValueError(
-            "Expected exactly one VPoser checkpoint in "
-            f"{Path(vposer_directory) / 'snapshots'}, found {len(checkpoint_files)}."
+    """Load the recommended VPoser checkpoint for inference."""
+    checkpoint_path = (
+        Path(vposer_directory) / "snapshots" / VPOSER_CHECKPOINT_FILENAME
+    )
+    if not checkpoint_path.is_file():
+        raise FileNotFoundError(
+            f"Missing recommended VPoser checkpoint: {checkpoint_path}. "
+            "Place the downloaded checkpoint at this exact path."
         )
 
-    payload = _read_checkpoint(checkpoint_files[0])
+    payload = _read_checkpoint(checkpoint_path)
     source_state = payload.get("state_dict", payload)
     vposer_state = {
         key.removeprefix("vp_model."): value
@@ -175,7 +179,7 @@ def _load_vposer_checkpoint(vposer_directory, device):
         if key.startswith("vp_model.")
     }
     if not vposer_state:
-        raise ValueError(f"Checkpoint contains no vp_model weights: {checkpoint_files[0]}")
+        raise ValueError(f"Checkpoint contains no vp_model weights: {checkpoint_path}")
 
     try:
         hidden_size = vposer_state["encoder_net.2.weight"].shape[0]

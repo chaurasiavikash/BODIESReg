@@ -38,11 +38,10 @@ class Config:
         # Data and model files
         self.vposer_expr_dir = os.path.join(self.support_dir,    'vposer_v2_05')
         self.vposer_body_model_dir = resolve_body_model_file(self.support_dir, model_name, gender)
-        self.pose_detection_model = os.path.join(self.support_dir,  'pretrained_models', 'pose_landmarker_heavy.task')
+        self.pose_detection_model = os.path.join(self.support_dir, 'pose_detector', 'pose_landmarker_heavy.task')
         self.template_segmentation =os.path.join(self.support_dir,  'json_files',  'smpl_vert_segmentation.json')
         # Model and optimization settings
         self.colors_file = os.path.join(self.support_dir,  'json_files',  'smpl_part_colors.json')
-        self.smpl_faces = os.path.join(self.support_dir, 'pretrained_models',  'smpl_faces.npy')
 
         self.num_betas = 16
         self.num_dmpls = None
@@ -94,6 +93,7 @@ class Config:
         self.object_dir = object_dir
         # Set up all file paths within this directory
         self.parameter_file = os.path.join(object_dir, "parameters.pt")
+        self.faces_file = os.path.join(object_dir, "faces.npy")
 
         ## saving transformation from original to smpl so that we can apply inverse of it to the smpl vertices and joints to get them in the original space
         self.transformation_path = os.path.join(object_dir, "transformation.json")    # transformation from original to smpl space , we will apply inverse of this transformation to the smpl vertices and joints to get them in the original space
