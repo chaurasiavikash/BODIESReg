@@ -28,10 +28,7 @@ from utils_python.utils_mesh import colors, make_o3d_triangle_mesh, open3d_mesh_
 from utils_python.utils_model import load_amass_parameters, load_body_model, load_body_parameters_pt
 from utils_python.utils_optimization import finetune_optimized_body_parameters, optimize_body_parameters
 from utils_python.utils_output import smpl_to_original
-from utils_python.utils_pose_correction import (
-    estimate_pose_and_update_body_params_LBFGS,
-    run_with_memory_cleanup,
-)
+from utils_python.utils_pose_correction import estimate_pose_and_update_body_params
 from utils_python.utils_pose_detection import (
     create_mesh_projections,
     estimate_pose_from_point_cloud,
@@ -475,12 +472,12 @@ def _run_auto_pose_estimation(verbose, config, transformed_mesh, original_faces,
     #     learning_rate=0.01
     # )
 
-    optimized_params = run_with_memory_cleanup(
-        estimate_pose_and_update_body_params_LBFGS,
+    optimized_params = estimate_pose_and_update_body_params(
         smpl_landmarks,
         body_params,
-        config,
-        device=comp_device
+        bm,
+        config.vposer_expr_dir,
+        comp_device,
     )
 
     return optimized_params
@@ -528,12 +525,12 @@ def _run_manual_pose_editing(verbose, config, transformed_mesh, aligned_input_ve
         print('Step 5. Optimizing with edited landmarks')
         print("################################")
 
-    optimized_params = run_with_memory_cleanup(
-        estimate_pose_and_update_body_params_LBFGS,
+    optimized_params = estimate_pose_and_update_body_params(
         edited_landmarks,
         body_params,
-        config,
-        device=comp_device
+        bm,
+        config.vposer_expr_dir,
+        comp_device,
     )
 
     return optimized_params, transformation_UI, transformed_mesh, aligned_input_vertices

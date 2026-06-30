@@ -33,10 +33,7 @@ from utils_python.utils_mesh import colors, make_o3d_triangle_mesh, open3d_mesh_
 from utils_python.utils_model import load_amass_parameters, load_body_model
 from utils_python.utils_runtime import comp_device
 from utils_python.utils_visualization import visualize_point_cloud
-from utils_python.utils_pose_correction import (
-    estimate_pose_and_update_body_params_LBFGS,
-    run_with_memory_cleanup,
-)
+from utils_python.utils_pose_correction import estimate_pose_and_update_body_params
 from utils_python.utils_pose_editor import create_smpl_dictionary, edit_smpl_joints
 
 
@@ -83,12 +80,12 @@ def run_custom_pose_creator(config, save_name=SAVE_NAME):
     print("Step 3. Optimizing custom pose")
     print("################################")
 
-    optimized_params = run_with_memory_cleanup(
-        estimate_pose_and_update_body_params_LBFGS,
+    optimized_params = estimate_pose_and_update_body_params(
         edited_landmarks,
         body_params,
-        config,
-        device=comp_device,
+        bm,
+        config.vposer_expr_dir,
+        comp_device,
     )
 
     body_output = bm(**optimized_params)
