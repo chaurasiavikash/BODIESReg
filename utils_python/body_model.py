@@ -88,7 +88,7 @@ def _array(value):
         value = value.r
     if hasattr(value, "toarray"):
         value = value.toarray()
-    return np.asarray(value)
+    return np.array(value, copy=True)
 
 
 def _load_model_data(model_path):
