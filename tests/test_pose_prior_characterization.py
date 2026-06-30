@@ -100,6 +100,39 @@ class PosePriorCharacterizationTests(unittest.TestCase):
         )
         torch.testing.assert_close(axis_angles, expected, atol=1e-7, rtol=1e-7)
 
+    def test_matrix_to_axis_angle_remains_finite_near_pi(self):
+        axis = torch.tensor([1.0, 2.0, 3.0], dtype=torch.float64)
+        axis = axis / torch.linalg.vector_norm(axis)
+        angle = math.pi - 1e-6
+        skew = torch.stack(
+            (
+                torch.stack((axis.new_zeros(()), -axis[2], axis[1])),
+                torch.stack((axis[2], axis.new_zeros(()), -axis[0])),
+                torch.stack((-axis[1], axis[0], axis.new_zeros(()))),
+            )
+        )
+        rotation = (
+            torch.eye(3, dtype=torch.float64)
+            + math.sin(angle) * skew
+            + (1.0 - math.cos(angle)) * (skew @ skew)
+        ).unsqueeze(0).requires_grad_()
+
+        axis_angle = _matrix_to_axis_angle(rotation)
+        torch.testing.assert_close(
+            torch.linalg.vector_norm(axis_angle),
+            torch.tensor(angle, dtype=torch.float64),
+            atol=1e-7,
+            rtol=1e-7,
+        )
+        torch.testing.assert_close(
+            axis_angle[0] / torch.linalg.vector_norm(axis_angle[0]),
+            axis,
+            atol=1e-7,
+            rtol=1e-7,
+        )
+        axis_angle.square().sum().backward()
+        self.assertTrue(torch.isfinite(rotation.grad).all())
+
     def test_pose_prior_inference_shapes(self):
         torch.manual_seed(17)
         model = _make_pose_prior(hidden_size=16, latent_size=4)
