@@ -41,7 +41,7 @@ MODEL_NAME = 'smplh'
 # Input/output folders.
 # INPUT_DIR should contain mesh files such as .obj, .ply, .stl, .off, .gltf, or .glb.
 # OUTPUT_DIR receives one result folder per scan, named from mesh filename.
-INPUT_DIR = "./data/"
+INPUT_DIR = "./data/bodies/"
 OUTPUT_DIR = "./results/"
 
 # Scan filename inside INPUT_DIR.
@@ -75,7 +75,7 @@ VERBOSE = True
 # Remaining iterations use LBFGS:
 #   LBFGS iterations = max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS)
 # For Adam-only behavior, set NUM_ADAM_ITERATIONS = NUM_ITERATIONS.
-NUM_ITERATIONS = 500
+NUM_ITERATIONS = 100
 NUM_ADAM_ITERATIONS = 20
 
 # Step 8 dense-correspondence fine-tuning iterations.

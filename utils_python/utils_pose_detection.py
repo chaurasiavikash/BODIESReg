@@ -273,8 +273,8 @@ def create_projection_image(vertices, colors, plane, output_path, resolution=800
 
         # ── Painter's algorithm: sort faces back-to-front ────────────────────
         face_centroids_depth = np.mean(vertices[culled_faces][:, :, depth_idx], axis=1)
-        # Sort from far to near (camera is at +inf → farthest has largest depth value)
-        sort_order = np.argsort(-face_centroids_depth)   # descending depth = back first
+        # Camera is at +inf, so smaller depth values are farther away.
+        sort_order = np.argsort(face_centroids_depth)   # ascending depth = back first
         sorted_faces = culled_faces[sort_order]
 
         # ── Build polygons and colours ────────────────────────────────────────

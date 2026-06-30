@@ -19,8 +19,7 @@ from utils_python.utils_mesh import c2c
 from utils_python.utils_runtime import comp_device
 
 
-#CANONICAL_ROOT_ORIENT =  (0.0, math.pi / math.sqrt(2.0), math.pi / math.sqrt(2.0))
-CANONICAL_ROOT_ORIENT =  ( math.pi / 2.0, 0.0, 0.0)
+CANONICAL_ROOT_ORIENT = (0.0, math.pi / math.sqrt(2.0), math.pi / math.sqrt(2.0))
 
 def load_body_model(config):
     """
