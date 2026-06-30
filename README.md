@@ -196,7 +196,20 @@ More information on MediaPipe can be explored here : [MediaPipe](https://develop
 
 BODIESReg does not require Python source files from Human Body Prior. The
 repository contains its own SMPL-family model evaluation, linear blend
-skinning, rotation conversion, and VPoser checkpoint inference code.
+skinning, rotation conversion, and VPoser-compatible checkpoint inference.
+
+### VPoser-Guided Pose Fitting
+
+BODIESReg uses a checkpoint-compatible implementation of VPoser inference for
+body-pose fitting. It performs the model operations required by the pretrained
+VPoser checkpoint without including or importing Human Body Prior source code.
+
+Early BODIESReg prototypes used Human Body Prior components before the current
+source-independent implementation was developed.
+
+Ghorbani et al. developed VPoser as part of Human Body Prior. See the
+[original implementation](https://github.com/nghorbani/human_body_prior) and
+cite the associated work when using this functionality.
 
 Users still need to download the official SMPL-family model files and VPoser
 checkpoint listed above. Those assets remain subject to their original licence
