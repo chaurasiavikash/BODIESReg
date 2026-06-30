@@ -41,7 +41,7 @@ MODEL_NAME = 'smplh'
 # Input/output folders.
 # INPUT_DIR should contain mesh files such as .obj, .ply, .stl, .off, .gltf, or .glb.
 # OUTPUT_DIR receives one result folder per scan, named from mesh filename.
-INPUT_DIR = "./data/bodies/"
+INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
 
 # Scan filename inside INPUT_DIR.
@@ -67,7 +67,7 @@ GENDER = "female"
 MODE = "auto"
 
 # Show intermediate point-cloud visualizations and extra progress output.
-VERBOSE = True
+VERBOSE = False
 
 # Step 6 optimizer budget.
 # NUM_ITERATIONS is total Step 6 iterations.
