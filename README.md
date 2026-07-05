@@ -209,8 +209,7 @@ skinning, rotation conversion, and VPoser-compatible checkpoint inference.
 
 BODIESReg uses the pretrained VPoser checkpoint for pose-aligned initialization via inverse kinematics.
 
-VPoser was developed by Ghorbani et al. as a part of Human Body Prior. See [their implementation]
- (https://github.com/nghorbani/human_body_prior) for additional functionalities of VPoser.
+VPoser was developed by Nima Ghobrani as a part of Human Body Prior. See [their implementation](https://github.com/nghorbani/human_body_prior) for additional functionalities of VPoser.
 
 Users   need to download the official SMPL-family model files and VPoser
 checkpoint listed above. Those assets remain subject to their original license

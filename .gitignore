@@ -74,6 +74,12 @@ results/*
 
 support_data/*
 !support_data/.gitkeep
+!support_data/body_models/
+support_data/body_models/*
+!support_data/body_models/.gitkeep
+!support_data/vposer_v2_05/
+support_data/vposer_v2_05/*
+!support_data/vposer_v2_05/.gitkeep
 
 input/
 
