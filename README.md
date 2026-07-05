@@ -207,19 +207,18 @@ skinning, rotation conversion, and VPoser-compatible checkpoint inference.
 
 ### VPoser-Guided Pose Fitting
 
-BODIESReg uses the pretrained VPoser checkpoint to initialise body-pose fitting.
+BODIESReg uses the pretrained VPoser checkpoint for pose-aligned initialization via inverse kinematics.
 
-Ghorbani et al. developed VPoser as part of Human Body Prior. See the
-[original implementation](https://github.com/nghorbani/human_body_prior) and
-cite the associated work when using this functionality.
+VPoser was developed by Ghorbani et al. as a part of Human Body Prior. See [their implementation]
+ (https://github.com/nghorbani/human_body_prior) for additional functionalities of VPoser.
 
-Users still need to download the official SMPL-family model files and VPoser
-checkpoint listed above. Those assets remain subject to their original licence
+Users   need to download the official SMPL-family model files and VPoser
+checkpoint listed above. Those assets remain subject to their original license
 and citation requirements.
 
 Default registration uses a static rest pose with a fixed 90-degree X-axis root
 rotation. This establishes Z as upward, XZ as the front projection, and YZ as
-the side projection without requiring an AMASS motion sample.
+the side projection.
 
 Required project support files:
 
@@ -600,7 +599,7 @@ The manuscript is in preparation for submission to *Computers in Biology and Med
   author = {Chaurasia, Vikash and {Cueto Fernandez}, Judit and Prendergast, Micah and van der Kruk, Eline},
   title = {{BODIESReg}: An open-source pipeline for registering 3D body scans using pose-aligned initialization},
   year = {2026},
-  note = {Manuscript in preparation for submission to Computers in Biology and Medicine}
+  note = {Manuscript submitted  to Computers in Biology and Medicine}
 }
 ``` 
 
