@@ -557,7 +557,7 @@ See [docs/user_manual.md](docs/user_manual.md) for pipeline steps, settings, out
 
 ## Contact
 
-BODIESReg was developed by Vikash Chaurasia while being at  BODIESLab and [Cognitive Robotics Lab](https://www.tudelft.nl/en/staff/j.m.prendergast/) at TU Delft.
+BODIESReg was developed by Vikash Chaurasia at Delft University of Technology as part of the [BODIES lab](https://bodieslab.com/) and [Cognitive Robotics Lab](https://www.tudelft.nl/en/staff/j.m.prendergast/).
 
 For questions about the code, contact Vikash Chaurasia at `chaurasiavik@gmail.com`.
 
