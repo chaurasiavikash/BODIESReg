@@ -49,7 +49,7 @@ OUTPUT_DIR = "./results/"
 #   OBJ_FILE_NAME = "subject01.obj"
 # Leave empty to process every non-hidden file in INPUT_DIR sequentially:
 #   OBJ_FILE_NAME = ""
-OBJ_FILE_NAME = "test.ply"
+OBJ_FILE_NAME = "mri.obj"
 
 # Input scan coordinate unit.
 # Use "auto" to infer meters, centimeters, or millimeters from robust body extent.

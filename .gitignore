@@ -29,6 +29,9 @@ __pycache__/
 *.dae
 *.ckpt
 
+# Tutorial videos are distributed as GitHub release assets, not git blobs.
+docs/assets/videos/*.mp4
+
 # Machine Learning and Large Data Files
 *.pth
 *.pt

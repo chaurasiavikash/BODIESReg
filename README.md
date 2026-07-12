@@ -384,6 +384,14 @@ This opens the pose editor on a default SMPL-family template and saves the
 edited pose parameters and mesh. See [Create A Custom Pose](docs/user_manual.md#create-a-custom-pose)
 for configuration and output details.
 
+Custom poses can be created directly from the default SMPL-family template or
+by loading a reference image, such as a Ministry of Silly Walks frame, and
+adjusting the skeleton relative to that image.
+
+| Create Custom Pose | Create Custom Pose From Image |
+| --- | --- |
+| [![Create custom pose tutorial](docs/assets/images/thumb_create_custom_pose.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/create_custom_pose.mp4) | [![Create custom pose from image tutorial](docs/assets/images/thumb_create_custom_pose_image.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/create_custom_pose_image.mp4) |
+
 ## Runtime Settings
 
 BODIESReg chooses hardware automatically:

@@ -25,8 +25,8 @@ import numpy as np
 # USER CONFIGURATION
 # ---------------------------------------------------------------------------
 
-INPUT_NPY_PATH = "./results/s04_Push_9_person1_frame0/transformed_smpl_vertices.npy"
-OUTPUT_PATH = "./data/colorless_data.obj"
+INPUT_NPY_PATH = "./results/test/aligned_vertices.npy"
+OUTPUT_PATH = "./data/mri.obj"
 
 # Options: "obj", "ply", "stl"
 # If None, inferred from OUTPUT_PATH suffix.
@@ -34,7 +34,7 @@ OUTPUT_FORMAT =  "obj"
 
 # Optional. Needed for STL and for mesh OBJ/PLY output.
 # Expected shape: (F, 3), zero-based face indices.
-FACES_NPY_PATH = "./data/smpl_faces.npy"  # Optional. Needed for STL and for mesh OBJ/PLY output.
+FACES_NPY_PATH = "./results/test/faces.npy"  # Optional. Needed for STL and for mesh OBJ/PLY output.
 
 
 # ---------------------------------------------------------------------------

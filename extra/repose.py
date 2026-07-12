@@ -48,8 +48,8 @@ OUTPUT_DIR = "./results/"
 GENDER = "neutral"
 VERBOSE = True
 # Source keeps shape. Pose donor provides pose.
-SOURCE_OBJ_FILE_NAME = "3DScan_058_01_mesh_open.obj"
-POSE_DONOR_OBJ_FILE_NAME = "3DScan_058_03_mesh_open.obj"
+SOURCE_OBJ_FILE_NAME = "colored_data.obj"
+POSE_DONOR_OBJ_FILE_NAME = "colorless_data.obj"
 
 # Leave None to infer result folder from file name without extension.
 SOURCE_RESULT_NAME = None
