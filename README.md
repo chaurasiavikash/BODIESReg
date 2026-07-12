@@ -234,7 +234,7 @@ The manual tools are shown in short tutorial videos. Click any preview to downlo
 
 | Aligner | Pose Editor | Correspondence Selector |
 | --- | --- | --- |
-| [![Aligner tutorial](docs/assets/images/thumb_aligner.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/aligner.mp4) | [![Pose editor tutorial](docs/assets/images/thumb_pose_editor.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/pose_editor.mp4) | [![Correspondence selector tutorial](docs/assets/images/thumb_correspondence_selector.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/correspondence_selector.mp4) |
+| [![Aligner tutorial](docs/assets/images/thumb_aligner.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/aligner.mp4) | [![Pose editor tutorial](docs/assets/images/thumb_pose_editor.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/pose_editor.mp4) | [![Correspondence selector tutorial](docs/assets/images/thumb_correspondence_selector.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/correspondence_selector.mp4) |
 
 ## Register One Scan
 
@@ -377,7 +377,7 @@ adjusting the skeleton relative to that image.
 
 | Create Custom Pose | Create Custom Pose From Image |
 | --- | --- |
-| [![Create custom pose tutorial](docs/assets/images/thumb_create_custom_pose.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/create_custom_pose.mp4) | [![Create custom pose from image tutorial](docs/assets/images/thumb_create_custom_pose_image.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/create_custom_pose_image.mp4) |
+| [![Create custom pose tutorial](docs/assets/images/thumb_create_custom_pose.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/create_custom_pose.mp4) | [![Create custom pose from image tutorial](docs/assets/images/thumb_create_custom_pose_image.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/create_custom_pose_image.mp4) |
 
 ## Runtime Settings
 
@@ -572,14 +572,14 @@ See [docs/user_manual.md](docs/user_manual.md#chi3d-smpl-x-extractor) for setup 
 
 If you use BODIESReg in a publication, please cite the associated manuscript and the body models used in your work.
 
-The manuscript is in preparation for submission to *Computers in Biology and Medicine*. Until publication details are available, use:
+The manuscript has been submitted to *Computers in Biology and Medicine*. Until publication details are available, use:
 
 ```bibtex
 @unpublished{chaurasia_bodiesreg_2026,
   author = {Chaurasia, Vikash and {Cueto Fernandez}, Judit and Prendergast, Micah and van der Kruk, Eline},
   title = {{BODIESReg}: An open-source pipeline for registering 3D body scans using pose-aligned initialization},
   year = {2026},
-  note = {Manuscript submitted  to Computers in Biology and Medicine}
+  note = {Manuscript submitted to Computers in Biology and Medicine}
 }
 ``` 
 

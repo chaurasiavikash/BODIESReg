@@ -294,9 +294,9 @@ The vertex aligner adjusts scan position, rotation, and scale in the SMPL frame.
 
 The returned UI transform is stored separately from the base transform. This matters because the final inverse mapping must undo both transforms in reverse order.
 
-Tutorial video: [Aligner](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/aligner.mp4)
+Tutorial video: [Aligner](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/aligner.mp4)
 
-[![Aligner tutorial](assets/images/thumb_aligner.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/aligner.mp4)
+[![Aligner tutorial](assets/images/thumb_aligner.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/aligner.mp4)
 
 Typical use:
 
@@ -308,9 +308,9 @@ Typical use:
 
 The pose editor lets the user drag SMPL joints to better match the scan. The edited landmarks are passed to inverse-kinematics pose fitting.
 
-Tutorial video: [Pose editor](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/pose_editor.mp4)
+Tutorial video: [Pose editor](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/pose_editor.mp4)
 
-[![Pose editor tutorial](assets/images/thumb_pose_editor.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/pose_editor.mp4)
+[![Pose editor tutorial](assets/images/thumb_pose_editor.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/pose_editor.mp4)
 
 Typical use:
 
@@ -322,9 +322,9 @@ Typical use:
 
 The correspondence selector lets the user mark matching body regions on the scan and SMPL mesh. These manual correspondences act as local anchors before global Chamfer fitting.
 
-Tutorial video: [Correspondence selector](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/correspondence_selector.mp4)
+Tutorial video: [Correspondence selector](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/correspondence_selector.mp4)
 
-[![Correspondence selector tutorial](assets/images/thumb_correspondence_selector.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/correspondence_selector.mp4)
+[![Correspondence selector tutorial](assets/images/thumb_correspondence_selector.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/correspondence_selector.mp4)
 
 Typical use:
 

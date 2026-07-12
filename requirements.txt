@@ -16,3 +16,4 @@ opencv-python==4.8.0.76
 mediapipe==0.10.21
 Pillow==11.3.0
 trimesh==4.5.1
+pytest==8.4.1
