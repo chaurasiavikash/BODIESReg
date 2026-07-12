@@ -100,6 +100,8 @@ CUSTOM_TRANSFORMATION_UI = None
 
 The main registration work happens in `scripts/pipeline_runner.py`.
 
+![BODIESReg registration pipeline](assets/images/pipeline_overview.png)
+
 At a high level:
 
 ```text
@@ -234,11 +236,9 @@ The vertex aligner adjusts scan position, rotation, and scale in the SMPL frame.
 
 The returned UI transform is stored separately from the base transform. This matters because the final inverse mapping must undo both transforms in reverse order.
 
-GIF placeholder:
+Tutorial video: [Aligner](assets/videos/aligner.mp4)
 
-```text
-docs/media/vertex_aligner.gif
-```
+<video controls width="720" src="assets/videos/aligner.mp4"></video>
 
 Typical use:
 
@@ -250,11 +250,9 @@ Typical use:
 
 The pose editor lets the user drag SMPL joints to better match the scan. The edited landmarks are passed to inverse-kinematics pose fitting.
 
-GIF placeholder:
+Tutorial video: [Pose editor](assets/videos/pose_editor.mp4)
 
-```text
-docs/media/pose_editor.gif
-```
+<video controls width="720" src="assets/videos/pose_editor.mp4"></video>
 
 Typical use:
 
@@ -266,11 +264,9 @@ Typical use:
 
 The correspondence selector lets the user mark matching body regions on the scan and SMPL mesh. These manual correspondences act as local anchors before global Chamfer fitting.
 
-GIF placeholder:
+Tutorial video: [Correspondence selector](assets/videos/correspondence_selector.mp4)
 
-```text
-docs/media/correspondence_selector.gif
-```
+<video controls width="720" src="assets/videos/correspondence_selector.mp4"></video>
 
 Typical use:
 
@@ -339,6 +335,10 @@ Use fewer iterations for tests. Use more iterations for final runs when visual q
 ## Step 9: Save Results
 
 Outputs are saved under:
+
+Final registration demo: [MRI registration](assets/videos/mri.mp4)
+
+<video controls width="720" src="assets/videos/mri.mp4"></video>
 
 ```text
 results/<mesh_name>/

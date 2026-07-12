@@ -16,6 +16,7 @@ import os
 
 import numpy as np
 import open3d as o3d
+import pymeshlab
 import torch
 
 from utils_python.utils_mesh import load_o3d_mesh_vertices_safe
@@ -679,32 +680,61 @@ def downsample_original_vertices(input_data, config, input_count, target_count):
         else:
             return input_data.copy()
 
-    if hasattr(input_data, 'vertices'):
-        mesh = o3d.geometry.TriangleMesh(input_data)
-        if len(mesh.triangles) > 0:
-            target_triangles = max(target_count * 2, 4)
-            mesh = mesh.simplify_quadric_decimation(target_number_of_triangles=target_triangles)
-            mesh.remove_degenerate_triangles()
-            mesh.remove_duplicated_triangles()
-            mesh.remove_duplicated_vertices()
-            mesh.remove_non_manifold_edges()
-            vertices = np.asarray(mesh.vertices)
+    try:
+        # Use PyMeshLab for quality decimation.
+        ms = pymeshlab.MeshSet()
+
+        if hasattr(input_data, 'vertices'):  # Open3D mesh
+            vertices = np.asarray(input_data.vertices)
+            faces = np.asarray(input_data.triangles)
+        else:  # numpy array of vertices
+            vertices = input_data
+            original_mesh = o3d.io.read_triangle_mesh(config.obj_file)
+            faces = np.asarray(original_mesh.triangles)
+
+        # Create PyMeshLab mesh.
+        mesh = pymeshlab.Mesh(vertex_matrix=vertices, face_matrix=faces)
+        ms.add_mesh(mesh)
+
+        # Apply decimation.
+        ms.apply_filter(
+            'meshing_decimation_quadric_edge_collapse',
+            targetfacenum=target_count,
+            qualitythr=0.2,
+            preserveboundary=False,
+            preservetopology=False,
+            optimalplacement=True,
+        )
+
+        # Extract vertices.
+        mesh = ms.current_mesh()
+        decimated_vertices = mesh.vertex_matrix()
+        print(f"PyMeshLab decimation: {len(decimated_vertices)} vertices")
+
+        # Exact count matching if needed.
+        if len(decimated_vertices) != target_count:
+            current_count = len(decimated_vertices)
+            if current_count > target_count:
+                indices = np.linspace(0, current_count - 1, target_count, dtype=int)
+                decimated_vertices = decimated_vertices[indices]
+            elif current_count < target_count:
+                to_add = target_count - current_count
+                indices = np.random.choice(current_count, to_add, replace=True)
+                noise = np.random.normal(0, 0.001, (to_add, 3))
+                extra_points = decimated_vertices[indices] + noise
+                decimated_vertices = np.vstack([decimated_vertices, extra_points])
+
+        return decimated_vertices
+
+    except Exception as e:
+        print(f"PyMeshLab failed: {e}, using fallback method")
+        if hasattr(input_data, 'vertices'):
+            vertices = np.asarray(input_data.vertices)
         else:
-            vertices = np.asarray(mesh.vertices)
-    else:
-        vertices = np.asarray(input_data)
+            vertices = input_data
 
-    if len(vertices) > target_count:
         indices = np.linspace(0, len(vertices) - 1, target_count, dtype=int)
-        vertices = vertices[indices]
-    elif len(vertices) < target_count and len(vertices) > 0:
-        to_add = target_count - len(vertices)
-        indices = np.random.choice(len(vertices), to_add, replace=True)
-        noise = np.random.normal(0, 0.001, (to_add, 3))
-        vertices = np.vstack([vertices, vertices[indices] + noise])
-
-    print(f"Open3D downsampling: {len(vertices)} vertices")
-    return vertices
+        return vertices[indices]
 
 
 

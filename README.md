@@ -7,9 +7,11 @@ The code is written for research use. Defaults favor stable runs on laptops and 
 ## Table Of Contents
 
 - [Usage](#usage)
+- [Tutorial Videos](#tutorial-videos)
+- [Pipeline Idea](#pipeline-idea)
+- [Repository Layout](#repository-layout)
 - [Installation](#installation)
 - [Support Data](#support-data)
-- [Pipeline Idea](#pipeline-idea)
 - [Quickstart](#quickstart)
 - [Register One Scan](#register-one-scan)
 - [Register A Dataset Folder](#register-a-dataset-folder)
@@ -17,10 +19,14 @@ The code is written for research use. Defaults favor stable runs on laptops and 
 - [Post-Processing](#post-processing)
 - [Create A Custom Pose](#create-a-custom-pose)
 - [Runtime Settings](#runtime-settings)
+- [Optimization Settings](#optimization-settings)
+- [Reusing Transformations](#reusing-transformations)
 - [Troubleshooting](#troubleshooting)
-- [Contact](#contact)
-- [Citation](#citation)
 - [User Manual](#more-details)
+- [Contact](#contact)
+- [Acknowledgments](#acknowledgments)
+- [Citation](#citation)
+- [License](#license)
 
 ## Usage
 
@@ -31,6 +37,17 @@ BODIESReg supports:
 - visual and quantitative assessment of registration accuracy
 - post-registration calculation of body measurements
 - manual correction when automatic pose estimation fails
+
+## Tutorial Videos
+
+![BODIESReg registration pipeline](docs/assets/images/pipeline_overview.png)
+
+The manual tools are shown in short tutorial videos:
+
+- [Aligner tutorial](docs/assets/videos/aligner.mp4)
+- [Pose editor tutorial](docs/assets/videos/pose_editor.mp4)
+- [Correspondence selector tutorial](docs/assets/videos/correspondence_selector.mp4)
+- [MRI registration demo](docs/assets/videos/mri.mp4)
 
 ## Pipeline Idea
 
@@ -98,6 +115,11 @@ BODIESReg/
 |-- environment.yml              # optional Conda environment
 |-- requirements.txt             # pip dependencies except PyTorch
 |-- data/                         # example input meshes
+|-- docs/
+|   |-- assets/
+|   |   |-- images/               # README and manual figures
+|   |   `-- videos/               # tutorial and demo videos
+|   `-- user_manual.md            # detailed pipeline notes
 |-- results/                      # output folders, one per input mesh
 |-- scripts/
 |   |-- main.py                   # single scan or simple sequential batch
@@ -121,9 +143,7 @@ BODIESReg/
 |   |-- json_files/               # segmentation and display-color files
 |   |-- pose_detector/            # MediaPipe pose detector model
 |   `-- vposer_v2_05/             # VPoser model files
-|-- utils_python/                 # pipeline implementation
-`-- docs/
-    `-- user_manual.md            # detailed pipeline notes
+`-- utils_python/                 # pipeline implementation
 ```
 
 ## Installation

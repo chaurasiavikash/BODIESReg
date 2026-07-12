@@ -2,7 +2,7 @@
 
 Recommended Python version: `3.10`.
 
-BODIESReg depends on PyTorch, Open3D, MediaPipe, NumPy, SciPy, Matplotlib, and a small set of supporting packages. PyTorch is installed separately because CPU, CUDA, and macOS MPS builds use different wheels.
+BODIESReg depends on PyTorch, Open3D, PyMeshLab, MediaPipe, NumPy, SciPy, Matplotlib, and a small set of supporting packages. PyTorch is installed separately because CPU, CUDA, and macOS MPS builds use different wheels.
 
 ## 1. Create Environment
 
@@ -55,6 +55,7 @@ For SMPL `.pkl` files, each model/gender folder should contain exactly one model
 ```bash
 python -c "import torch; print(torch.__version__)"
 python -c "import open3d; print(open3d.__version__)"
+python -c "import pymeshlab; print(pymeshlab.__version__)"
 python -c "import mediapipe; print(mediapipe.__version__)"
 python scripts/main.py
 ```
@@ -63,4 +64,5 @@ python scripts/main.py
 
 - Use Python 3.10 for best compatibility.
 - Keep PyTorch install separate from `requirements.txt`.
+- PyMeshLab is required for scan downsampling. It preserves noisy MRI-like mesh structure better than Open3D-only quadric decimation in this pipeline.
 - If manual GUI mode is unstable on macOS, run with CPU-safe settings as documented in `README.md`.
