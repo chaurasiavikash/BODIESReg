@@ -101,7 +101,7 @@ def run_custom_pose_creator(config, save_name=SAVE_NAME):
     print(f"Saved custom pose parameters: {params_path}")
     print(f"Saved custom pose mesh: {mesh_path}")
 
-    visualize_point_cloud(smpl_vertices0, custom_vertices)
+    visualize_point_cloud(custom_vertices)
 
     return optimized_params, custom_vertices
 

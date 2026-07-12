@@ -103,11 +103,7 @@ BODIESReg uses the recommended
 `snapshots/V02_05_epoch=08_val_loss=0.03.ckpt` file and ignores other
 checkpoints. Advanced users can substitute another compatible checkpoint by
 renaming it to this expected filename, but the provided default is recommended.
-
-### Body Model and Pose Prior
-
-The registration pipeline includes SMPL-family model evaluation, linear blend
-skinning, rotation conversion, and VPoser-compatible checkpoint inference.
+ 
 
 ### VPoser-Guided Pose Fitting
 

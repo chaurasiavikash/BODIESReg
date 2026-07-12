@@ -17,9 +17,10 @@ import matplotlib.gridspec as gridspec
 from mpl_toolkits.mplot3d import Axes3D
 import json
 import copy
-from matplotlib.offsetbox import OffsetImage, AnnotationBbox
 from PIL import Image
 import os
+import subprocess
+import sys
 import threading
 import gc
 from utils_python.utils_window_sizing import get_adaptive_figure_size
@@ -793,62 +794,146 @@ class InteractiveJointEditor:
         """Show or hide image control sliders"""
         self.image_controls_visible = not self.image_controls_visible
         self.setup_image_controls()
+
+    def _ask_image_path(self, title):
+        """Open a foreground image-file dialog and return the selected path."""
+        if sys.platform == 'darwin':
+            image_path = self._ask_image_path_macos(title)
+            if image_path:
+                return image_path
+
+        return self._ask_image_path_tk(title)
+
+    def _ask_image_path_macos(self, title):
+        """Open the native macOS file dialog."""
+        script = (
+            f'set imageFile to choose file with prompt "{title}" '
+            'of type {"public.image"}\n'
+            'POSIX path of imageFile'
+        )
+        try:
+            result = subprocess.run(
+                ["osascript", "-e", script],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except Exception as e:
+            print(f"Error opening macOS image file dialog: {e}")
+            return None
+
+        if result.returncode != 0:
+            if "User canceled" not in result.stderr:
+                print(f"Error opening macOS image file dialog: {result.stderr.strip()}")
+            return None
+
+        return result.stdout.strip() or None
+
+    def _ask_image_path_tk(self, title):
+        """Open a Tk image-file dialog."""
+        try:
+            from tkinter import filedialog, Tk, TclError
+        except Exception as e:
+            print(f"Error opening image file dialog: {e}")
+            return None
+
+        root = None
+        try:
+            root = Tk()
+            root.withdraw()
+            root.update_idletasks()
+            try:
+                root.attributes('-topmost', True)
+                root.lift()
+                root.focus_force()
+            except TclError:
+                pass
+
+            return filedialog.askopenfilename(
+                parent=root,
+                title=title,
+                filetypes=[
+                    ("Image files", "*.png *.jpg *.jpeg *.bmp *.tif *.tiff"),
+                    ("PNG files", "*.png"),
+                    ("JPEG files", "*.jpg *.jpeg"),
+                    ("BMP files", "*.bmp"),
+                    ("TIFF files", "*.tif *.tiff"),
+                    ("All files", "*.*"),
+                ],
+            )
+        except Exception as e:
+            print(f"Error opening image file dialog: {e}")
+            return None
+        finally:
+            if root is not None:
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+
+    def _load_background_image_from_dialog(self, view):
+        """Load a background image for the requested projection view."""
+        if view == 'xz':
+            title = "Select XZ (Side View) Background Image"
+        elif view == 'yz':
+            title = "Select YZ (Front View) Background Image"
+        else:
+            raise ValueError(f"Unknown background image view: {view}")
+
+        self.update_status(f"Opening {view.upper()} image file dialog...")
+        image_path = self._ask_image_path(title)
+        if not image_path:
+            self.update_status("Image load cancelled")
+            return
+
+        try:
+            image = plt.imread(image_path)
+        except Exception as e:
+            print(f"Error loading {view.upper()} image: {e}")
+            self.update_status(f"Error loading {view.upper()} image")
+            if view == 'xz':
+                self.xz_image = None
+            else:
+                self.yz_image = None
+            return
+
+        if view == 'xz':
+            self.xz_image_path = image_path
+            self.xz_image = image
+        else:
+            self.yz_image_path = image_path
+            self.yz_image = image
+
+        print(f"Loaded {view.upper()} background image: {image_path}")
+        self.update_status(f"Loaded {view.upper()} background image")
+        self.plot_data()
+
+    def _has_background_image(self):
+        """Return True when any projection has a loaded reference image."""
+        return self.xz_image is not None or self.yz_image is not None
+
+    def _image_extent_for_axis(self, ax, scale, offset):
+        """Return an image extent that fills the current projection window."""
+        xlim = ax.get_xlim()
+        ylim = ax.get_ylim()
+        x_center = np.mean(xlim) + offset[0]
+        y_center = np.mean(ylim) + offset[1]
+        width = abs(xlim[1] - xlim[0]) * scale
+        height = abs(ylim[1] - ylim[0]) * scale
+        return [
+            x_center - width / 2,
+            x_center + width / 2,
+            y_center - height / 2,
+            y_center + height / 2,
+        ]
     
     def load_xz_background_image_dialog(self, event):
         """Open file dialog to load XZ background image"""
-        from tkinter import filedialog, Tk
-        root = Tk()
-        root.withdraw()  # Hide the root window
-        
-        # XZ image
-        xz_path = filedialog.askopenfilename(
-            title="Select XZ (Side View) Background Image",
-            filetypes=[("PNG files", "*.png"), ("JPEG files", "*.jpg;*.jpeg"), 
-                  ("BMP files", "*.bmp"), ("TIFF files", "*.tif;*.tiff"), 
-                  ("All image files", "*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff"), 
-                  ("All files", "*.*")]
-        )
-        
-        if xz_path:
-            self.xz_image_path = xz_path
-            try:
-                self.xz_image = plt.imread(xz_path)
-                print(f"Loaded XZ background image: {xz_path}")
-                # Update the visualization with the new image
-                self.update_background_images()
-            except Exception as e:
-                print(f"Error loading XZ image: {e}")
-                self.xz_image = None
-        
-        root.destroy()
+        self._load_background_image_from_dialog('xz')
     
     def load_yz_background_image_dialog(self, event):
         """Open file dialog to load YZ background image"""
-        from tkinter import filedialog, Tk
-        root = Tk()
-        root.withdraw()  # Hide the root window
-        
-        # YZ image
-        yz_path = filedialog.askopenfilename(
-            title="Select YZ (Front View) Background Image",
-            filetypes=[("PNG files", "*.png"), ("JPEG files", "*.jpg;*.jpeg"), 
-                  ("BMP files", "*.bmp"), ("TIFF files", "*.tif;*.tiff"), 
-                  ("All image files", "*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff"), 
-                  ("All files", "*.*")]
-        )
-        
-        if yz_path:
-            self.yz_image_path = yz_path
-            try:
-                self.yz_image = plt.imread(yz_path)
-                print(f"Loaded YZ background image: {yz_path}")
-                # Update the visualization with the new image
-                self.update_background_images()
-            except Exception as e:
-                print(f"Error loading YZ image: {e}")
-                self.yz_image = None
-        
-        root.destroy()
+        self._load_background_image_from_dialog('yz')
     
     def update_background_images(self):
         """Update background images with current scale and offset"""
@@ -863,47 +948,35 @@ class InteractiveJointEditor:
         
         # Add XZ image if available
         if self.xz_image is not None:
-            # Get axis limits
             xlim = self.ax_xz.get_xlim()
-            zlim = self.ax_xz.get_ylim()
-            
-            # Calculate center position based on axis limits and offset
-            x_center = np.mean(xlim) + self.xz_img_offset[0]
-            z_center = np.mean(zlim) + self.xz_img_offset[1]
-            
-            # Create image annotation
-            img = OffsetImage(self.xz_image, zoom=self.xz_img_scale)
-            img.image.axes = self.ax_xz
-            
-            self.xz_img_box = AnnotationBbox(
-                img, (x_center, z_center),
-                frameon=False,
-                pad=0,
-                zorder=0  # Put image in background
+            ylim = self.ax_xz.get_ylim()
+            extent = self._image_extent_for_axis(
+                self.ax_xz, self.xz_img_scale, self.xz_img_offset
             )
-            self.ax_xz.add_artist(self.xz_img_box)
+            self.xz_img_box = self.ax_xz.imshow(
+                self.xz_image,
+                extent=extent,
+                origin='upper',
+                zorder=0
+            )
+            self.ax_xz.set_xlim(xlim)
+            self.ax_xz.set_ylim(ylim)
         
         # Add YZ image if available
         if self.yz_image is not None:
-            # Get axis limits
-            ylim = self.ax_yz.get_xlim()
-            zlim = self.ax_yz.get_ylim()
-            
-            # Calculate center position based on axis limits and offset
-            y_center = np.mean(ylim) + self.yz_img_offset[0]
-            z_center = np.mean(zlim) + self.yz_img_offset[1]
-            
-            # Create image annotation
-            img = OffsetImage(self.yz_image, zoom=self.yz_img_scale)
-            img.image.axes = self.ax_yz
-            
-            self.yz_img_box = AnnotationBbox(
-                img, (y_center, z_center),
-                frameon=False,
-                pad=0,
-                zorder=0  # Put image in background
+            xlim = self.ax_yz.get_xlim()
+            ylim = self.ax_yz.get_ylim()
+            extent = self._image_extent_for_axis(
+                self.ax_yz, self.yz_img_scale, self.yz_img_offset
             )
-            self.ax_yz.add_artist(self.yz_img_box)
+            self.yz_img_box = self.ax_yz.imshow(
+                self.yz_image,
+                extent=extent,
+                origin='upper',
+                zorder=0
+            )
+            self.ax_yz.set_xlim(xlim)
+            self.ax_yz.set_ylim(ylim)
         
         self.fig.canvas.draw_idle()
     
@@ -1052,7 +1125,11 @@ class InteractiveJointEditor:
         # the scan sits in world space.
         #   x < x_centroid  →  #1AAFBC  teal-cyan
         #   x ≥ x_centroid  →  #80634C  warm brown
-        if self.point_cloud_vertices is not None and len(self.point_cloud_vertices) > 0:
+        if (
+            not self._has_background_image()
+            and self.point_cloud_vertices is not None
+            and len(self.point_cloud_vertices) > 0
+        ):
             x_centroid = self.point_cloud_vertices[:, 0].mean()
             neg_mask = self.point_cloud_vertices[:, 0] < x_centroid
             pos_mask = ~neg_mask
@@ -1560,7 +1637,11 @@ class InteractiveJointEditor:
         # Plot point cloud — same centroid-relative x colour scheme as plot_data()
         #   x < x_centroid  →  self.PC_COLOR_NEG  (teal-cyan)
         #   x ≥ x_centroid  →  self.PC_COLOR_POS  (warm brown)
-        if self.point_cloud_vertices is not None and len(self.point_cloud_vertices) > 0:
+        if (
+            not self._has_background_image()
+            and self.point_cloud_vertices is not None
+            and len(self.point_cloud_vertices) > 0
+        ):
             x_centroid = self.point_cloud_vertices[:, 0].mean()
             neg_mask = self.point_cloud_vertices[:, 0] < x_centroid
             pos_mask = ~neg_mask
