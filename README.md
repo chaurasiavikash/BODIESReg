@@ -1,18 +1,19 @@
 # BODIESReg
 
-BODIESReg registers 3D human scans to SMPL, SMPL-H, and SMPL-X body models. It supports automatic registration and manual correction for scans where pose, contact, missing surface, or scanner artifacts make full automation unreliable.
+BODIESReg registers 3D human scans to SMPL, SMPL-H, and SMPL-X body models. It uses projection-based keypoint detection for pose-aligned initialization, then refines the body model with geometric optimization.
 
-The code is written for research use. Defaults favor stable runs on laptops and workstations. Faster hardware settings are available when a machine is known to be stable.
+![BODIESReg registration pipeline](docs/assets/images/pipeline_overview_readme.jpg)
+
+The pipeline supports automatic registration, manual correction for difficult scans, dataset processing, registration visualization, and post-registration body measurements.
 
 ## Table Of Contents
 
-- [Usage](#usage)
-- [Tutorial Videos](#tutorial-videos)
-- [Pipeline Idea](#pipeline-idea)
-- [Repository Layout](#repository-layout)
 - [Installation](#installation)
 - [Support Data](#support-data)
 - [Quickstart](#quickstart)
+- [Core Idea](#core-idea)
+- [Pipeline Flow](#pipeline-flow)
+- [Manual Tool Tutorials](#manual-tool-tutorials)
 - [Register One Scan](#register-one-scan)
 - [Register A Dataset Folder](#register-a-dataset-folder)
 - [Visualize Saved Registration](#visualize-saved-registration)
@@ -21,129 +22,13 @@ The code is written for research use. Defaults favor stable runs on laptops and 
 - [Runtime Settings](#runtime-settings)
 - [Optimization Settings](#optimization-settings)
 - [Reusing Transformations](#reusing-transformations)
+- [Repository Layout](#repository-layout)
 - [Troubleshooting](#troubleshooting)
 - [User Manual](#more-details)
 - [Contact](#contact)
 - [Acknowledgments](#acknowledgments)
 - [Citation](#citation)
 - [License](#license)
-
-## Usage
-
-BODIESReg supports:
-
-- registration of human body scans to SMPL-family models
-- single-scan and dataset-level processing
-- visual and quantitative assessment of registration accuracy
-- post-registration calculation of body measurements
-- manual correction when automatic pose estimation fails
-
-## Tutorial Videos
-
-![BODIESReg registration pipeline](docs/assets/images/pipeline_overview_readme.jpg)
-
-The manual tools are shown in short tutorial videos. Click any preview to open the video.
-
-| Aligner | Pose Editor | Correspondence Selector |
-| --- | --- | --- |
-| [![Aligner tutorial](docs/assets/images/thumb_aligner.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/aligner.mp4) | [![Pose editor tutorial](docs/assets/images/thumb_pose_editor.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/pose_editor.mp4) | [![Correspondence selector tutorial](docs/assets/images/thumb_correspondence_selector.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/correspondence_selector.mp4) |
-
-## Pipeline Idea
-
-BODIESReg first maps the input scan into the SMPL coordinate frame, performs registration there, then maps the registered body back to the original scan frame.
-
-This matters because raw scan coordinates can be far from the SMPL template and may use different units, such as millimeters, centimeters, or meters. Direct optimization would then spend many iterations searching for global translation, rotation, and scale before fitting pose and shape. BODIESReg records this initial transform explicitly:
-
-```text
-original scan frame -> SMPL frame -> registration -> original scan frame
-```
-
-The saved files reflect this design:
-
-- `transformation.json` maps original scan frame to SMPL frame.
-- `transformation_UI.json` stores optional manual correction from the vertex aligner.
-- `smpl_vertices.npy` stores registered vertices in SMPL frame.
-- `transformed_smpl_vertices.npy` stores registered vertices mapped back to original scan frame.
-- `faces.npy` stores topology from the selected SMPL-family model.
-
-```mermaid
-flowchart TD
-    A["Input scan mesh"] --> B["Detect unit and convert working copy to meters"]
-    B --> C["Estimate original-to-SMPL transform"]
-    C --> D["Apply transform to scan"]
-    D --> E["Aligned scan in SMPL frame"]
-    E --> F{"Mode"}
-    F -->|Auto| G["Projection images and MediaPipe landmarks"]
-    G --> H["Pose initialization"]
-    F -->|Manual| I["Vertex aligner"]
-    I --> J["Pose editor"]
-    J --> K["Correspondence selector"]
-    H --> L["Step 6 full-body optimization"]
-    K --> L
-    L --> M["Step 7 dense correspondence"]
-    M --> N["Step 8 fine tuning"]
-    N --> O["Registered SMPL in SMPL frame"]
-    O --> P["Apply inverse UI transform if used"]
-    P --> Q["Apply inverse base transform"]
-    Q --> R["Registered body in original scan frame"]
-    R --> S["Save vertices, joints, errors, segmentation"]
-```
-
-Plain-text fallback:
-
-```text
-input scan
-  -> unit normalization
-  -> original-to-SMPL transform
-  -> aligned scan in SMPL frame
-  -> auto pose or manual tools
-  -> full-body optimization
-  -> dense correspondence and fine tuning
-  -> inverse transforms
-  -> registered body in original scan frame
-  -> saved vertices, joints, errors, and segmentation
-```
-
-For scanner batches, the saved transform can be reused when scans share a similar coordinate system. This is why `CUSTOM_PARAMETERS`, `CUSTOM_TRANSFORMATION`, and optional `CUSTOM_TRANSFORMATION_UI` are useful together.
-
-## Repository Layout
-
-```text
-BODIESReg/
-|-- README.md                     # installation and quickstart
-|-- environment.yml              # optional Conda environment
-|-- requirements.txt             # pip dependencies except PyTorch
-|-- data/                         # example input meshes
-|-- docs/
-|   |-- assets/
-|   |   |-- images/               # README and manual figures
-|   |   `-- videos/               # tutorial and demo videos
-|   `-- user_manual.md            # detailed pipeline notes
-|-- results/                      # output folders, one per input mesh
-|-- scripts/
-|   |-- main.py                   # single scan or simple sequential batch
-|   |-- batch_processor.py        # restartable parallel batch processing
-|   |-- load_registered_data.py   # visualize saved registration outputs
-|   |-- pipeline_runner.py        # registration pipeline steps
-|   |-- post_processor.py         # body measurements after registration
-|   `-- smoke_vertex_aligner.py   # standalone vertex-aligner smoke test
-|-- error_analysis/
-|   `-- error_analysis.py         # per-segment registration errors
-|-- extra/
-|   |-- blender_results.py        # inspect registration in Blender
-|   |-- chi3d_smplx_extractor.py  # convert CHI3D SMPL-X JSON data
-|   |-- create_new_pose.py        # create a custom SMPL-family pose
-|   |-- mesh_upsampler.py         # increase triangle-mesh resolution
-|   |-- npy_exporter.py           # export NPY vertices to mesh formats
-|   |-- repose.py                 # transfer pose between registrations
-|   `-- reshape.py                # transfer shape between registrations
-|-- support_data/
-|   |-- body_models/              # SMPL, SMPL-H, SMPL-X files, user supplied
-|   |-- json_files/               # segmentation and display-color files
-|   |-- pose_detector/            # MediaPipe pose detector model
-|   `-- vposer_v2_05/             # VPoser model files
-`-- utils_python/                 # pipeline implementation
-```
 
 ## Installation
 
@@ -200,7 +85,7 @@ On Windows, activate the environment with:
 
 ## Support Data
 
-Model files are not redistributed with this repository. Download them from the official sources and follow their licenses. Replace the placeholders below with the final links before release.
+Model files are not redistributed with this repository. Download them from the official sources and follow their licenses.
 
 Required external files:
 
@@ -230,7 +115,7 @@ BODIESReg uses the pretrained VPoser checkpoint for pose-aligned initialization 
 
 VPoser was developed by Nima Ghobrani as a part of Human Body Prior. See [their implementation](https://github.com/nghorbani/human_body_prior) for additional functionalities of VPoser.
 
-Users   need to download the official SMPL-family model files and VPoser
+Users need to download the official SMPL-family model files and VPoser
 checkpoint listed above. Those assets remain subject to their original license
 and citation requirements.
 
@@ -320,6 +205,53 @@ The output is saved under:
 ```text
 results/colored_data/
 ```
+
+## Core Idea
+
+BODIESReg projects the input 3D scan into two orthogonal 2D views, detects body keypoints in those projections, combines the projected cues into a 3D pose initialization, and uses inverse kinematics with VPoser to initialize the SMPL-family model. The initialized body is then refined against the scan with geometric optimization.
+
+When automatic pose detection is unreliable, manual tools can correct coarse alignment, pose, and local correspondences before optimization.
+
+## Pipeline Flow
+
+```mermaid
+flowchart TD
+    A["Input scan mesh"] --> B["Detect unit and convert working copy to meters"]
+    B --> C{"Mode"}
+    C -->|Auto| D["Render front and side projections"]
+    D --> E["Detect 2D keypoints"]
+    E --> F["Estimate 3D pose cues"]
+    F --> G["Pose-aligned initialization"]
+    C -->|Manual| H["Vertex aligner"]
+    H --> I["Pose editor"]
+    I --> J["Correspondence selector"]
+    G --> K["Full-body optimization"]
+    J --> K
+    K --> L["Dense correspondence"]
+    L --> M["Fine tuning"]
+    M --> N["Save registered body, errors, and segmentation"]
+```
+
+Plain-text fallback:
+
+```text
+input scan
+  -> unit normalization
+  -> auto keypoint-based pose initialization or manual correction
+  -> full-body optimization
+  -> dense correspondence and fine tuning
+  -> saved vertices, joints, errors, and segmentation
+```
+
+The implementation maps scans into a fitting frame during optimization and maps saved outputs back to the input scan frame. See the [user manual](docs/user_manual.md) for coordinate-frame details.
+
+## Manual Tool Tutorials
+
+The manual tools are shown in short tutorial videos. Click any preview to download the video.
+
+| Aligner | Pose Editor | Correspondence Selector |
+| --- | --- | --- |
+| [![Aligner tutorial](docs/assets/images/thumb_aligner.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/aligner.mp4) | [![Pose editor tutorial](docs/assets/images/thumb_pose_editor.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/pose_editor.mp4) | [![Correspondence selector tutorial](docs/assets/images/thumb_correspondence_selector.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/correspondence_selector.mp4) |
 
 ## Register One Scan
 
@@ -536,6 +468,45 @@ transformation first, then transformation_UI
 ```
 
 Inverse mapping uses reverse order when saving original-frame outputs.
+
+## Repository Layout
+
+```text
+BODIESReg/
+|-- README.md                     # installation and quickstart
+|-- environment.yml               # optional Conda environment
+|-- requirements.txt              # pip dependencies except PyTorch
+|-- data/                         # example input meshes
+|-- docs/
+|   |-- assets/
+|   |   |-- images/               # README and manual figures
+|   |   `-- videos/               # local tutorial-video sources
+|   `-- user_manual.md            # detailed pipeline notes
+|-- results/                      # output folders, one per input mesh
+|-- scripts/
+|   |-- main.py                   # single scan or simple sequential batch
+|   |-- batch_processor.py        # restartable parallel batch processing
+|   |-- load_registered_data.py   # visualize saved registration outputs
+|   |-- pipeline_runner.py        # registration pipeline steps
+|   |-- post_processor.py         # body measurements after registration
+|   `-- smoke_vertex_aligner.py   # standalone vertex-aligner smoke test
+|-- error_analysis/
+|   `-- error_analysis.py         # per-segment registration errors
+|-- extra/
+|   |-- blender_results.py        # inspect registration in Blender
+|   |-- chi3d_smplx_extractor.py  # convert CHI3D SMPL-X JSON data
+|   |-- create_new_pose.py        # create a custom SMPL-family pose
+|   |-- mesh_upsampler.py         # increase triangle-mesh resolution
+|   |-- npy_exporter.py           # export NPY vertices to mesh formats
+|   |-- repose.py                 # transfer pose between registrations
+|   `-- reshape.py                # transfer shape between registrations
+|-- support_data/
+|   |-- body_models/              # SMPL, SMPL-H, SMPL-X files, user supplied
+|   |-- json_files/               # segmentation and display-color files
+|   |-- pose_detector/            # MediaPipe pose detector model
+|   `-- vposer_v2_05/             # VPoser model files
+`-- utils_python/                 # pipeline implementation
+```
 
 ## Troubleshooting
 

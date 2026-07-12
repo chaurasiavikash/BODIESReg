@@ -7,6 +7,8 @@ This manual explains how the registration pipeline works and which settings usua
 - [Main Entry Points](#main-entry-points)
 - [Core Settings In `scripts/main.py`](#core-settings-in-scriptsmainpy)
 - [Pipeline Overview](#pipeline-overview)
+- [Coordinate Frames And Transformations](#coordinate-frames-and-transformations)
+- [Outputs At A Glance](#outputs-at-a-glance)
 - [Step 1: Load Body Model And Initial Parameters](#step-1-load-body-model-and-initial-parameters)
 - [Step 2: Unit Normalization And Alignment](#step-2-unit-normalization-and-alignment)
 - [Step 3-5: Auto Mode](#step-3-5-auto-mode)
@@ -25,7 +27,9 @@ This manual explains how the registration pipeline works and which settings usua
 - [Segment Error Analysis](#segment-error-analysis)
 - [Extra Tools](#extra-tools)
 - [Developer Smoke Tests](#developer-smoke-tests)
+- [Practical Defaults](#practical-defaults)
 - [Common Failure Modes](#common-failure-modes)
+- [Development Notes](#development-notes)
 
 ## Main Entry Points
 
@@ -116,6 +120,70 @@ input mesh
   -> saved outputs
 ```
 
+## Coordinate Frames And Transformations
+
+BODIESReg uses two coordinate frames during registration.
+
+| Frame | Meaning | Typical files |
+| --- | --- | --- |
+| Original frame | Coordinate system and units of the input scan. This is the frame users usually want for exported results. | `transformed_smpl_vertices.npy`, `registered_vertices_original_frame.npy`, `joints_original.json`, `v2v_error_original.txt` |
+| SMPL frame | Internal fitting frame used during optimization. The scan is placed near the SMPL-family template before fitting. | `aligned_vertices.npy`, `smpl_vertices.npy`, `joints_smpl.json`, `v2v_error.txt` |
+
+The base transformation is saved as:
+
+```text
+transformation.json
+```
+
+It maps the original scan frame into the SMPL fitting frame. Manual mode can add a second transformation:
+
+```text
+transformation_UI.json
+```
+
+This file stores manual adjustment from the vertex aligner. It is saved only when the manual vertex aligner is used.
+
+Forward order during fitting:
+
+```text
+original scan frame
+  -> transformation.json
+  -> transformation_UI.json, if present
+  -> SMPL fitting frame
+```
+
+Inverse order when saving original-frame outputs:
+
+```text
+SMPL fitting frame
+  -> inverse transformation_UI.json, if present
+  -> inverse transformation.json
+  -> original scan frame
+```
+
+This order matters. If both transformations exist, applying them in the wrong order shifts or rotates the final result even if registration in SMPL frame looked correct.
+
+## Outputs At A Glance
+
+Each scan writes one result folder:
+
+```text
+results/<mesh_name>/
+```
+
+Most users need these files first:
+
+| File | Use |
+| --- | --- |
+| `transformed_smpl_vertices.npy` | Registered SMPL-family body in the original scan frame. Use this for visualization or export in the scan coordinate system. |
+| `faces.npy` | Triangle topology for `transformed_smpl_vertices.npy` and `smpl_vertices.npy`. |
+| `parameters.pt` | Optimized SMPL, SMPL-H, or SMPL-X parameters. Use this to reload or reuse the registered body model. |
+| `registered_vertices_original_frame.npy` | Input scan vertices matched to SMPL vertex order, in the original scan frame. Useful for pointwise comparisons. |
+| `v2v_error_original.txt` | Per-vertex error in the original scan frame. Use this for practical registration error reporting. |
+| `segmentation.json` | Registered body segmentation labels. |
+
+Files with `smpl` in the name usually live in the internal SMPL fitting frame unless the name also says `transformed`. Files ending in `_original` or `_original_frame` are mapped back to the input scan frame.
+
 ## Step 1: Load Body Model And Initial Parameters
 
 The pipeline loads SMPL, SMPL-H, or SMPL-X using `MODEL_NAME` and `GENDER`.
@@ -188,17 +256,7 @@ Manual mode may add a second transform from the vertex aligner:
 transformation_UI.json
 ```
 
-Forward order:
-
-```text
-transformation first, then transformation_UI
-```
-
-Inverse order:
-
-```text
-transformation_UI inverse first, then transformation inverse
-```
+The forward and inverse order are explained in [Coordinate Frames And Transformations](#coordinate-frames-and-transformations).
 
 ## Step 3-5: Auto Mode
 
@@ -210,9 +268,9 @@ MODE = "auto"
 
 Auto mode does three things:
 
-1. renders mesh projections
-2. estimates pose landmarks with MediaPipe
-3. fits SMPL joints to detected landmarks using VPoser-based pose correction
+1. renders front and side mesh projections
+2. estimates 2D pose landmarks in those projections with MediaPipe
+3. combines the projected landmarks into 3D pose cues and fits SMPL joints with VPoser-based pose correction
 
 Auto mode is fastest when the scan pose is clear and MediaPipe landmarks are reasonable. It can fail on severe contact, unusual poses, or missing body parts. In those cases, use manual mode.
 
@@ -340,24 +398,14 @@ Outputs are saved under:
 results/<mesh_name>/
 ```
 
-Coordinate frames:
+Coordinate-frame summary:
 
 - SMPL frame is the internal frame used during registration.
 - Original frame is the input scan coordinate system, in the original scan units.
 - `transformation.json` maps original frame to SMPL frame.
 - `transformation_UI.json` stores the extra manual alignment from the vertex aligner, when used.
 
-Forward order is:
-
-```text
-transformation.json, then transformation_UI.json
-```
-
-Inverse order is:
-
-```text
-transformation_UI.json inverse, then transformation.json inverse
-```
+See [Coordinate Frames And Transformations](#coordinate-frames-and-transformations) for the transform order.
 
 Common files:
 
