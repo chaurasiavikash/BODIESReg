@@ -34,7 +34,7 @@ The pipeline supports automatic registration, manual correction for difficult sc
 
 Recommended Python version: `3.10`.
 
-PyTorch is installed separately because CPU, CUDA, and macOS MPS builds use different wheels. Install PyTorch first, then install the remaining dependencies.
+Dependency versions are pinned in `requirements.txt`. Keep these pins unless you are intentionally retesting the optimizer stack; `torch==2.8.0` is required for the current validated LBFGS pose-fitting behavior.
 
 ### Option 1: Conda
 
@@ -43,15 +43,7 @@ conda env create -f environment.yml
 conda activate BODIESReg
 ```
 
-Install PyTorch using the command recommended by the official PyTorch installer for your platform:
-
-```bash
-pip install torch torchvision torchaudio
-```
-
-For NVIDIA CUDA, use the CUDA-specific command from the PyTorch website. For Apple Silicon, the standard PyTorch wheel includes MPS support.
-
-Install remaining dependencies:
+If you created the environment manually, install the pinned dependencies:
 
 ```bash
 pip install -r requirements.txt
@@ -65,13 +57,7 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 ```
 
-Install PyTorch first:
-
-```bash
-pip install torch torchvision torchaudio
-```
-
-Then install BODIESReg dependencies:
+Install the pinned dependencies:
 
 ```bash
 pip install -r requirements.txt

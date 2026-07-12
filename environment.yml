@@ -6,4 +6,5 @@ dependencies:
   - python=3.10
   - pip
   - pip:
+      # Pin tested runtime versions in requirements.txt.
       - -r requirements.txt

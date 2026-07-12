@@ -2,7 +2,7 @@
 
 Recommended Python version: `3.10`.
 
-BODIESReg depends on PyTorch, Open3D, PyMeshLab, MediaPipe, NumPy, SciPy, Matplotlib, and a small set of supporting packages. PyTorch is installed separately because CPU, CUDA, and macOS MPS builds use different wheels.
+BODIESReg depends on PyTorch, Open3D, PyMeshLab, MediaPipe, NumPy, SciPy, Matplotlib, and a small set of supporting packages. The tested dependency versions are pinned in `requirements.txt`; keep these pins unless you are intentionally retesting the optimizer stack.
 
 ## 1. Create Environment
 
@@ -20,23 +20,15 @@ conda create -n BODIESReg python=3.10
 conda activate BODIESReg
 ```
 
-## 2. Install PyTorch
-
-Install PyTorch using the command recommended by the official PyTorch installer for your platform:
-
-```bash
-pip install torch torchvision torchaudio
-```
-
-For NVIDIA CUDA, use the matching CUDA wheel from the PyTorch website. For macOS Apple Silicon, the standard PyTorch wheel includes MPS support.
-
-## 3. Install Project Dependencies
+## 2. Install Project Dependencies
 
 ```bash
 pip install -r requirements.txt
 ```
 
-## 4. Install Body Models
+This installs `torch==2.8.0`, which is the version used to validate the current LBFGS pose-fitting behavior.
+
+## 3. Install Body Models
 
 Model files are not redistributed with this repository. Download SMPL, SMPL-H, and SMPL-X from the official sources and follow their licenses.
 
@@ -50,19 +42,20 @@ support_data/body_models/smplx/{gender}/model.npz
 
 For SMPL `.pkl` files, each model/gender folder should contain exactly one model file.
 
-## 5. Verify Installation
+## 4. Verify Installation
 
 ```bash
-python -c "import torch; print(torch.__version__)"
+python -c "import torch; assert torch.__version__.startswith('2.8.0'), torch.__version__; print(torch.__version__)"
 python -c "import open3d; print(open3d.__version__)"
 python -c "import pymeshlab; print(pymeshlab.__version__)"
 python -c "import mediapipe; print(mediapipe.__version__)"
+python -c "import mediapipe.framework"
 python scripts/main.py
 ```
 
 ## Notes
 
 - Use Python 3.10 for best compatibility.
-- Keep PyTorch install separate from `requirements.txt`.
+- Keep `torch==2.8.0` until the pose optimizer is retested against newer PyTorch versions.
 - PyMeshLab is required for scan downsampling. It preserves noisy MRI-like mesh structure better than Open3D-only quadric decimation in this pipeline.
 - If manual GUI mode is unstable on macOS, run with CPU-safe settings as documented in `README.md`.
