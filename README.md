@@ -168,12 +168,13 @@ SMPL-X results.
 
 ## Quickstart
 
-The `data/` folder contains two small example files:
+The `data/` folder contains three small example files:
 
 - `colored_data.obj`: vertex-only OBJ with vertex colors
 - `colorless_data.obj`: vertex-only OBJ without vertex colors
+- `mri.obj`: downsampled MRI-derived example mesh
 
-Both are included so users can test that BODIESReg works with colored and colorless point-cloud-style OBJ files.
+These are included so users can test that BODIESReg works with colored, colorless, and MRI-derived point-cloud-style OBJ files.
 
 To run one example:
 
