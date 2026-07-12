@@ -49,7 +49,7 @@ OUTPUT_DIR = "./results/"
 #   OBJ_FILE_NAME = "subject01.obj"
 # Leave empty to process every non-hidden file in INPUT_DIR sequentially:
 #   OBJ_FILE_NAME = ""
-OBJ_FILE_NAME = "colored_data.obj"
+OBJ_FILE_NAME = "test.ply"
 
 # Input scan coordinate unit.
 # Use "auto" to infer meters, centimeters, or millimeters from robust body extent.
@@ -64,10 +64,10 @@ GENDER = "female"
 # Registration mode.
 #   "auto"   - projection-based automatic pose estimate, no GUI selection
 #   "manual" - GUI vertex aligner, pose editor, and correspondence selector
-MODE = "auto"
+MODE = "manual"
 
 # Show intermediate point-cloud visualizations and extra progress output.
-VERBOSE = False
+VERBOSE = True
 
 # Step 6 optimizer budget.
 # NUM_ITERATIONS is total Step 6 iterations.
@@ -75,7 +75,7 @@ VERBOSE = False
 # Remaining iterations use LBFGS:
 #   LBFGS iterations = max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS)
 # For Adam-only behavior, set NUM_ADAM_ITERATIONS = NUM_ITERATIONS.
-NUM_ITERATIONS = 100
+NUM_ITERATIONS = 20
 NUM_ADAM_ITERATIONS = 20
 
 # Step 8 dense-correspondence fine-tuning iterations.

@@ -11,6 +11,7 @@ Projection-based pose detection helpers for automatic initialization.
 """
 
 import copy
+import json
 import os
 
 import numpy as np
@@ -22,6 +23,42 @@ from utils_python.utils_visualization import (
 
 
 #### code for projections and keypoint detections
+def _to_jsonable(value):
+    """Convert numpy values to JSON-safe Python values."""
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, dict):
+        return {str(key): _to_jsonable(val) for key, val in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_to_jsonable(item) for item in value]
+    return value
+
+
+def export_pose_keypoints_json(output_dir, combined_landmarks, smpl_landmarks, landmark_report):
+    """
+    Save MediaPipe 3D detections and converted SMPL keypoints for figure scripts.
+
+    This is intended as a one-time export helper. Comment out its call in
+    estimate_pose_from_point_cloud after the JSON files are created.
+    """
+    export_dir = os.path.join(output_dir, "keypoint_exports")
+    os.makedirs(export_dir, exist_ok=True)
+
+    files = {
+        "mediapipe_landmarks_3d.json": combined_landmarks,
+        "smpl_keypoints_3d.json": smpl_landmarks,
+        "mediapipe_landmark_report.json": landmark_report,
+    }
+
+    for filename, payload in files.items():
+        path = os.path.join(export_dir, filename)
+        with open(path, "w") as f:
+            json.dump(_to_jsonable(payload), f, indent=2)
+        print(f"Saved keypoint export: {path}")
+
+
 def create_mesh_projections(mesh, faces, output_dir='.', resolution=800, add_calibration=True):
     """
     Create front and side view projections from a mesh and return coordinate mapping info.
@@ -1574,6 +1611,9 @@ def estimate_pose_from_point_cloud(config, aligned_points,  projection_info,verb
 
     # Then convert to SMPL landmarks
     smpl_landmarks = convert_mediapipe_to_smpl_landmarks(combined_landmarks, landmark_report)
+
+    # One-time figure export. Comment this line after creating the skeleton figure inputs.
+    #export_pose_keypoints_json(output_dir, combined_landmarks, smpl_landmarks, landmark_report)
 
 
     # Now you can use the SMPL keypoints
