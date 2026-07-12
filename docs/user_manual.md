@@ -100,7 +100,7 @@ CUSTOM_TRANSFORMATION_UI = None
 
 The main registration work happens in `scripts/pipeline_runner.py`.
 
-![BODIESReg registration pipeline](assets/images/pipeline_overview.png)
+![BODIESReg registration pipeline](assets/images/pipeline_overview_readme.jpg)
 
 At a high level:
 
@@ -236,9 +236,9 @@ The vertex aligner adjusts scan position, rotation, and scale in the SMPL frame.
 
 The returned UI transform is stored separately from the base transform. This matters because the final inverse mapping must undo both transforms in reverse order.
 
-Tutorial video: [Aligner](assets/videos/aligner.mp4)
+Tutorial video: [Aligner](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/aligner.mp4)
 
-<video controls width="720" src="assets/videos/aligner.mp4"></video>
+[![Aligner tutorial](assets/images/thumb_aligner.jpg)](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/aligner.mp4)
 
 Typical use:
 
@@ -250,9 +250,9 @@ Typical use:
 
 The pose editor lets the user drag SMPL joints to better match the scan. The edited landmarks are passed to inverse-kinematics pose fitting.
 
-Tutorial video: [Pose editor](assets/videos/pose_editor.mp4)
+Tutorial video: [Pose editor](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/pose_editor.mp4)
 
-<video controls width="720" src="assets/videos/pose_editor.mp4"></video>
+[![Pose editor tutorial](assets/images/thumb_pose_editor.jpg)](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/pose_editor.mp4)
 
 Typical use:
 
@@ -264,9 +264,9 @@ Typical use:
 
 The correspondence selector lets the user mark matching body regions on the scan and SMPL mesh. These manual correspondences act as local anchors before global Chamfer fitting.
 
-Tutorial video: [Correspondence selector](assets/videos/correspondence_selector.mp4)
+Tutorial video: [Correspondence selector](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/correspondence_selector.mp4)
 
-<video controls width="720" src="assets/videos/correspondence_selector.mp4"></video>
+[![Correspondence selector tutorial](assets/images/thumb_correspondence_selector.jpg)](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/correspondence_selector.mp4)
 
 Typical use:
 
@@ -336,9 +336,9 @@ Use fewer iterations for tests. Use more iterations for final runs when visual q
 
 Outputs are saved under:
 
-Final registration demo: [MRI registration](assets/videos/mri.mp4)
+Final registration demo: [MRI registration](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/mri.mp4)
 
-<video controls width="720" src="assets/videos/mri.mp4"></video>
+[![MRI registration demo](assets/images/thumb_mri.jpg)](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/mri.mp4)
 
 ```text
 results/<mesh_name>/

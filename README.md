@@ -40,14 +40,17 @@ BODIESReg supports:
 
 ## Tutorial Videos
 
-![BODIESReg registration pipeline](docs/assets/images/pipeline_overview.png)
+![BODIESReg registration pipeline](docs/assets/images/pipeline_overview_readme.jpg)
 
-The manual tools are shown in short tutorial videos:
+The manual tools are shown in short tutorial videos. Click any preview to open the MP4.
 
-- [Aligner tutorial](docs/assets/videos/aligner.mp4)
-- [Pose editor tutorial](docs/assets/videos/pose_editor.mp4)
-- [Correspondence selector tutorial](docs/assets/videos/correspondence_selector.mp4)
-- [MRI registration demo](docs/assets/videos/mri.mp4)
+[![Aligner tutorial](docs/assets/images/thumb_aligner.jpg)](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/aligner.mp4)
+
+[![Pose editor tutorial](docs/assets/images/thumb_pose_editor.jpg)](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/pose_editor.mp4)
+
+[![Correspondence selector tutorial](docs/assets/images/thumb_correspondence_selector.jpg)](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/correspondence_selector.mp4)
+
+[![MRI registration demo](docs/assets/images/thumb_mri.jpg)](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/mri.mp4)
 
 ## Pipeline Idea
 
