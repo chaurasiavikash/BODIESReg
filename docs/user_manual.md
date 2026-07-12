@@ -236,9 +236,9 @@ The vertex aligner adjusts scan position, rotation, and scale in the SMPL frame.
 
 The returned UI transform is stored separately from the base transform. This matters because the final inverse mapping must undo both transforms in reverse order.
 
-Tutorial video: [Aligner](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/aligner.mp4)
+Tutorial video: [Aligner](https://github.com/user-attachments/assets/0d1724c9-e672-4d8d-a2a8-cdf2d449d7bc)
 
-[![Aligner tutorial](assets/images/thumb_aligner.jpg)](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/aligner.mp4)
+[![Aligner tutorial](assets/images/thumb_aligner.jpg)](https://github.com/user-attachments/assets/0d1724c9-e672-4d8d-a2a8-cdf2d449d7bc)
 
 Typical use:
 
@@ -250,9 +250,9 @@ Typical use:
 
 The pose editor lets the user drag SMPL joints to better match the scan. The edited landmarks are passed to inverse-kinematics pose fitting.
 
-Tutorial video: [Pose editor](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/pose_editor.mp4)
+Tutorial video: [Pose editor](https://github.com/user-attachments/assets/c16bd7a5-d3c2-4f47-9ca7-2e0a8c3be823)
 
-[![Pose editor tutorial](assets/images/thumb_pose_editor.jpg)](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/pose_editor.mp4)
+[![Pose editor tutorial](assets/images/thumb_pose_editor.jpg)](https://github.com/user-attachments/assets/c16bd7a5-d3c2-4f47-9ca7-2e0a8c3be823)
 
 Typical use:
 
@@ -264,9 +264,9 @@ Typical use:
 
 The correspondence selector lets the user mark matching body regions on the scan and SMPL mesh. These manual correspondences act as local anchors before global Chamfer fitting.
 
-Tutorial video: [Correspondence selector](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/correspondence_selector.mp4)
+Tutorial video: [Correspondence selector](https://github.com/user-attachments/assets/ee0c59d6-884f-42e1-8dc4-23ccf344454d)
 
-[![Correspondence selector tutorial](assets/images/thumb_correspondence_selector.jpg)](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/correspondence_selector.mp4)
+[![Correspondence selector tutorial](assets/images/thumb_correspondence_selector.jpg)](https://github.com/user-attachments/assets/ee0c59d6-884f-42e1-8dc4-23ccf344454d)
 
 Typical use:
 
@@ -335,10 +335,6 @@ Use fewer iterations for tests. Use more iterations for final runs when visual q
 ## Step 9: Save Results
 
 Outputs are saved under:
-
-Final registration demo: [MRI registration](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/mri.mp4)
-
-[![MRI registration demo](assets/images/thumb_mri.jpg)](https://raw.githubusercontent.com/chaurasiavikash/BODIESReg/main/docs/assets/videos/mri.mp4)
 
 ```text
 results/<mesh_name>/
