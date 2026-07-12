@@ -46,7 +46,7 @@ The manual tools are shown in short tutorial videos. Click any preview to open t
 
 | Aligner | Pose Editor | Correspondence Selector |
 | --- | --- | --- |
-| [![Aligner tutorial](docs/assets/images/thumb_aligner.jpg)](https://github.com/user-attachments/assets/0d1724c9-e672-4d8d-a2a8-cdf2d449d7bc) | [![Pose editor tutorial](docs/assets/images/thumb_pose_editor.jpg)](https://github.com/user-attachments/assets/c16bd7a5-d3c2-4f47-9ca7-2e0a8c3be823) | [![Correspondence selector tutorial](docs/assets/images/thumb_correspondence_selector.jpg)](https://github.com/user-attachments/assets/ee0c59d6-884f-42e1-8dc4-23ccf344454d) |
+| [![Aligner tutorial](docs/assets/images/thumb_aligner.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/aligner.mp4) | [![Pose editor tutorial](docs/assets/images/thumb_pose_editor.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/pose_editor.mp4) | [![Correspondence selector tutorial](docs/assets/images/thumb_correspondence_selector.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/tutorial-videos/correspondence_selector.mp4) |
 
 ## Pipeline Idea
 
