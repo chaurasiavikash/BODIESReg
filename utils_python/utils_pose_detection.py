@@ -1612,10 +1612,6 @@ def estimate_pose_from_point_cloud(config, aligned_points,  projection_info,verb
     # Then convert to SMPL landmarks
     smpl_landmarks = convert_mediapipe_to_smpl_landmarks(combined_landmarks, landmark_report)
 
-    # One-time figure export. Comment this line after creating the skeleton figure inputs.
-    #export_pose_keypoints_json(output_dir, combined_landmarks, smpl_landmarks, landmark_report)
-
-
     # Now you can use the SMPL keypoints
     for idx in smpl_landmarks['indices']:
         point = smpl_landmarks['points'][idx]
@@ -1637,8 +1633,7 @@ def estimate_pose_from_point_cloud(config, aligned_points,  projection_info,verb
         visualize_smpl_landmarks_and_pointcloud(
             aligned_points,
             smpl_landmarks,
-            confidence_threshold=0.1,
-            save_path="smpl_skeleton.png"
+            confidence_threshold=0.1
         )
 
 

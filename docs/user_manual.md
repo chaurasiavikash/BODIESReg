@@ -26,7 +26,7 @@ This manual explains how the registration pipeline works and which settings usua
 - [Post-Processing](#post-processing)
 - [Segment Error Analysis](#segment-error-analysis)
 - [Extra Tools](#extra-tools)
-- [Developer Smoke Tests](#developer-smoke-tests)
+- [Developer Checks](#developer-checks)
 - [Practical Defaults](#practical-defaults)
 - [Common Failure Modes](#common-failure-modes)
 - [Development Notes](#development-notes)
@@ -194,13 +194,25 @@ Model files are expected under:
 support_data/
 |-- body_models/
 |   |-- smpl/
-|   |   `-- neutral/
-|   |       `-- basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl
+|   |   |-- neutral/
+|   |   |   `-- basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl
+|   |   |-- male/
+|   |   |   `-- basicmodel_m_lbs_10_207_0_v1.1.0.pkl
+|   |   `-- female/
+|   |       `-- basicmodel_f_lbs_10_207_0_v1.1.0.pkl
 |   |-- smplh/
-|   |   `-- neutral/
+|   |   |-- neutral/
+|   |   |   `-- model.npz
+|   |   |-- male/
+|   |   |   `-- model.npz
+|   |   `-- female/
 |   |       `-- model.npz
 |   |-- smplx/
-|   |   `-- neutral/
+|   |   |-- neutral/
+|   |   |   `-- model.npz
+|   |   |-- male/
+|   |   |   `-- model.npz
+|   |   `-- female/
 |   |       `-- model.npz
 |-- pose_detector/
 |   `-- pose_landmarker_heavy.task
@@ -955,17 +967,15 @@ results/<source>/reshaped_to_<shape_donor>/
 
 `smpl_vertices.npy` is in SMPL frame. `transformed_smpl_vertices.npy` is mapped back to the source original frame.
 
-## Developer Smoke Tests
+## Developer Checks
 
-These tests are useful after editing GUI or utility code.
+These checks are useful after editing GUI or utility code.
 
-Run the vertex aligner alone:
+Run the test suite:
 
 ```bash
-python scripts/smoke_vertex_aligner.py
+python -m pytest tests
 ```
-
-This creates synthetic point clouds and launches only the vertex aligner. It does not need SMPL files, AMASS data, or a full registration result.
 
 Run Python syntax checks:
 

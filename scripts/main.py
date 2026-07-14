@@ -49,7 +49,7 @@ OUTPUT_DIR = "./results/"
 #   OBJ_FILE_NAME = "subject01.obj"
 # Leave empty to process every non-hidden file in INPUT_DIR sequentially:
 #   OBJ_FILE_NAME = ""
-OBJ_FILE_NAME = "colorless_data.obj"
+OBJ_FILE_NAME = "colored_data.obj"
 
 # Input scan coordinate unit.
 # Use "auto" to infer meters, centimeters, or millimeters from robust body extent.
@@ -59,15 +59,15 @@ INPUT_UNIT = "auto"
 # Body model gender.
 # Must match available model folder under support_data/body_models.
 # Common options: "neutral", "male", "female".
-GENDER = "female"
+GENDER = "neutral"
 
 # Registration mode.
 #   "auto"   - projection-based automatic pose estimate, no GUI selection
 #   "manual" - GUI vertex aligner, pose editor, and correspondence selector
-MODE = "manual"
+MODE = "auto"
 
 # Show intermediate point-cloud visualizations and extra progress output.
-VERBOSE = True
+VERBOSE = False
 
 # Step 6 optimizer budget.
 # NUM_ITERATIONS is total Step 6 iterations.
@@ -75,12 +75,12 @@ VERBOSE = True
 # Remaining iterations use LBFGS:
 #   LBFGS iterations = max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS)
 # For Adam-only behavior, set NUM_ADAM_ITERATIONS = NUM_ITERATIONS.
-NUM_ITERATIONS = 20
-NUM_ADAM_ITERATIONS = 20
+NUM_ITERATIONS = 500
+NUM_ADAM_ITERATIONS = 450
 
 # Step 8 dense-correspondence fine-tuning iterations.
 # Increase for final publication-quality polish. Decrease for quick tests.
-FINE_TUNE_ITERATIONS = 100
+FINE_TUNE_ITERATIONS = 1000
 
 # Point count for registration.
 # None means use runtime default from hardware profile.

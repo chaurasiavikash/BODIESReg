@@ -28,9 +28,9 @@ pip install -r requirements.txt
 
 This installs `torch==2.8.0`, which is the version used to validate the current LBFGS pose-fitting behavior.
 
-## 3. Install Body Models
+## 3. Install Support Data
 
-Model files are not redistributed with this repository. Download SMPL, SMPL-H, and SMPL-X from the official sources and follow their licenses.
+Model files are not redistributed with this repository. Download SMPL, SMPL-H, SMPL-X, VPoser 2.0, and the MediaPipe pose landmarker from the official sources and follow their licenses.
 
 Expected folder pattern:
 
@@ -38,9 +38,12 @@ Expected folder pattern:
 support_data/body_models/smpl/{gender}/model_file.pkl
 support_data/body_models/smplh/{gender}/model.npz
 support_data/body_models/smplx/{gender}/model.npz
+support_data/pose_detector/pose_landmarker_heavy.task
+support_data/vposer_v2_05/V02_05.yaml
+support_data/vposer_v2_05/snapshots/V02_05_epoch=08_val_loss=0.03.ckpt
 ```
 
-For SMPL `.pkl` files, each model/gender folder should contain exactly one model file.
+Each model/gender folder should contain exactly one `.pkl` or `.npz` model file.
 
 ## 4. Verify Installation
 

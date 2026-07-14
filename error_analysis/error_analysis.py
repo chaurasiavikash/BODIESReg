@@ -30,7 +30,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # -----------------------------------------------------------------------------
 
 MODEL_NAME = "smplh"          # "smpl", "smplh", or "smplx"
-INPUT_DIR = "./data/chi3d"
+INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
 OBJ_FILE_NAME = ""            # Empty string analyzes all non-hidden mesh files in INPUT_DIR.
 

@@ -125,10 +125,18 @@ support_data/
 |   |   `-- female/
 |   |       `-- basicmodel_f_lbs_10_207_0_v1.1.0.pkl
 |   |-- smplh/
-|   |   `-- neutral/
+|   |   |-- neutral/
+|   |   |   `-- model.npz
+|   |   |-- male/
+|   |   |   `-- model.npz
+|   |   `-- female/
 |   |       `-- model.npz
 |   |-- smplx/
-|   |   `-- neutral/
+|   |   |-- neutral/
+|   |   |   `-- model.npz
+|   |   |-- male/
+|   |   |   `-- model.npz
+|   |   `-- female/
 |   |       `-- model.npz
 |-- json_files/
 |   |-- smpl_part_colors.json
@@ -466,7 +474,7 @@ Inverse mapping uses reverse order when saving original-frame outputs.
 BODIESReg/
 |-- README.md                     # installation and quickstart
 |-- environment.yml               # optional Conda environment
-|-- requirements.txt              # pip dependencies except PyTorch
+|-- requirements.txt              # pinned pip dependencies
 |-- data/                         # example input meshes
 |-- docs/
 |   |-- assets/
@@ -479,8 +487,8 @@ BODIESReg/
 |   |-- batch_processor.py        # restartable parallel batch processing
 |   |-- load_registered_data.py   # visualize saved registration outputs
 |   |-- pipeline_runner.py        # registration pipeline steps
-|   |-- post_processor.py         # body measurements after registration
-|   `-- smoke_vertex_aligner.py   # standalone vertex-aligner smoke test
+|   `-- post_processor.py         # body measurements after registration
+|-- tests/                        # pytest characterization and utility tests
 |-- error_analysis/
 |   `-- error_analysis.py         # per-segment registration errors
 |-- extra/

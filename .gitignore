@@ -1,11 +1,3 @@
-# Ignore entire support_data content
-support_data/**/*
-!support_data/**/
-!support_data/*/.gitkeep
-
-# Alternatively, if you want to be more specific:
-# support_data/3DScan_009_03_mesh_open_high_clean.obj
-
 # Python Virtual Environment
 venv/
 env/
@@ -75,11 +67,22 @@ Thumbs.db
 results/*
 !results/.gitkeep
 
+# External support data. Keep placeholders and redistributable JSON metadata.
 support_data/*
 !support_data/.gitkeep
 !support_data/body_models/
 support_data/body_models/*
 !support_data/body_models/.gitkeep
+!support_data/json_files/
+support_data/json_files/*
+!support_data/json_files/.gitkeep
+!support_data/json_files/smpl_part_colors.json
+!support_data/json_files/smpl_vert_segmentation.json
+!support_data/json_files/smplx_part_colors.json
+!support_data/json_files/smplx_vert_segmentation.json
+!support_data/pose_detector/
+support_data/pose_detector/*
+!support_data/pose_detector/.gitkeep
 !support_data/vposer_v2_05/
 support_data/vposer_v2_05/*
 !support_data/vposer_v2_05/.gitkeep
@@ -104,6 +107,9 @@ graphify-out/
 /Trash/
 /trash/
 
+# Generated analysis outputs
+error_analysis/segment_error_results*/
+
 # User-downloaded third-party source files
 third_party/*
 !third_party/.gitkeep
@@ -112,10 +118,3 @@ third_party/*
 !data/colored_data.obj
 !data/colorless_data.obj
 !data/mri.obj
-!support_data/json_files/
-!support_data/json_files/smpl_part_colors.json
-!support_data/json_files/smpl_vert_segmentation.json
-!support_data/json_files/smplx_part_colors.json
-!support_data/json_files/smplx_vert_segmentation.json
-!support_data/pose_detector/
-!support_data/pose_detector/.gitkeep
