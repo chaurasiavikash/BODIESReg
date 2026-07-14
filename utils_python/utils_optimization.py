@@ -488,10 +488,11 @@ def optimize_pose_to_landmarks(smpl_landmarks, body_params, bm, params_to_optimi
     print(f"Optimizing for {len(relevant_indices)} detected landmarks: {relevant_indices}")
 
     # Create target landmarks tensor
-    target_points = []
-    for idx in relevant_indices:
-        target_points.append(smpl_landmarks['points'][idx])
-    target_landmarks = torch.tensor(target_points, dtype=torch.float32, device=active_device)
+    target_points = np.asarray(
+        [smpl_landmarks['points'][idx] for idx in relevant_indices],
+        dtype=np.float32,
+    )
+    target_landmarks = torch.as_tensor(target_points, dtype=torch.float32, device=active_device)
 
     # Create a working copy of the parameters
     params_copy = {k: v.clone() for k, v in body_params.items()}

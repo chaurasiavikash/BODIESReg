@@ -64,7 +64,7 @@ GENDER = "neutral"
 # Registration mode.
 #   "auto"   - projection-based automatic pose estimate, no GUI selection
 #   "manual" - GUI vertex aligner, pose editor, and correspondence selector
-MODE = "manual"
+MODE = "auto"
 
 # Show intermediate point-cloud visualizations and extra progress output.
 VERBOSE = False

@@ -7,6 +7,7 @@
 import math
 from pathlib import Path
 
+import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -233,11 +234,11 @@ def estimate_pose_and_update_body_params(
 
     reference = body_params["pose_body"]
     dtype = reference.dtype
-    target_points = torch.as_tensor(
+    target_points_array = np.asarray(
         [landmarks["points"][index] for index in landmark_indices],
-        dtype=dtype,
-        device=device,
-    ).unsqueeze(0)
+        dtype=np.float32,
+    )
+    target_points = torch.as_tensor(target_points_array, dtype=dtype, device=device).unsqueeze(0)
     joint_indices = torch.as_tensor(landmark_indices, dtype=torch.long, device=device)
 
     prior = _load_vposer_checkpoint(vposer_directory, device)
