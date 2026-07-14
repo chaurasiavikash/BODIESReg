@@ -540,6 +540,13 @@ If manual mode crashes on macOS or during Open3D GUI launch:
 BODIESREG_DEVICE=cpu BODIESREG_DISABLE_MPS=1 BODIESREG_THREAD_MODE=safe python scripts/main.py
 ```
 
+On Linux, manual GUI workers use software OpenGL by default to avoid common
+Open3D driver crashes. To use hardware OpenGL instead:
+
+```bash
+BODIESREG_DISABLE_SOFTWARE_OPENGL=1 python scripts/main.py
+```
+
 ### MPS Issues
 
 MPS can speed up some PyTorch operations on Apple Silicon, but behavior depends on PyTorch version. If a run fails with an MPS device error, force CPU:

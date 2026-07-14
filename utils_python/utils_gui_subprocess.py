@@ -12,6 +12,7 @@ Subprocess helpers for manual GUI tools.
 
 import os
 import pickle
+import platform
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,12 @@ def _safe_gui_env():
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONUNBUFFERED": "1",
     })
+    if (
+        platform.system().lower() == "linux"
+        and env.get("BODIESREG_DISABLE_SOFTWARE_OPENGL", "0").lower() not in ("1", "true", "yes", "on")
+    ):
+        # Software OpenGL avoids common Linux Open3D GUI crashes in manual mode.
+        env.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
     return env
 
 
