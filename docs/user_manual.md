@@ -1027,8 +1027,8 @@ Wrong saved parameters:
 Open3D GUI crash:
 
 - use CPU-safe manual mode
-- Linux manual GUI workers use software OpenGL by default
-- to use hardware OpenGL on Linux, run `BODIESREG_DISABLE_SOFTWARE_OPENGL=1 python scripts/main.py`
+- on Linux Wayland sessions, manual GUI workers use X11 when `DISPLAY` is available
+- if Open3D still crashes, log in with an Xorg session and rerun manual mode
 - clear stale Python cache if old GUI code appears
 
 MPS error:

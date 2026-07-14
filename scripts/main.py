@@ -36,7 +36,7 @@ if project_root not in sys.path:
 #   "smpl"  - body only
 #   "smplh" - body + hands
 #   "smplx" - body + hands + face
-MODEL_NAME = 'smpl'
+MODEL_NAME = 'smplh'
 
 # Input/output folders.
 # INPUT_DIR should contain mesh files such as .obj, .ply, .stl, .off, .gltf, or .glb.

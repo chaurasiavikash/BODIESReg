@@ -540,11 +540,12 @@ If manual mode crashes on macOS or during Open3D GUI launch:
 BODIESREG_DEVICE=cpu BODIESREG_DISABLE_MPS=1 BODIESREG_THREAD_MODE=safe python scripts/main.py
 ```
 
-On Linux, manual GUI workers use software OpenGL by default to avoid common
-Open3D driver crashes. To use hardware OpenGL instead:
+On Linux Wayland sessions, manual Open3D GUI workers use the X11 display path
+when `DISPLAY` is available. If Open3D still crashes, log out and choose an
+`Xorg` session from the login screen.
 
 ```bash
-BODIESREG_DISABLE_SOFTWARE_OPENGL=1 python scripts/main.py
+echo $XDG_SESSION_TYPE
 ```
 
 ### MPS Issues

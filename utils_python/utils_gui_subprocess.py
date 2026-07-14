@@ -38,12 +38,12 @@ def _safe_gui_env():
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONUNBUFFERED": "1",
     })
-    if (
-        platform.system().lower() == "linux"
-        and env.get("BODIESREG_DISABLE_SOFTWARE_OPENGL", "0").lower() not in ("1", "true", "yes", "on")
-    ):
-        # Software OpenGL avoids common Linux Open3D GUI crashes in manual mode.
-        env.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
+    if platform.system().lower() == "linux":
+        # Open3D's Filament GUI can segfault on Wayland. Use the X11 display
+        # path for manual GUI workers when DISPLAY is available.
+        if env.get("DISPLAY"):
+            env.pop("WAYLAND_DISPLAY", None)
+            env["XDG_SESSION_TYPE"] = "x11"
     return env
 
 
