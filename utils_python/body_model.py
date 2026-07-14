@@ -99,7 +99,15 @@ def _load_model_data(model_path):
     if path.suffix.lower() == ".pkl":
         _restore_legacy_numpy_names()
         with path.open("rb") as handle:
-            return pickle.load(handle, encoding="latin1")
+            try:
+                return pickle.load(handle, encoding="latin1")
+            except ModuleNotFoundError as error:
+                if error.name == "chumpy":
+                    raise ModuleNotFoundError(
+                        "Loading this SMPL .pkl model requires chumpy. Install it with: "
+                        "python -m pip install --no-build-isolation chumpy==0.70"
+                    ) from error
+                raise
     raise ValueError(f"Body model must use .npz or .pkl format: {path}")
 
 

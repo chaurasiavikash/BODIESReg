@@ -2,7 +2,7 @@
 
 Recommended Python version: `3.10`.
 
-BODIESReg depends on PyTorch, Open3D, PyMeshLab, MediaPipe, NumPy, Chumpy, SciPy, Matplotlib, and a small set of supporting packages. The tested dependency versions are pinned in `requirements.txt`; keep these pins unless you are intentionally retesting the optimizer stack.
+BODIESReg depends on PyTorch, Open3D, PyMeshLab, MediaPipe, NumPy, SciPy, Matplotlib, and a small set of supporting packages. The tested dependency versions are pinned in `requirements.txt`; keep these pins unless you are intentionally retesting the optimizer stack.
 
 ## 1. Create Environment
 
@@ -11,6 +11,7 @@ Using conda:
 ```bash
 conda env create -f environment.yml
 conda activate BODIESReg
+python -m pip install --no-build-isolation chumpy==0.70
 ```
 
 Or create your own Python 3.10 environment:
@@ -24,7 +25,12 @@ conda activate BODIESReg
 
 ```bash
 pip install -r requirements.txt
+python -m pip install --no-build-isolation chumpy==0.70
 ```
+
+`chumpy` is required when loading older SMPL `.pkl` model files. Install it as
+the separate command above because its legacy setup can fail under modern pip
+build isolation.
 
 This installs `torch==2.8.0`, which is the version used to validate the current LBFGS pose-fitting behavior.
 

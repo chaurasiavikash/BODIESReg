@@ -41,13 +41,19 @@ Dependency versions are pinned in `requirements.txt`. Keep these pins unless you
 ```bash
 conda env create -f environment.yml
 conda activate BODIESReg
+python -m pip install --no-build-isolation chumpy==0.70
 ```
 
 If you created the environment manually, install the pinned dependencies:
 
 ```bash
 pip install -r requirements.txt
+python -m pip install --no-build-isolation chumpy==0.70
 ```
+
+`chumpy` is installed as a separate post-step because older SMPL `.pkl` model
+files require it during unpickling, but its legacy package setup can fail under
+modern pip build isolation.
 
 ### Option 2: Python venv
 
@@ -61,6 +67,7 @@ Install the pinned dependencies:
 
 ```bash
 pip install -r requirements.txt
+python -m pip install --no-build-isolation chumpy==0.70
 ```
 
 On Windows, activate the environment with:
