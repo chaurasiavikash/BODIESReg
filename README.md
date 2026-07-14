@@ -199,7 +199,7 @@ results/colored_data/
 
 ## Core Idea
 
-BODIESReg projects the input 3D scan into two orthogonal 2D views, detects body keypoints in those projections, combines the projected cues into a 3D pose initialization, and uses inverse kinematics with VPoser to initialize the SMPL-family model. The initialized body is then refined against the scan with geometric optimization.
+BODIESReg projects the input 3D scan into two orthogonal 2D views, estimates body-keypoint coordinates in each 2D projection, combines the two views into 3D keypoint coordinates, and uses inverse kinematics with VPoser to obtain a pose-aligned SMPL-family initialization. The initialized body is then refined against the scan with geometric optimization.
 
 When automatic pose detection is unreliable, manual tools can correct coarse alignment, pose, and local correspondences before optimization.
 
@@ -211,12 +211,13 @@ flowchart TD
     B --> C{"Mode"}
     C -->|Auto| D["Render front and side projections"]
     D --> E["Detect 2D keypoints"]
-    E --> F["Estimate 3D pose cues"]
-    F --> G["Pose-aligned initialization"]
+    E --> F["Combine views into 3D keypoint coordinates"]
+    F --> G["Fit pose with inverse kinematics"]
+    G --> H2["Pose-aligned initialization"]
     C -->|Manual| H["Vertex aligner"]
     H --> I["Pose editor"]
     I --> J["Correspondence selector"]
-    G --> K["Full-body optimization"]
+    H2 --> K["Full-body optimization"]
     J --> K
     K --> L["Dense correspondence"]
     L --> M["Fine tuning"]

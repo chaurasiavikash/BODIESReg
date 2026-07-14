@@ -58,11 +58,10 @@ OBJ_FILE_NAME = "colored_data.obj"  # Example OBJ file name (without path)
 GENDER = "neutral"
 SEGMENTATION_JSON   = './support_data/json_files/smpl_vert_segmentation.json'
 
-# Pipeline settings
-VERBOSE = True  # Show intermediate steps
-NUM_ITERATIONS = 1# Registration iterations
-DOWNSAMPLING = None  # Point count (None = no downsampling)
- 
+# Visualization toggles.
+SHOW_POINT_CLOUD_COMPARISONS = True
+SHOW_JOINT_OVERLAYS = True
+
 config = Config(
         obj_file_name=OBJ_FILE_NAME,
         input_dir=INPUT_DIR,
@@ -72,14 +71,12 @@ config = Config(
     ) 
 def main():
     """Load saved registration outputs and visualize mesh/joint alignment checks."""
-    # Load model
     bm, faces = load_body_model(config)
     
-
-    # There are two versions of the registered mesh, one is in the smpl coordinate system and other one is in the original coordinate system. 
-    
-    # we first load the quantities in the smpl coordinate system, and then we will transform them to the original coordinate system using the transformation obtained from the UI.
-    
+    # Frame convention:
+    # Registration is optimized in the SMPL frame. In that frame, the saved
+    # aligned scan vertices and the recreated SMPL vertices can be compared
+    # directly.
     smpl_parameters = load_body_parameters_pt(config.parameter_file, comp_device)
     
     print("################################")
@@ -91,86 +88,71 @@ def main():
         config.model_name,
         config.parameter_file,
     )
-    # now creating smpl mesh by feeding the registered smpl parameters to the smpl model.
-     
+    # Recreate registered SMPL mesh from saved parameters.
     body_output = bm(**smpl_parameters)
 
-    # Extract faces
     faces = c2c(bm.f)
     
-    # Create the mesh
     body_mesh = trimesh.Trimesh(
         vertices=c2c(body_output.v[0]), 
         faces=faces, 
         vertex_colors=np.tile(colors['grey'], (6890, 1))
     )
     
-    # Extract vertices
     smpl_vertices = body_mesh.vertices
    
      
-    ## now load the aligned input mesh in the smpl coordinate system and compare the registered smpl_version with the aligned input mesh in the smpl coordinate system. 
+    # Compare aligned scan vertices with registered SMPL vertices in SMPL frame.
     aligned_input_vertices = np.load(config.aligned_vertices)
 
  
-    print("################################")
-    visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices)
+    if SHOW_POINT_CLOUD_COMPARISONS:
+        print("################################")
+        visualize_two_point_clouds_stable(aligned_input_vertices, smpl_vertices)
 
 
-    # next we want to verify the entities in the original coordinate system. For that we do two comparisons
-    #. 1. we compare the original mesh with the saved original registered vertices
-    #. 2. We want to verify the transformation which maps the smpl to original frame. For that, we will load the transformation, then apply it to the smpl_vertices
-    #  and compare that with the orignam registered vertices (saved in the original frame) 
-
-    # 1. compare the orignal mesh with the saved original registered vertices. Sinc ethe orignal mesh is too dense, we will load it and then extract only the low resolution 
-    # original mesh by using correspondence indices that are also saved. 
-
-
-    ##-- loading the original mesh
-
+    # Original-frame outputs:
+    # 1. transformed_smpl_vertices.npy contains the complete registered SMPL
+    #    mesh after applying the inverse original-to-SMPL transformation.
+    # 2. registered_vertices_original_frame.npy is equivalent to
+    #    original_vertices[correspondence]. Since correspondence indices may be
+    #    non-unique, this matched scan subset can repeat or miss input points.
+    #
+    # Use transformed_smpl_vertices.npy when you need the intact registered
+    # SMPL-family body in the original scan coordinate system.
     _, original_vertices, _, _ = load_o3d_mesh_vertices_safe(config.obj_file)
 
     correspondence_indices = np.load(config.correspondence_original_smpl)
-    original_registered_vertices = original_vertices[correspondence_indices]  # equivalent to np.load(config.registered_vertices) this is the original low resolution vertices
+    original_registered_vertices = original_vertices[correspondence_indices]
 
-    original_registered_vertices2 = np.load(config.registered_vertices)  # this is the original low resolution vertices    
- 
-    # import json 
-    # with open(config.transformation_path, 'r') as f:
-    #     transformation = json.load(f)
-    # smpl_transformed_vertices= apply_inverse_transformation(aligned_input_vertices, transformation,transform_UI= False)
+    # Compare transformed SMPL vertices with matched scan vertices in original frame.
+    smpl_transformed_vertices = np.load(config.transformed_smpl_vertices)
 
-  
-    smpl_transformed_vertices = np.load(config.transformed_smpl_vertices)  ## this is the transformed smpl vertices in the original space. We will compare this with the original registered vertices in the original space to verify that they are aligned.
-
-    visualize_two_point_clouds_stable(original_registered_vertices,smpl_transformed_vertices)
+    if SHOW_POINT_CLOUD_COMPARISONS:
+        visualize_two_point_clouds_stable(original_registered_vertices, smpl_transformed_vertices)
     
-    ## load joints as well
-
-    ## visualize original registered vertices and original joints 
-
-
-    ## first visualize the smpl vertrices and joints in the smpl coordiantes 
+    # Joint files:
+    # joints_smpl.json stores registered joints in the SMPL frame.
+    # joints_original.json stores those same joints after inverse
+    # transformation into the original scan frame.
     with open(config.joints_smpl_path, 'r') as f:
         joints_smpl = json.load(f)
-
-    visualize_joints_and_point_cloud(
-        smpl_vertices, joints_smpl, "SMPL vertices and SMPL joints in SMPL frame"
-    )
 
     with open(config.joints_original_path, 'r') as f:
         joints_original = json.load(f)
 
-    visualize_joints_and_point_cloud(
-        original_registered_vertices, joints_original,
-        "Original registered vertices and original joints"
-    )
-
-    # now visualize smpl_transformed vertices and original joints in the original space to verify that they are aligned.
-    visualize_joints_and_point_cloud(
-        smpl_transformed_vertices, joints_original,
-        "SMPL transformed vertices and original joints"
-    )
+    if SHOW_JOINT_OVERLAYS:
+        visualize_joints_and_point_cloud(
+            smpl_vertices, joints_smpl, "SMPL vertices and SMPL joints in SMPL frame"
+        )
+        visualize_joints_and_point_cloud(
+            original_registered_vertices, joints_original,
+            "Matched scan vertices and original-frame joints"
+        )
+        visualize_joints_and_point_cloud(
+            smpl_transformed_vertices, joints_original,
+            "Transformed SMPL vertices and original-frame joints"
+        )
 
 if __name__ == "__main__":
     main()

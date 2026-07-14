@@ -43,7 +43,6 @@ VERBOSE = False
 NUM_ITERATIONS = 50 
 NUM_ADAM_ITERATIONS = 10 
 FINE_TUNE_ITERATIONS = 100
-DOWNSAMPLING = None
 
 # Optional reusable initialization for batch scans from same coordinate system.
 CUSTOM_PARAMETERS = None
@@ -264,7 +263,6 @@ def run_pipeline_for_file(file_name):
         verbose=VERBOSE,
         config=config,
         num_iterations=NUM_ITERATIONS,
-        downsampling=DOWNSAMPLING,
         adam_iterations=NUM_ADAM_ITERATIONS,
         lbfgs_iterations=max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS),
         fine_tune_iterations=FINE_TUNE_ITERATIONS,

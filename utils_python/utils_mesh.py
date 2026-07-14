@@ -240,7 +240,6 @@ def downsample_mesh(file_path, target_num_vertices, output_path=None):
     str
         Path to the saved downsampled mesh file
     """
-    # Validate input file
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"Input file not found: {file_path}")
 
@@ -266,9 +265,7 @@ def downsample_mesh(file_path, target_num_vertices, output_path=None):
     decimated_vertices = len(mesh.vertices)
     print(f"After Open3D downsampling: {decimated_vertices} vertices")
 
-    # Determine output path
     if output_path is None:
-        # Create output filename
         base_name = os.path.splitext(file_path)[0]
         output_path = f"{base_name}_decimated_{decimated_vertices}verts.obj"
 

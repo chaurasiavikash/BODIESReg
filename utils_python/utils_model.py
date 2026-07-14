@@ -110,14 +110,3 @@ def load_default_body_parameters(bm):
     body_output = bm(**body_params)
     vertices = body_output.v[0].detach().cpu().numpy()
     return body_params, vertices
-
-
-
-
-
-
-
-
-
-
-# Get rest pose joints from SMPL model

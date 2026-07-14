@@ -27,7 +27,14 @@ from utils_python.utils_visualization import visualize_point_cloud
 
 
 def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, original_target_vertices, correspondence,transformation,config, transformation_UI = False, verbose=True):
-        """Save registered outputs in SMPL frame and original scan frame."""
+        """
+        Save registered outputs in SMPL frame and original scan frame.
+
+        `original_target_vertices` already follows the final correspondence, so it
+        can include repeated scan vertices when correspondence is non-unique.
+        `transformed_smpl_vertices` is the complete SMPL body mapped back to the
+        original scan frame.
+        """
 
         body_output = bm(**optimized_params)
         num_joints = 22
@@ -35,41 +42,29 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
         joints = joints.cpu().detach().numpy()
 
 
-        # Step 1. Save optimized parameters.
         torch.save(optimized_params, config.parameter_file)
 
-        # Step 2. Save segmented correspondences.
         map_smpl_indices_with_correspondence(config.template_segmentation, config.segmentation, correspondence)
 
-        # Step 3. Save SMPL-frame vertices and joints.
-        save_vertices_numpy(smpl_vertices, config.smpl_vertices)                     ## registered smpl vertices in the smpl coordinate system
-        save_joints_to_json(joints, config.joints_smpl_path)                         ## registered smpl joints in the smpl coordinate system
-        save_vertices_numpy(original_target_vertices, config.registered_vertices)    ## original target vertices is the registered vertices in the original space
+        save_vertices_numpy(smpl_vertices, config.smpl_vertices)
+        save_joints_to_json(joints, config.joints_smpl_path)
+        save_vertices_numpy(original_target_vertices, config.registered_vertices)
+        save_vertices_numpy(correspondence,config.correspondence_original_smpl)
 
-
-
-        #===== saving vertices correspondences
-        save_vertices_numpy(correspondence,config.correspondence_original_smpl)      ## correspondence between original vertices and smpl vertices (index of smpl vertex for each original target vertex) in smpl frame
-        ##
-
-        ## Step 4. Saving aligned input vertices and correspondence between aligned input vertices and smpl vertices
         print("saving correspondence between aligned input and smpl")
         correspondence_aligned = spatial_filter_correspondence(
         smpl_vertices,
         aligned_input_vertices,
         scale_factor=10.0
                 )
-        save_vertices_numpy(correspondence_aligned,config.correspondence_aligned_smpl)   ## correspondence between aligned input vertices and smpl vertices (index of aligned input vertex for each smpl vertex)
+        save_vertices_numpy(correspondence_aligned,config.correspondence_aligned_smpl)
 
-
-        ## rearranging aligned input vertices according to smpl vertices using the correspondence
+        # Reorder aligned scan vertices by SMPL vertex index for v2v error output.
         aligned_input_vertices = aligned_input_vertices[correspondence_aligned]
-        ## saving aligned input vertices in the order of smpl vertices
-        save_vertices_numpy(aligned_input_vertices ,config.aligned_vertices)  # saving aligned vertices for later use in pose estimation and correspondence evaluation
+        save_vertices_numpy(aligned_input_vertices ,config.aligned_vertices)
 
-        ## saving vertex error between aligned input vertices and smpl vertices   in the smpl frame
-        v2v_error = 1000*np.linalg.norm(smpl_vertices - aligned_input_vertices, axis=1) # error in mm
-        ## smpl mesh height is 2 meters
+        # SMPL-frame vertex error is saved in millimetres.
+        v2v_error = 1000*np.linalg.norm(smpl_vertices - aligned_input_vertices, axis=1)
         with open(config.v2v_error_path, "w") as f:
             for error in v2v_error:
                     f.write(f"{error}\n")
@@ -79,7 +74,6 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
 
 
 
-        # Step 5. Map SMPL vertices and joints back to original scan frame.
         # Inverse order is UI transform first, then base Step 2 transform.
         if transformation is not None or transformation_UI is not False:
             transformed_joints = apply_inverse_transformation(joints, transformation, transformation_UI)
@@ -91,24 +85,20 @@ def smpl_to_original(bm,optimized_params,smpl_vertices, aligned_input_vertices, 
 
 
         # Pin vertex 0 to the matched original target vertex for saved original-frame outputs.
-        adjusted_centroid = original_target_vertices[0] -transformed_smpl_vertices[0]  # Using the first vertex of the original target as the reference point
+        adjusted_centroid = original_target_vertices[0] -transformed_smpl_vertices[0]
         transformed_smpl_vertices = transformed_smpl_vertices + adjusted_centroid
         transformed_joints = transformed_joints + adjusted_centroid
 
-        ## saving transformation from original to smpl (save None-safe JSON; skipped if no transformation)
         if transformation is not None:
             save_transformation_json(transformation, config.transformation_path)
         if transformation_UI is not False:
             save_transformation_json(transformation_UI, config.transformation_UI_path)
-        save_vertices_numpy(transformed_smpl_vertices, config.transformed_smpl_vertices)  ## transformed smpl vertices in the original space
+        save_vertices_numpy(transformed_smpl_vertices, config.transformed_smpl_vertices)
         save_joints_to_json(transformed_joints, config.joints_original_path)
 
 
-        # error calculation in the original frame
-        # NOTE: units match the vertex coordinate units (metres for CHI3D, mm for bodies dataset)
+        # Original-frame errors keep the original scan units.
         v2v_error_original =  np.linalg.norm(original_target_vertices - transformed_smpl_vertices, axis=1)
-        ## smpl mesh height is 2 meters
-        # Z range: -0.2056 to 1.8400, height = 2.0456
         with open(config.v2v_error_path_original, "w") as f:
             for error in v2v_error_original:
                 f.write(f"{error}\n")

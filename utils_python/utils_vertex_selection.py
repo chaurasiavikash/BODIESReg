@@ -57,13 +57,13 @@ class CorrespondenceSelector:
         # Each column's display height will be driven by z_span (XZ, YZ) or
         # y_span (XY).  We pick a single row-height so the figure isn't
         # absurdly tall; the key is that xlim/ylim carry the correct aspect.
-        # We no longer call set_aspect('equal') at all — that's the fix.
+        # Do not call set_aspect('equal'); GridSpec geometry already preserves aspect.
 
-        # Column widths in data units → used for both width_ratios and figsize
+        # Column widths in data units, used for both width_ratios and figsize.
         col_h_spans = [x_span, y_span, x_span]   # horizontal data span per col
         col_v_spans = [z_span, z_span, y_span]    # vertical  data span per col
 
-        # Physical column widths on screen (inches): scale so total ≈ 15 in
+        # Physical column widths on screen: scale so total is about 15 inches.
         scale = 15.0 / sum(col_h_spans)
         col_w_in = [s * scale for s in col_h_spans]
 
@@ -79,18 +79,18 @@ class CorrespondenceSelector:
         fig_w = sum(col_w_in) + 0.4      # tiny margin
 
         # Height is a blend between two extremes, controlled by aspect_blend:
-        #   0.0 → pure golden-ratio landscape (fig_w / φ)  — tightest window,
-        #          columns have no vertical room → XZ/YZ appear stretched wide
-        #   1.0 → data-correct aspect ratio  (2*row_h_in + 1.2) — rows sized
+        #   0.0 -> pure golden-ratio landscape (fig_w / PHI), tightest window.
+        #          Columns have no vertical room, so XZ/YZ appear stretched wide.
+        #   1.0 -> data-correct aspect ratio (2*row_h_in + 1.2). Rows sized
         #          so each cell shows data undistorted, but may be near-square
         #
-        # Tune aspect_blend upward (e.g. 0.5–0.7) if XZ/YZ look too stretched.
-        # Tune it downward (e.g. 0.2–0.3) if the window feels too tall.
+        # Tune aspect_blend upward (e.g. 0.5-0.7) if XZ/YZ look too stretched.
+        # Tune it downward (e.g. 0.2-0.3) if the window feels too tall.
         PHI          = 1.6180339887
         fig_h_golden = fig_w / PHI
         fig_h_data   = 2 * row_h_in + 1.2
         fig_h        = (1.0 - aspect_blend) * fig_h_golden + aspect_blend * fig_h_data
-        # Safety: never taller than the golden-ratio portrait inverse (φ:1)
+        # Safety: never taller than the golden-ratio portrait inverse.
         fig_h        = min(fig_h, fig_w * PHI / 2)
 
         figure_dpi = float(plt.rcParams.get("figure.dpi", 100.0))
@@ -112,12 +112,12 @@ class CorrespondenceSelector:
             ax.set_xticks([])
             ax.set_yticks([])
 
-        # Lasso selectors — cloud 1
+        # Lasso selectors for cloud 1.
         self.lasso1_xz = LassoSelector(self.ax1_xz, self.select_callback_1_xz, button=1, useblit=True)
         self.lasso1_yz = LassoSelector(self.ax1_yz, self.select_callback_1_yz, button=1, useblit=True)
         self.lasso1_xy = LassoSelector(self.ax1_xy, self.select_callback_1_xy, button=1, useblit=True)
 
-        # Lasso selectors — cloud 2
+        # Lasso selectors for cloud 2.
         self.lasso2_xz = LassoSelector(self.ax2_xz, self.select_callback_2_xz, button=1, useblit=True)
         self.lasso2_yz = LassoSelector(self.ax2_yz, self.select_callback_2_yz, button=1, useblit=True)
         self.lasso2_xy = LassoSelector(self.ax2_xy, self.select_callback_2_xy, button=1, useblit=True)
@@ -140,7 +140,7 @@ class CorrespondenceSelector:
 
         # Button layout: three buttons, right-aligned to `right`
         btn_h  = 0.05
-        btn_y  = 0.035   # ← move buttons up (was 0.005)
+        btn_y  = 0.035
         gap    = 0.005
         w_done   = 0.08
         w_clear  = 0.11
@@ -167,7 +167,7 @@ class CorrespondenceSelector:
         self.btn_done.on_clicked(self.done_selection)
 
         # Info text: left-aligned to the left edge of the plot area
-        self.info_text.set_position((left, 0.042))  # ← move info text up (was 0.012)
+        self.info_text.set_position((left, 0.042))
         self.info_text.set_ha('left')
 
     # ── Selection callbacks ──────────────────────────────────────────────────

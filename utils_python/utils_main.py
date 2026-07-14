@@ -104,4 +104,4 @@ from utils_python.utils_pose_detection import (
     estimate_pose_from_point_cloud,
 )
 
-np.set_printoptions(precision=7)  # Set to 4 decimal places
+np.set_printoptions(precision=7)

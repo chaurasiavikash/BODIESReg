@@ -171,7 +171,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
         verbose (bool): Print progress statements
         config (Config): Configuration object with paths and model settings
         num_iterations (int): Number of optimization iterations
-        downsampling (int or None): Target point count for downsampling (None = no downsampling)
+        downsampling (int or None): Target point count override (None = runtime default)
         runtime_config (RuntimeConfig or None): Hardware-aware runtime settings
         optimization_config (OptimizationConfig or None): Opt-in optimizer/performance settings
         adam_iterations (int or None): Number of Adam iterations in Step 6
@@ -225,7 +225,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     bm, faces = load_body_model(config)
     if custom_parameters is not None:
         print(f"Loading custom parameters from {custom_parameters}")
-        # the parameter loaded and the model choosen should match otherwise, there will be a shape mismatch error when the parameters are fed to the model.
+        # Loaded parameters must match the selected model family.
         body_params = load_body_parameters_pt(custom_parameters, comp_device)
         verify_body_parameters_match_model(body_params, bm, config.model_name, custom_parameters)
         body_output = bm(**body_params)
@@ -351,7 +351,7 @@ def run_pipeline(mode='auto', verbose=False, config=None, num_iterations=3000, d
     optimized_mesh = make_o3d_triangle_mesh(body_output.v[0], faces, colors['red'])
     smpl_vertices = open3d_mesh_vertices(optimized_mesh)
 
-    # Save parameters
+    # Save optimized parameters and model faces.
     print(f'Saving parameters to {config.parameter_file}')
     torch.save(optimized_params, config.parameter_file)
     np.save(config.faces_file, faces)
@@ -429,15 +429,6 @@ def _run_auto_pose_estimation(verbose, config, transformed_mesh, original_faces,
         print("################################")
         print('Step 5. Optimizing pose to landmarks')
         print("################################")
-
-    # body_params = optimize_pose_to_landmarks(
-    #     smpl_landmarks,
-    #     body_params,
-    #     bm,
-    #     ['root_orient'],
-    #     num_iterations=500,
-    #     learning_rate=0.01
-    # )
 
     optimized_params = estimate_pose_and_update_body_params(
         smpl_landmarks,

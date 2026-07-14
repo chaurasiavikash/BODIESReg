@@ -212,9 +212,15 @@ def main():
 
     if source_original_vertices_path.exists():
         source_original_vertices = np.load(source_original_vertices_path)
-        ## traslation adjustment needed to align the reposed original vertices with the source original vertices.
-        #adjusted_centroid = source_original_vertices[0] - reposed_original_vertices[0]  # Using the first vertex of the original target as the reference point
-        #reposed_original_vertices = reposed_original_vertices + adjusted_centroid
+        # Optional translation adjustment after repose.
+        # Reposing can move the body in the original frame, so choose the anchor
+        # that should stay fixed for the specific use case. For example, align
+        # min z when feet/ground contact should match, max z when head height
+        # should match, or centroid when overall body position should match.
+        # The vertex-0 anchor below is only a template. Replace it with the
+        # anchor rule that makes sense for the subject and pose.
+        # adjusted_centroid = source_original_vertices[0] - reposed_original_vertices[0]
+        # reposed_original_vertices = reposed_original_vertices + adjusted_centroid
         
         print("################################")
         print("Saving reposed outputs")

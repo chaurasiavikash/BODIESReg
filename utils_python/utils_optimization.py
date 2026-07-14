@@ -107,21 +107,16 @@ def chamfer_distance(
     total_loss = torch.tensor(0.0, dtype=smpl_vertices.dtype, device=smpl_vertices.device)
     correspondence_count = 0
 
-    # Keep track of which vertices have been assigned correspondence
     input_used_indices = set()
     smpl_used_indices = set()
 
-    # Process each correspondence group
     for i, (input_indices, smpl_indices) in enumerate(correspondences):
-        # Convert to tensors if they're lists
         input_indices = torch.tensor(input_indices, dtype=torch.long, device=input_vertices.device)
         smpl_indices = torch.tensor(smpl_indices, dtype=torch.long, device=smpl_vertices.device)
 
-        # Get the corresponding vertices from each cloud
         input_correspondence = input_vertices[input_indices]
         smpl_correspondence = smpl_vertices[smpl_indices]
 
-        # Track used indices
         input_used_indices.update(input_indices.tolist())
         smpl_used_indices.update(smpl_indices.tolist())
 
@@ -141,7 +136,6 @@ def chamfer_distance(
             return total_loss
         return total_loss / correspondence_count
 
-    # Find unused indices
     all_input_indices = set(range(len(input_vertices)))
     all_smpl_indices = set(range(len(smpl_vertices)))
 
@@ -163,7 +157,6 @@ def chamfer_distance(
         total_loss += remaining_loss
         correspondence_count += 1
 
-    # Return average loss
     return total_loss / correspondence_count
 
 
@@ -196,7 +189,6 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         optimized_params: Dictionary of optimized parameters
     """
 
-    # Start timing
     start_time = time.time()
     if runtime_config is None:
         runtime_config = make_runtime_config(comp_device)
@@ -220,11 +212,9 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         else max(0, optimization_config.lbfgs_iterations)
     )
 
-    # Set default parameter weights if not provided
     if param_weights is None:
         param_weights = {param: 1.0 for param in params_to_optimize}
     else:
-        # Fill in missing weights with default value 1.0
         for param in params_to_optimize:
             if param not in param_weights:
                 param_weights[param] = 1.0
@@ -245,30 +235,24 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     print(f"  log_interval: {optimization_config.log_interval}")
     print(f"  record_loss_history: {optimization_config.record_loss_history}")
 
-    # When segmentation is not provided
     if segmentation_indices is None:
         body_output = bm(**body_params)
-        # Extract vertices
         model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
         segmentation_indices = np.array(range(len(model_vertices)))
 
-    # Convert input vertices to a PyTorch tensor if not already
     if not isinstance(input_vertices, torch.Tensor):
         input_vertices = torch.tensor(input_vertices, dtype=torch.float32, device=comp_device)
 
-    # Create a working copy of the parameters
     params_copy = {k: v.clone() for k, v in body_params.items()}
 
     # Regularization anchors Step 6 to pose/shape estimated before full-body fitting.
     initial_params = {param_name: params_copy[param_name].clone().detach()
                      for param_name in params_to_optimize if param_name in params_copy}
 
-    # Prepare parameters for optimization
     parameters = []
-    param_names = []  # Keep track of parameter names in the same order
+    param_names = []
     for param_name in params_to_optimize:
         if param_name in params_copy:
-            # Make parameter requires gradient
             param = params_copy[param_name].clone().detach().requires_grad_(True)
             params_copy[param_name] = param
             parameters.append(param)
@@ -276,15 +260,12 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
         else:
             print(f"Warning: Parameter '{param_name}' not found in body parameters.")
 
-    # Set up the optimizer
     losses = []
 
     def compute_loss(active_input_vertices, iteration, total_iterations):
-        # Update the parameters dictionary with current values
         for param_name, param in zip(param_names, parameters):
             params_copy[param_name] = param
 
-        # Forward pass through the body model
         body_output = bm(**params_copy)
         model_vertices = body_output.v[0]
 
@@ -383,11 +364,9 @@ def optimize_body_parameters(input_vertices, body_params, bm, params_to_optimize
     run_adam_stage("Step 6 Adam", input_vertices, adam_iterations, learning_rate)
     run_lbfgs_stage("Step 6 LBFGS", input_vertices, lbfgs_iterations)
 
-    # End timing
     end_time = time.time()
     print(f"Optimization completed in {end_time - start_time:.2f} seconds")
 
-    # Create the final optimized parameters dictionary
     optimized_params = {k: v.clone() for k, v in body_params.items()}
     for param_name, param in zip(param_names, parameters):
         optimized_params[param_name] = param.detach()
@@ -414,65 +393,50 @@ def finetune_optimized_body_parameters(input_vertices, body_params, bm, params_t
         optimized_params: Dictionary of optimized parameters
     """
 
-    # Start timing
     start_time = time.time()
     if optimization_config is None:
         optimization_config = make_optimization_config()
 
-    # Convert input vertices to a PyTorch tensor if not already
     if not isinstance(input_vertices, torch.Tensor):
         input_vertices = torch.tensor(input_vertices, dtype=torch.float32, device=comp_device)
 
-    # Create a working copy of the parameters
     params_copy = {k: v.clone() for k, v in body_params.items()}
 
-    # Prepare parameters for optimization
     parameters = []
     for param_name in params_to_optimize:
         if param_name in params_copy:
-            # Make parameter requires gradient
             param = params_copy[param_name].clone().detach().requires_grad_(True)
             params_copy[param_name] = param
             parameters.append(param)
         else:
             print(f"Warning: Parameter '{param_name}' not found in body parameters.")
 
-    # Set up the optimizer
     optimizer = optim.Adam(parameters, lr=learning_rate)
 
-    # Optimization loop
     losses = []
     for iteration in range(num_iterations):
         optimizer.zero_grad()
 
-        # Update the parameters dictionary with current values
         for param_name, param in zip(params_to_optimize, parameters):
             params_copy[param_name] = param
 
-        # Forward pass through the body model
         body_output = bm(**params_copy)
 
-        # Extract vertices
         model_vertices = body_output.v[0]  # Shape: [num_vertices, 3]
 
-        # Compute the loss (chamfer distance between model and target vertices)
         loss = torch.mean((model_vertices - input_vertices) ** 2)
         if optimization_config.record_loss_history:
             losses.append(float(loss.detach().cpu()))
 
-        # Print the loss at regular intervals
         if iteration % optimization_config.log_interval == 0 or iteration == num_iterations - 1:
             print(f"Iteration {iteration}: Loss = {loss.item():.6f}")
 
-        # Backpropagation and optimization step
         loss.backward()
         optimizer.step()
 
-    # End timing
     end_time = time.time()
     print(f"Optimization completed in {end_time - start_time:.2f} seconds")
 
-    # Create the final optimized parameters dictionary
     optimized_params = {k: v.clone() for k, v in body_params.items()}
     for param_name, param in zip(params_to_optimize, parameters):
         optimized_params[param_name] = param.detach()

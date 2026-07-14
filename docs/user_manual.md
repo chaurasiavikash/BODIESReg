@@ -89,7 +89,6 @@ Optimization:
 NUM_ITERATIONS = 500
 NUM_ADAM_ITERATIONS = 450
 FINE_TUNE_ITERATIONS = 1000
-DOWNSAMPLING = None
 ```
 
 Optional reuse:
@@ -282,7 +281,7 @@ Auto mode does three things:
 
 1. renders front and side mesh projections
 2. estimates 2D pose landmarks in those projections with MediaPipe
-3. combines the projected landmarks into 3D pose cues and fits SMPL joints with VPoser-based pose correction
+3. combines the two projected views into 3D keypoint coordinates, then fits SMPL joints with VPoser-based inverse kinematics
 
 Auto mode is fastest when the scan pose is clear and MediaPipe landmarks are reasonable. It can fail on severe contact, unusual poses, or missing body parts. In those cases, use manual mode.
 
@@ -505,13 +504,15 @@ Recommended use:
 - `balanced`: moderate CPU use
 - `max`: benchmarking only
 
-Downsampling override:
+Advanced downsampling override:
+
+BODIESReg chooses a hardware-aware registration point count automatically. To override it for speed or quality experiments:
 
 ```bash
 BODIESREG_DOWNSAMPLING=10000 python scripts/main.py
 ```
 
-In `scripts/main.py`, `DOWNSAMPLING = None` means runtime defaults are used.
+Use `BODIESREG_DOWNSAMPLING=0` to disable this runtime downsampling override.
 
 ## Reusing Parameters And Transformations
 

@@ -11,12 +11,12 @@ utils_postProcessor.py
 ======================
 All post-processing calculations:
   - segment lengths   (cm)
-  - segment volumes   (cm³)
-  - cross-section areas ())cm
+  - segment volumes   (cm^3)
+  - cross-section areas (cm^2)
 
 Unit auto-detection: raw joint coordinates are inspected and the
 input unit (mm / cm / m) is detected automatically; all outputs are
-standardised to cm / cm² / cm³.
+standardized to cm / cm^2 / cm^3.
 """
 
 import numpy as np
@@ -99,7 +99,7 @@ BODY_PART_TO_JOINTS = {
     "head": {"joint1": "neck", "joint2": "head"},
 }
 
-# No default CROSS_SECTION_SPECS — requests are always passed in explicitly
+# No default CROSS_SECTION_SPECS. Requests are always passed in explicitly
 # from post_processor.py so the user has full control.
 
 
@@ -108,7 +108,7 @@ BODY_PART_TO_JOINTS = {
 # ──────────────────────────────────────
 
 def _load_joints_array(joints_json_path):
-    """Load joints JSON → (np.ndarray shape (N,3), raw dict)."""
+    """Load joints JSON as (np.ndarray shape (N, 3), raw dict)."""
     with open(joints_json_path, "r") as f:
         joints_data = json.load(f)
     name_to_idx = {n: i for i, n in enumerate(JOINT_NAMES)}
@@ -124,10 +124,10 @@ def detect_unit_and_conversion(joints):
     Auto-detect the unit of the raw joint positions and return the factor
     needed to convert to centimetres.
 
-    Heuristic: average thigh + shank length of a typical adult ≈ 44 cm.
-      raw average > 100  →  mm  →  factor = 0.1
-      raw average > 10   →  cm  →  factor = 1.0
-      raw average ≤ 10   →  m   →  factor = 100.0
+    Heuristic: average thigh + shank length of a typical adult is about 44 cm.
+      raw average > 100  ->  mm  ->  factor = 0.1
+      raw average > 10   ->  cm  ->  factor = 1.0
+      raw average <= 10  ->  m   ->  factor = 100.0
 
     Parameters
     ----------

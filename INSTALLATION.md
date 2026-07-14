@@ -2,7 +2,7 @@
 
 Recommended Python version: `3.10`.
 
-BODIESReg depends on PyTorch, Open3D, PyMeshLab, MediaPipe, NumPy, SciPy, Matplotlib, and a small set of supporting packages. The tested dependency versions are pinned in `requirements.txt`; keep these pins unless you are intentionally retesting the optimizer stack.
+BODIESReg depends on PyTorch, Open3D, PyMeshLab, MediaPipe, NumPy, Chumpy, SciPy, Matplotlib, and a small set of supporting packages. The tested dependency versions are pinned in `requirements.txt`; keep these pins unless you are intentionally retesting the optimizer stack.
 
 ## 1. Create Environment
 

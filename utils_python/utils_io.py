@@ -17,33 +17,15 @@ import torch
 
 
 def save_vertices_numpy(vertices, filename):
-    """
-    Save vertices as a NumPy file (.npy)
-
-    Parameters:
-    vertices: numpy array of shape (N, 3)
-    filename: output filename (will add .npy if not present)
-    """
+    """Save an ``(N, 3)`` vertex array as ``.npy``."""
     if not filename.endswith('.npy'):
         filename += '.npy'
     np.save(filename, vertices)
     print(f"Vertices saved to {filename}")
 
 
-
 def save_joints_to_json(joints, output_path):
-    """
-    Save joint coordinates from a PyTorch tensor to a JSON file.
-
-    Args:
-        joints: PyTorch tensor of shape [22, 3] containing joint coordinates
-        output_path: Path to save the JSON file
-
-    Returns:
-        None
-    """
-
-    # Joint names mapping
+    """Save SMPL-family joint coordinates as a named JSON dictionary."""
     joint_names = {
         0: 'pelvis',
         1: 'left_hip',
@@ -69,7 +51,6 @@ def save_joints_to_json(joints, output_path):
         21: 'right_wrist',
     }
 
-    # Make sure joints is detached from computational graph and on CPU
     if isinstance(joints, torch.Tensor):
         if joints.requires_grad:
             joints = joints.detach()
@@ -77,23 +58,19 @@ def save_joints_to_json(joints, output_path):
             joints = joints.cpu()
         joints = joints.numpy()
 
-    # Create dictionary to store joints
     joints_dict = {}
 
-    # Add each joint with its coordinates
     for idx, name in joint_names.items():
         if idx < len(joints):
-            # Convert coordinates to list for JSON serialization
             coords = joints[idx].tolist()
             joints_dict[name] = coords
 
-    # Write to JSON file
     with open(output_path, 'w') as f:
         json.dump(joints_dict, f, indent=2)
 
     print(f"Saved joint coordinates to {output_path}")
 
-# saving transformation parameters as JSON (with numpy array handling)
+
 def save_transformation_json(transformation, path):
     """Save transformation dict as JSON (numpy arrays converted to lists)."""
     def convert(obj):

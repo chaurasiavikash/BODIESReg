@@ -36,7 +36,7 @@ if project_root not in sys.path:
 #   "smpl"  - body only
 #   "smplh" - body + hands
 #   "smplx" - body + hands + face
-MODEL_NAME = 'smplh'
+MODEL_NAME = 'smplx'
 
 # Input/output folders.
 # INPUT_DIR should contain mesh files such as .obj, .ply, .stl, .off, .gltf, or .glb.
@@ -64,7 +64,7 @@ GENDER = "neutral"
 # Registration mode.
 #   "auto"   - projection-based automatic pose estimate, no GUI selection
 #   "manual" - GUI vertex aligner, pose editor, and correspondence selector
-MODE = "auto"
+MODE = "manual"
 
 # Show intermediate point-cloud visualizations and extra progress output.
 VERBOSE = False
@@ -75,44 +75,43 @@ VERBOSE = False
 # Remaining iterations use LBFGS:
 #   LBFGS iterations = max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS)
 # For Adam-only behavior, set NUM_ADAM_ITERATIONS = NUM_ITERATIONS.
-NUM_ITERATIONS = 500
-NUM_ADAM_ITERATIONS = 450
+NUM_ITERATIONS = 50
+NUM_ADAM_ITERATIONS = 10
 
 # Step 8 dense-correspondence fine-tuning iterations.
 # Increase for final publication-quality polish. Decrease for quick tests.
-FINE_TUNE_ITERATIONS = 1000
-
-# Point count for registration.
-# None means use runtime default from hardware profile.
-# Use an integer such as 10000 for fixed downsampling.
-DOWNSAMPLING = None
+FINE_TUNE_ITERATIONS = 100 
 
 # Optional saved SMPL parameters.
 # Use None for initialization from the body model's static rest pose:
 #   CUSTOM_PARAMETERS = None
-# Use path to a saved parameters.pt to start from an existing registration:
-#   CUSTOM_PARAMETERS = "./results/example/parameters.pt"
-CUSTOM_PARAMETERS =   None#"./results/s03_Kick_17_person0_frame0/parameters.pt"
+# Use path to a saved parameters.pt to start from an existing registration.
+# Example after running the quickstart:
+#   CUSTOM_PARAMETERS = "./results/colored_data/parameters.pt"
+CUSTOM_PARAMETERS = None
 
 # Optional saved original-to-SMPL transform.
 # Use None to calculate Step 2 alignment from current scan:
 #   CUSTOM_TRANSFORMATION = None
-# Use path to a saved transformation.json for fast batch processing when scans share coordinate system:
-#   CUSTOM_TRANSFORMATION = "./results/example/transformation.json"
-CUSTOM_TRANSFORMATION = None #"./results/s03_Kick_17_person0_frame0/transformation.json"
+# Use path to a saved transformation.json for fast batch processing when scans share one coordinate system.
+# Example after running the quickstart:
+#   CUSTOM_TRANSFORMATION = "./results/colored_data/transformation.json"
+CUSTOM_TRANSFORMATION = None
 
 # Optional saved UI transform from manual vertex aligner.
 # Use None if no manual UI transform should be reused.
 # If provided, transformation order is:
 #   transformation first, then transformation_UI.
-CUSTOM_TRANSFORMATION_UI = None  # Example: "./results/example/transformation_UI.json"
+CUSTOM_TRANSFORMATION_UI = None  # Example: "./results/colored_data/transformation_UI.json"
  
  
 
 if MODE == "manual" and "BODIESREG_DEVICE" not in os.environ:
-    os.environ["BODIESREG_DEVICE"] = "cpu"    # "auto", "cuda", or "mps" can be used for hardware experiments.
+    # Manual GUI mode is most stable on CPU.
+    # Use "auto", "cuda", or "mps" only for hardware experiments.
+    os.environ["BODIESREG_DEVICE"] = "cpu"
     os.environ["BODIESREG_DISABLE_MPS"] = "1"
-    os.environ.setdefault("BODIESREG_THREAD_MODE", "safe")         # "safe", "balanced", or "max".
+    os.environ.setdefault("BODIESREG_THREAD_MODE", "safe")  # "safe", "balanced", or "max".
 
 from utils_python.utils_config import Config
 

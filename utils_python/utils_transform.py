@@ -54,10 +54,8 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
     # Inverse order must therefore be UI inverse first, then base inverse.
     # Forward UI order is scale -> rotation -> translation.
     if transform_UI not in (False, None):
-        # Extract transformation parameters
         ui_params = transform_UI
 
-        # 1. Inverse of translation (subtract instead of add)
         if 'translation' in ui_params and any(t != 0 for t in ui_params['translation']):
             transformed_vertices -= np.array(ui_params['translation'])
 
@@ -68,11 +66,9 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
         else:
             centroid = np.mean(transformed_vertices, axis=0)
 
-        # 2. Inverse of rotation
         if 'rotation' in ui_params and any(r != 0 for r in ui_params['rotation']):
             rotation = ui_params['rotation']
 
-            # Create rotation matrices for X, Y, and Z axes (same as forward transformation)
             rx = np.array([
                 [1, 0, 0],
                 [0, np.cos(rotation[0]), -np.sin(rotation[0])],
@@ -91,14 +87,11 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
                 [0, 0, 1]
             ])
 
-            # Combine the rotations in REVERSE order (rz @ ry @ rx becomes rx.T @ ry.T @ rz.T)
-            # Note: The inverse of a rotation matrix is its transpose
+            # Reverse forward order: rz @ ry @ rx becomes rx.T @ ry.T @ rz.T.
             R_inverse = rx.T @ ry.T @ rz.T
 
-            # Apply inverse rotation around centroid
             transformed_vertices = (transformed_vertices - centroid) @ R_inverse.T + centroid
 
-        # 3. Inverse of scale (divide instead of multiply)
         if 'scale' in ui_params and ui_params['scale'] != 1.0:
             scale_factor = ui_params['scale']
             transformed_vertices = (transformed_vertices - centroid) / scale_factor + centroid
@@ -111,8 +104,6 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
             return torch.tensor(transformed_vertices, device=device)
         return transformed_vertices
 
-    ### Step 2: Inverse of transformation due to automatic alignment
-    # Extract transformation parameters
     target_centroid  = np.asarray(transform_params['target_centroid'])
     source_centroid  = np.asarray(transform_params['source_centroid'])
     rotation_matrix1 = np.asarray(transform_params['rotation_matrix1'])
@@ -121,40 +112,28 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
     scale_factor     = transform_params['scale_factor']
     mass_scale_factor = transform_params.get('mass_scale_factor', 1.0)
 
-    # Calculate current centroid
     current_centroid = np.mean(transformed_vertices, axis=0)
 
-    # 1. First, undo the mass-preserving scale which is centered on target_centroid
+    # Undo mass-preserving scale around the same target centroid used forward.
     if 'mass_scale_factor' in transform_params:
-        # Center vertices on target centroid
         centered = transformed_vertices - target_centroid
-        # Apply inverse scaling
         inverse_mass_scaled = centered / mass_scale_factor
-        # Move back to target centroid
         transformed_vertices = inverse_mass_scaled + target_centroid
 
-    # 2. Undo additional translations (in reverse order)
     if 'translations' in transform_params and transform_params['translations']:
         for translation in reversed(transform_params['translations']):
             translation_vector = translation['vector']
             transformed_vertices = transformed_vertices - translation_vector
 
-    # 3. Determine and undo final alignment translation
     if 'minmax_translation' in transform_params:
-        # Remove min-max translation
         minmax_translation = transform_params['minmax_translation']
         transformed_vertices = transformed_vertices - minmax_translation
     elif 'min_values_offset' in transform_params and transform_params['min_values_offset'] is not None:
-        # Remove min values offset
         min_values_offset = transform_params['min_values_offset']
         transformed_vertices = transformed_vertices - min_values_offset
     else:
-        # For centroid-based alignment:
-
-        # First remove the target_centroid translation
         intermediate_vertices = transformed_vertices - target_centroid
 
-        # Remove central axis alignment if present
         if 'central_axis' in transform_params and 'alignment_offset' in transform_params:
             central_axis = transform_params['central_axis']
             alignment_offset = transform_params['alignment_offset']
@@ -163,15 +142,12 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
         else:
             transformed_vertices = intermediate_vertices
 
-    # 4. Inverse of original scaling
     transformed_vertices = transformed_vertices / scale_factor
 
-    # 5. Inverse of three rotations (in reverse order)
     transformed_vertices = transformed_vertices @ rotation_matrix3
     transformed_vertices = transformed_vertices @ rotation_matrix2
     transformed_vertices = transformed_vertices @ rotation_matrix1
 
-    # 6. Add back the source centroid
     inverse_transformed_vertices = transformed_vertices + source_centroid
 
     # Step 2 converts raw scan coordinates to meters before alignment.
@@ -181,13 +157,11 @@ def apply_inverse_transformation(vertices, transform_params, transform_UI = Fals
     if unit_scale_to_meters not in (0, 1.0):
         inverse_transformed_vertices = inverse_transformed_vertices / unit_scale_to_meters
 
-    # Calculate and print centroid error for verification
     reconstructed_centroid = np.mean(inverse_transformed_vertices, axis=0)
     original_centroid = source_centroid / unit_scale_to_meters if unit_scale_to_meters not in (0, 1.0) else source_centroid
     centroid_error = np.linalg.norm(reconstructed_centroid - original_centroid)
     print(f"Centroid error after inverse transformation: {centroid_error:.9f}")
-    0
-    # At the end of the function
+
     if is_tensor:
         return torch.tensor(inverse_transformed_vertices, device=device)
     else:
@@ -210,29 +184,22 @@ def apply_transformation_to_mesh_UI(config,mesh, transformation,target_count=100
         transformed_mesh: Transformed Open3D mesh
     """
 
-    # Create a deep copy of the mesh to avoid modifying the original
     transformed_mesh = copy.deepcopy(mesh)
 
-    # Get mesh vertices as numpy array
     vertices = np.asarray(transformed_mesh.vertices)
 
-    # Calculate centroid once for use in rotation and scaling
     centroid = np.mean(vertices, axis=0)
     transformation['centroid'] = centroid
 
-    # Initialize transformed vertices with original
     transformed_vertices = vertices.copy()
 
-    # Apply scale if present
     if 'scale' in transformation and transformation['scale'] != 1.0:
         scale_factor = transformation['scale']
         transformed_vertices = (transformed_vertices - centroid) * scale_factor + centroid
 
-    # Apply rotation if present
     if 'rotation' in transformation and any(r != 0 for r in transformation['rotation']):
         rotation = transformation['rotation']
 
-        # Create rotation matrices for X, Y, and Z axes
         rx = np.array([
             [1, 0, 0],
             [0, np.cos(rotation[0]), -np.sin(rotation[0])],
@@ -251,30 +218,21 @@ def apply_transformation_to_mesh_UI(config,mesh, transformation,target_count=100
             [0, 0, 1]
         ])
 
-        # Combine the rotations (order: XYZ)
         R = rz @ ry @ rx
 
-        # Apply rotation around centroid
         transformed_vertices = (transformed_vertices - centroid) @ R.T + centroid
 
-    # Apply translation if present
     if 'translation' in transformation and any(t != 0 for t in transformation['translation']):
         transformed_vertices += np.array(transformation['translation'])
 
-    # Update the mesh with transformed vertices
     transformed_mesh.vertices = o3d.utility.Vector3dVector(transformed_vertices)
-
-    # Recalculate normals
     transformed_mesh.compute_vertex_normals()
 
-    num_original_vertices = len(transformed_vertices)   ## number of vertices in the original mesh
+    num_original_vertices = len(transformed_vertices)
 
     aligned_vertices = downsample_original_vertices(
         transformed_mesh, config, num_original_vertices, target_count
     )
-    ## derive aligned vertices from transformed_mesh
-
-
     return transformed_mesh, aligned_vertices
 
 
@@ -458,7 +416,7 @@ def load_align_and_transform_mesh_with_mass_preservation(config, smpl_vertices, 
     # Source centroid must match meter-space vertices used for inverse transforms.
     transform_params ['source_centroid']=  np.mean(original_vertices,axis=0)
 
-    print("transformation of input to smpl complete. returning results.")
+    print("Transformation of input to SMPL complete. Returning results.")
     return aligned_vertices, raw_original_vertices, original_colors, transformed_mesh, original_faces, transform_params
 
 
@@ -604,7 +562,6 @@ def apply_full_transformation(vertices, transform_params, smpl_vertices):
     """
     Apply base original-to-SMPL transform estimated during Step 2.
     """
-    # Extract parameters
     source_centroid = transform_params['source_centroid']
     rotation_matrix1 = transform_params['rotation_matrix1']
     rotation_matrix2 = transform_params['rotation_matrix2']
@@ -613,17 +570,12 @@ def apply_full_transformation(vertices, transform_params, smpl_vertices):
     mass_scale_factor = transform_params['mass_scale_factor']
     target_centroid = np.mean(smpl_vertices, axis=0)
 
-    # Sequential transformations
-    # 1. Center
     centered = vertices - source_centroid
 
-    # 2. Apply rotations
     rotated = centered @ rotation_matrix1.T @ rotation_matrix2.T @ rotation_matrix3.T
 
-    # 3. Apply original scaling
     scaled = rotated * scale_factor
 
-    # 4. Apply translation based on alignment method
     if 'minmax_translation' in transform_params:
         intermediate = scaled + transform_params['minmax_translation']
     elif 'min_values_offset' in transform_params and transform_params['min_values_offset'] is not None:
@@ -635,12 +587,10 @@ def apply_full_transformation(vertices, transform_params, smpl_vertices):
         else:
             intermediate = scaled + transform_params['target_centroid']
 
-    # 5. Apply additional translations if any
     if 'translations' in transform_params and transform_params['translations']:
         for translation in transform_params['translations']:
             intermediate += translation['vector']
 
-    # 6. Apply mass-preserving scaling
     intermediate_centroid = np.mean(intermediate, axis=0)
     mass_centered = intermediate - intermediate_centroid
     final_vertices = mass_centered * mass_scale_factor + target_centroid
@@ -652,7 +602,6 @@ def copy_mesh_properties(source_mesh, target_mesh, original_colors):
     """
     Copy texture and color information from source to target mesh.
     """
-    # Copy texture information if available
     if hasattr(source_mesh, 'triangle_uvs') and len(source_mesh.triangle_uvs) > 0:
         target_mesh.triangle_uvs = source_mesh.triangle_uvs
     if hasattr(source_mesh, 'triangle_material_ids') and len(source_mesh.triangle_material_ids) > 0:
@@ -660,13 +609,11 @@ def copy_mesh_properties(source_mesh, target_mesh, original_colors):
     if hasattr(source_mesh, 'textures') and len(source_mesh.textures) > 0:
         target_mesh.textures = source_mesh.textures
 
-    # Handle colors
     if original_colors is not None:
         target_mesh.vertex_colors = o3d.utility.Vector3dVector(original_colors)
     else:
         target_mesh.paint_uniform_color([0.5, 0.5, 0.5])
 
-    # Compute normals
     target_mesh.compute_vertex_normals()
 
 
@@ -754,7 +701,6 @@ def align_and_get_transform(source_points, target_points):
         aligned_points: Aligned source points
         transform_params: Dictionary with transformation parameters
     """
-    # Convert inputs to numpy arrays if they aren't already
     source_points = np.asarray(source_points)
     target_points = np.asarray(target_points)
 
@@ -891,13 +837,13 @@ def align_and_get_transform(source_points, target_points):
         ])
         rotation_matrix3 = np.eye(3) + np.sin(angle3) * K3 + (1 - np.cos(angle3)) * (K3 @ K3)
         thrice_rotated_source = twice_rotated_source @ rotation_matrix3.T
-        print("Flipping around third axis (180° rotation)")
+        print("Flipping around third axis (180-degree rotation)")
     else:
         rotation_matrix3 = np.eye(3)  # Identity - no rotation
         thrice_rotated_source = twice_rotated_source
         print("Using original orientation (no flip around third axis)")
 
-    # 6. Unit-normalized path: do not scale scan to template body size.
+    # Unit-normalized path: do not scale scan to template body size.
     # Find the central axis of the body (primary axis)
     central_axis = target_eigenvectors[:, 0]
 
@@ -918,7 +864,6 @@ def align_and_get_transform(source_points, target_points):
     scale_factor = 1.0
     print(f"Height scaling factor disabled after unit normalization: {scale_factor:.4f}")
 
-    # Apply identity scaling
     scaled_source = thrice_rotated_source * scale_factor
 
     # 7. Calculate min-max centroids for final alignment

@@ -41,8 +41,7 @@ from utils_python.utils_postProcessor import (
 # USER SETTINGS
 # ─────────
 
-# Choose any combination of: "lengths", "volumes", "cross_sections"
-COMPUTE_QUANTITIES = [  "cross_sections"]
+# Choose any combination of: "lengths", "volumes", "cross_sections".
 COMPUTE_QUANTITIES = ["lengths", "volumes", "cross_sections"]
 
 
@@ -65,6 +64,7 @@ CROSS_SECTION_REQUESTS = {
     "spine1":       {"distances": [  0.50 ], "key_measure": "relative"}
 }
 
+# Example with multiple cross-section positions per segment.
 # CROSS_SECTION_REQUESTS = {
 #     "leftUpLeg":    {"distances": [0.25, 0.50, 0.75], "key_measure": "relative"},
 #     "rightUpLeg":   {"distances": [0.25, 0.50, 0.75], "key_measure": "relative"},
@@ -78,57 +78,6 @@ CROSS_SECTION_REQUESTS = {
 #     "spine2":       {"distances": [0.50],              "key_measure": "relative"},
 # }
 
-# # ─────────────
-# # Dataset / config paths  (IMAR / BODIES)
-# # ─────────────────────────────────────────
-
-# INPUT_DIR           = '/home/vikash/Documents/imar_project/colored_meshes_obj'
-# OUTPUT_DIR          = '/home/vikash/Documents/imar_project/colored_meshes_obj_registered_manual'
-# PROCESSED_FILES_LOG = '/home/vikash/Documents/imar_project/processed_files.txt'
-# GENDER              = 'neutral'
-# MODEL_NAME          = 'smplx'
-# SEGMENTATION_JSON   = '/home/vikash/Documents/imar_project/smplx_vert_segmentation.json'
-# IMAR_DIR            = os.path.dirname(PROCESSED_FILES_LOG)
-# SORTED_LIST_PATH    = os.path.join(IMAR_DIR, 'processed_files_sorted_by_error.txt')
-
-
-# def load_config_from_line(line_number):
-#     """
-#     Build a Config for the OBJ at the given 1-indexed line of
-#     processed_files_sorted_by_error.txt.
-#     """
-#     if not os.path.exists(SORTED_LIST_PATH):
-#         print(f"ERROR: sorted list not found: {SORTED_LIST_PATH}")
-#         return None
-
-#     with open(SORTED_LIST_PATH, "r") as f:
-#         for i, line in enumerate(f, start=1):
-#             if i == line_number:
-#                 obj_file_name = line.strip()
-#                 if not obj_file_name.endswith('.obj'):
-#                     obj_file_name += '.obj'
-#                 print(f"Loading job from line {line_number}: {obj_file_name}")
-#                 try:
-#                     cfg = Config(
-#                         obj_file_name=obj_file_name,
-#                         input_dir=INPUT_DIR,
-#                         output_dir=OUTPUT_DIR,
-#                         gender=GENDER,
-#                         model_name=MODEL_NAME,
-#                     )
-#                     return cfg
-#                 except Exception as e:
-#                     print(f"Error creating config for {obj_file_name}: {e}")
-#                     return None
-
-#     print(f"Line {line_number} not found in {SORTED_LIST_PATH}")
-#     return None
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# USER CONFIGURATION
-# ──────────────────────────────────────────────────────────────────────────────
-
 # Body model type
 MODEL_NAME = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
 
@@ -138,11 +87,6 @@ OUTPUT_DIR = "./results/"
 OBJ_FILE_NAME = "colored_data.obj"  # Example OBJ file name (without path)
 GENDER = "neutral"
 SEGMENTATION_JSON   = './support_data/json_files/smpl_vert_segmentation.json'
-
-# Pipeline settings
-VERBOSE = True  # Show intermediate steps
-NUM_ITERATIONS = 1# Registration iterations
-DOWNSAMPLING = None  # Point count (None = no downsampling)
  
 config = Config(
         obj_file_name=OBJ_FILE_NAME,
@@ -151,12 +95,6 @@ config = Config(
         gender=GENDER,
         model_name=MODEL_NAME
     ) 
-
-#config.transformed_smpl_vertices
-
-# 
-# Main
-# ─────────────
 
 def main(cfg):
     """Compute selected measurements from one registered result folder."""

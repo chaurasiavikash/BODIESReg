@@ -17,64 +17,89 @@ from utils_python.body_model import resolve_body_model_file
 
 
 class Config:
-    """Configuration class to hold all parameters."""
+    """Central path and runtime metadata for one BODIESReg input mesh."""
 
     def __init__(self, obj_file_name, input_dir, output_dir, gender, model_name, input_unit="auto"):
-        # Base path setup
+        # Repository root, used only for bundled support-data paths.
         project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 
-        # Key directories
+        # Folder containing user-supplied model files and bundled JSON metadata.
         self.support_dir = os.path.join(project_root, 'support_data')
 
-        self.input_dir = input_dir#os.path.join(project_root, input_dir)
+        # Folder containing input scan meshes. Kept as provided by the script.
+        self.input_dir = input_dir
+
+        # Folder where per-scan result folders are written.
         self.results_dir = os.path.join(project_root, 'results')
 
         if output_dir is not None:
             self.results_dir = output_dir
 
+        # VPoser model folder used for pose fitting.
+        self.vposer_expr_dir = os.path.join(self.support_dir, 'vposer_v2_05')
 
-        self.html_folder = os.path.join(project_root, 'utils_html')
-
-        # Data and model files
-        self.vposer_expr_dir = os.path.join(self.support_dir,    'vposer_v2_05')
+        # Resolved SMPL, SMPL-H, or SMPL-X model file for requested gender.
         self.vposer_body_model_dir = resolve_body_model_file(self.support_dir, model_name, gender)
-        self.pose_detection_model = os.path.join(self.support_dir, 'pose_detector', 'pose_landmarker_heavy.task')
-        self.template_segmentation =os.path.join(self.support_dir,  'json_files',  'smpl_vert_segmentation.json')
-        # Model and optimization settings
-        self.colors_file = os.path.join(self.support_dir,  'json_files',  'smpl_part_colors.json')
 
+        # MediaPipe pose-landmarker task file used in auto mode.
+        self.pose_detection_model = os.path.join(self.support_dir, 'pose_detector', 'pose_landmarker_heavy.task')
+
+        # Default vertex segmentation JSON used for registration outputs and post-processing.
+        self.template_segmentation = os.path.join(self.support_dir, 'json_files', 'smpl_vert_segmentation.json')
+
+        # Default body-part colors JSON used by segmentation/color utilities.
+        self.colors_file = os.path.join(self.support_dir, 'json_files', 'smpl_part_colors.json')
+
+        # Number of shape coefficients passed to the body model.
         self.num_betas = 16
+
+        # Dynamic shape coefficients are disabled in the current pipeline.
         self.num_dmpls = None
+
+        # Requested body-model gender folder.
         self.subject_gender = gender
+
+        # Requested body-model family: smpl, smplh, or smplx.
         self.model_name = model_name
+
+        # Input mesh unit policy: auto, m, cm, or mm.
         self.input_unit = input_unit
+
+        # Legacy default learning rate used by get_optimization_params.
         self.learning_rate = 0.01
+
+        # Parameter groups optimized in Step 6 and optional later stages.
         _first_stage_params = ['root_orient', 'pose_body', 'betas', 'trans', 'pose_hand']
         self.to_optimize = {
             'first_stage': _first_stage_params,
             'second_stage': ['betas']  # Focus on shape parameters in second stage
         }
+
+        # Manual-mode parameter penalties passed to the optimizer.
         self.param_weights = {
-        'pose_body': 1.0,   # Heavily penalize body pose changes
-        'pose_hand': 1.0,    # Moderately penalize hand pose changes
-        'betas': 1.0,        # Normal penalty for shape parameters
-        'trans': 1,        # Low penalty for translation
-        'root_orient': 1,  # Low-moderate penalty for root orientation
+            'pose_body': 1.0,
+            'pose_hand': 1.0,
+            'betas': 1.0,
+            'trans': 1,
+            'root_orient': 1,
         }
 
-
+        # Input mesh filename, without changing folder context.
         self.file_name = obj_file_name
+
+        # Full path to the input mesh.
         self.obj_file = os.path.join(self.input_dir, obj_file_name)
+
+        # Legacy downsampled-mesh path kept for compatibility with older helpers.
         self.downsampled_file = f"{self.support_dir}{obj_file_name}_downsample.obj"
 
-        # Set up result paths
         os.makedirs(self.results_dir, exist_ok=True)
         self.setup_result_paths(obj_file_name, self.results_dir)
 
-        # Set up additional model paths
+        # Legacy resource paths kept for compatibility with older helper code.
         self._setup_model_paths()
 
-        # Set up visualization parameters
+        # Legacy visualization defaults kept for compatibility with older helper code.
         self._setup_visualization_params()
 
     def setup_result_paths(self, obj_file_name, results_dir):
@@ -84,63 +109,100 @@ class Config:
             obj_file_name: Name of the object file
             results_dir: Base directory for results
         """
-        # Extract base name without extension
+        # Result folder is named after the input mesh stem.
         base_name = os.path.splitext(obj_file_name)[0]
-        # Create a dedicated folder for this object
         object_dir = os.path.join(results_dir, base_name)
         os.makedirs(object_dir, exist_ok=True)
-        # Store the object directory for reference
+
+        # Per-scan output folder.
         self.object_dir = object_dir
-        # Set up all file paths within this directory
+
+        # Optimized body parameters saved by Step 8.
         self.parameter_file = os.path.join(object_dir, "parameters.pt")
+
+        # Body-model face topology saved beside registered vertices.
         self.faces_file = os.path.join(object_dir, "faces.npy")
 
-        ## saving transformation from original to smpl so that we can apply inverse of it to the smpl vertices and joints to get them in the original space
-        self.transformation_path = os.path.join(object_dir, "transformation.json")    # transformation from original to smpl space , we will apply inverse of this transformation to the smpl vertices and joints to get them in the original space
-        self.transformation_UI_path = os.path.join(object_dir, "transformation_UI.json")    # transformation from original to smpl space , we will apply inverse of this transformation to the smpl vertices and joints to get them in the original space
+        # Original-to-SMPL transform from automatic Step 2 alignment.
+        self.transformation_path = os.path.join(object_dir, "transformation.json")
 
-        ## correspondence between smpl and original vertices
-        self.correspondence_original_smpl = os.path.join(object_dir, "correspondence_original_smpl.npy")  # correspondence between original vertices and smpl vertices (index of smpl vertex for each original target vertex)
-        ## correspondence between smpl and aligned vertices
-        self.correspondence_aligned_smpl = os.path.join(object_dir, "correspondence_aligned_smpl.npy")    # correspondence between aligned input vertices and smpl vertices (index of aligned input vertex for each smpl vertex)
-        self.error_file = os.path.join(object_dir, "error.png")                # visualization of the error between the aligned input vertices and smpl vertices
-        self.joints_original_path = os.path.join(object_dir, "joints_original.json") # registered smpl joints in the original coordinate system (after applying inverse transformation to the smpl joints)
-        self.joints_smpl_path = os.path.join(object_dir, "joints_smpl.json")   # registered smpl joints in the smpl coordinate system
-        self.registered_vertices = os.path.join(object_dir, "registered_vertices_original_frame.npy")  # registered vertices in the original space obtained by original_vertices[correspondence]
-        self.transformed_smpl_vertices = os.path.join(object_dir, "transformed_smpl_vertices.npy")  # transformed smpl vertices in the original space obtained by applying inverse transformation to the smpl vertices
-        self.smpl_vertices = os.path.join(object_dir, "smpl_vertices.npy")                             # smpl vertices in smpl frame
-        self.aligned_vertices = os.path.join(object_dir, "aligned_vertices.npy")                       # aligned input vertices in smpl frame
-        self.smpl_object = os.path.join(object_dir, "smpl_object.obj")                                 # smpl mesh in the smpl coordinate system
-        self.segmentation = os.path.join(object_dir, "segmentation.json")                              # segmentation of registered vertices
-        self.segmentation_reduced = os.path.join(object_dir, "segmentation_reduced.json")              # segmentation of registered vertices into 6 parts (head, torso, left arm, right arm, left leg, right leg)
-        self.processed_data = os.path.join(object_dir, "processed_data.json")                          # all the data (vertices, joints, segmentation, etc) saved in a json file for easy loading in the future
-        self.final_registration = os.path.join(object_dir, "original_registration_cloud.png")            # visualization of the final registration result
-        # error files
-        self.chamfer_distance_file = os.path.join(object_dir, "chamfer_distance.txt")
-        self.hausdroff_distance_file = os.path.join(object_dir, "hausdroff_distance.txt")
-        self.rms_error_file = os.path.join(object_dir, "rms_error.txt")
+        # Optional manual vertex-aligner transform applied after transformation_path.
+        self.transformation_UI_path = os.path.join(object_dir, "transformation_UI.json")
+
+        # Correspondence from original scan vertices to SMPL vertices.
+        self.correspondence_original_smpl = os.path.join(object_dir, "correspondence_original_smpl.npy")
+
+        # Correspondence from aligned SMPL-frame scan vertices to SMPL vertices.
+        self.correspondence_aligned_smpl = os.path.join(object_dir, "correspondence_aligned_smpl.npy")
+
+        # Correspondence-error visualization.
+        self.error_file = os.path.join(object_dir, "error.png")
+
+        # Registered joints transformed back to original scan frame.
+        self.joints_original_path = os.path.join(object_dir, "joints_original.json")
+
+        # Registered joints in SMPL frame.
+        self.joints_smpl_path = os.path.join(object_dir, "joints_smpl.json")
+
+        # Matched scan subset in original frame, equivalent to original_vertices[correspondence].
+        self.registered_vertices = os.path.join(object_dir, "registered_vertices_original_frame.npy")
+
+        # Complete registered SMPL vertices transformed back to original scan frame.
+        self.transformed_smpl_vertices = os.path.join(object_dir, "transformed_smpl_vertices.npy")
+
+        # Complete registered SMPL vertices in SMPL frame.
+        self.smpl_vertices = os.path.join(object_dir, "smpl_vertices.npy")
+
+        # Downsampled/aligned scan vertices in SMPL frame.
+        self.aligned_vertices = os.path.join(object_dir, "aligned_vertices.npy")
+
+        # Registered SMPL mesh object in SMPL frame.
+        self.smpl_object = os.path.join(object_dir, "smpl_object.obj")
+
+        # Full body-part segmentation for registered vertices.
+        self.segmentation = os.path.join(object_dir, "segmentation.json")
+
+        # Reduced six-part segmentation for registered vertices.
+        self.segmentation_reduced = os.path.join(object_dir, "segmentation_reduced.json")
+
+        # JSON aggregation used by post-processing measurements.
+        self.processed_data = os.path.join(object_dir, "processed_data.json")
+
+        # Final original-frame overlay image.
+        self.final_registration = os.path.join(object_dir, "original_registration_cloud.png")
+
+        # Vertex-to-vertex error in SMPL frame.
         self.v2v_error_path = os.path.join(object_dir, "v2v_error.txt")
+
+        # Vertex-to-vertex error in original scan frame.
         self.v2v_error_path_original = os.path.join(object_dir, "v2v_error_original.txt")
-        self.volume_error_file = os.path.join(object_dir, "volume_error.txt")
 
     def _setup_model_paths(self):
         """Set up paths for model files and weights."""
-        # Model checkpoint and weights
+        # Legacy checkpoint folder.
         self.checkpoint_dir = os.path.join(self.support_dir, 'checkpoints')
+
+        # Legacy SMPL-X model folder.
         self.smplx_model_dir = os.path.join(self.support_dir, 'models', 'smplx')
+
+        # Legacy SMPL model folder.
         self.smpl_model_dir = os.path.join(self.support_dir, 'models', 'smpl')
 
-        # Additional model resources
+        # Legacy template mesh path.
         self.template_mesh = os.path.join(self.support_dir, 'templates', f'{self.model_name}_{self.subject_gender}.obj')
+
+        # Legacy joint-regressor path.
         self.joint_regressor = os.path.join(self.support_dir, 'regressors', f'{self.model_name}_joint_regressor.npy')
+
+        # Legacy skinning-weights path.
         self.skinning_weights = os.path.join(self.support_dir, 'weights', f'{self.model_name}_skinning_weights.npy')
 
-        # Segmentation data
+        # Legacy segmentation-template path.
         self.segmentation_template = os.path.join(self.support_dir, 'segmentation', f'{self.model_name}_segments.json')
 
     def _setup_visualization_params(self):
         """Set up parameters for visualization."""
-        # Visualization settings
+        # Legacy visualization style defaults.
         self.vis_settings = {
             'point_size': 2.0,
             'line_width': 1.0,
@@ -155,10 +217,7 @@ class Config:
             }
         }
 
-        # HTML template settings
-        self.html_template = os.path.join(self.html_folder, 'template.html')
-        self.html_output = os.path.join(self.object_dir, 'visualization.html')
-
+         
     def get_optimization_params(self, stage='first_stage'):
         """
         Get optimization parameters based on the stage.
