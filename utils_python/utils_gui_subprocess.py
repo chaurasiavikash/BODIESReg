@@ -39,9 +39,13 @@ def _safe_gui_env():
         "PYTHONUNBUFFERED": "1",
     })
     if platform.system().lower() == "linux":
-        # Open3D's Filament GUI can segfault on Wayland. Use the X11 display
-        # path for manual GUI workers when DISPLAY is available.
-        if env.get("DISPLAY"):
+        gui_backend = env.get("BODIESREG_GUI_BACKEND", "auto").lower()
+        use_x11 = gui_backend == "x11" or (
+            gui_backend == "auto" and env.get("WAYLAND_DISPLAY") and env.get("DISPLAY")
+        )
+        if use_x11 and env.get("DISPLAY"):
+            # Open3D's Filament GUI can segfault on some Wayland sessions.
+            # Prefer X11/XWayland for manual GUI workers when available.
             env.pop("WAYLAND_DISPLAY", None)
             env["XDG_SESSION_TYPE"] = "x11"
     return env

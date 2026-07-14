@@ -68,4 +68,4 @@ python scripts/main.py
 - Keep `torch==2.8.0` until the pose optimizer is retested against newer PyTorch versions.
 - PyMeshLab is required for scan downsampling. It preserves noisy MRI-like mesh structure better than Open3D-only quadric decimation in this pipeline.
 - If manual GUI mode is unstable on macOS, run with CPU-safe settings as documented in `README.md`.
-- On Linux Wayland sessions, manual Open3D GUI workers use the X11 display path when `DISPLAY` is available.
+- On Linux, manual Open3D GUI workers use `BODIESREG_GUI_BACKEND=auto`. Wayland sessions use X11/XWayland when `DISPLAY` is available, because Open3D can segfault on some Wayland setups.

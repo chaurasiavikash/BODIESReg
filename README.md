@@ -540,12 +540,20 @@ If manual mode crashes on macOS or during Open3D GUI launch:
 BODIESREG_DEVICE=cpu BODIESREG_DISABLE_MPS=1 BODIESREG_THREAD_MODE=safe python scripts/main.py
 ```
 
-On Linux Wayland sessions, manual Open3D GUI workers use the X11 display path
-when `DISPLAY` is available. If Open3D still crashes, log out and choose an
-`Xorg` session from the login screen.
+On Linux, the manual Open3D GUI backend is selected automatically. Wayland
+sessions use the X11/XWayland display path when `DISPLAY` is available, because
+Open3D's Filament GUI can segfault on some Wayland setups. If Open3D still
+crashes, check the session and try an Xorg login session:
 
 ```bash
 echo $XDG_SESSION_TYPE
+```
+
+Advanced override:
+
+```bash
+BODIESREG_GUI_BACKEND=wayland python scripts/main.py  # keep Wayland
+BODIESREG_GUI_BACKEND=x11 python scripts/main.py      # force X11/XWayland
 ```
 
 ### MPS Issues
