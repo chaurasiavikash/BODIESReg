@@ -36,7 +36,7 @@ if project_root not in sys.path:
 #   "smpl"  - body only
 #   "smplh" - body + hands
 #   "smplx" - body + hands + face
-MODEL_NAME = 'smplh'
+MODEL_NAME = 'smpl'
 
 # Input/output folders.
 # INPUT_DIR should contain mesh files such as .obj, .ply, .stl, .off, .gltf, or .glb.
@@ -64,7 +64,7 @@ GENDER = "neutral"
 # Registration mode.
 #   "auto"   - projection-based automatic pose estimate, no GUI selection
 #   "manual" - GUI vertex aligner, pose editor, and correspondence selector
-MODE = "auto"
+MODE = "manual"
 
 # Show intermediate point-cloud visualizations and extra progress output.
 VERBOSE = False
@@ -75,8 +75,8 @@ VERBOSE = False
 # Remaining iterations use LBFGS:
 #   LBFGS iterations = max(0, NUM_ITERATIONS - NUM_ADAM_ITERATIONS)
 # For Adam-only behavior, set NUM_ADAM_ITERATIONS = NUM_ITERATIONS.
-NUM_ITERATIONS = 50
-NUM_ADAM_ITERATIONS = 10
+NUM_ITERATIONS = 100
+NUM_ADAM_ITERATIONS = 50
 
 # Step 8 dense-correspondence fine-tuning iterations.
 # Increase for final publication-quality polish. Decrease for quick tests.
@@ -109,7 +109,7 @@ CUSTOM_TRANSFORMATION_UI = None  # Example: "./results/colored_data/transformati
 if MODE == "manual" and "BODIESREG_DEVICE" not in os.environ:
     # Manual GUI mode is most stable on CPU.
     # Use "auto", "cuda", or "mps" only for hardware experiments.
-    os.environ["BODIESREG_DEVICE"] = "cpu"
+    os.environ["BODIESREG_DEVICE"] = "auto"
     os.environ["BODIESREG_DISABLE_MPS"] = "1"
     os.environ.setdefault("BODIESREG_THREAD_MODE", "safe")  # "safe", "balanced", or "max".
 

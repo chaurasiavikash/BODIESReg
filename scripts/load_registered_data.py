@@ -49,12 +49,12 @@ from utils_python.utils_visualization import (
 # ──────────────────────────────────────────────────────────────────────────────
 
 # Body model type
-MODEL_NAME = 'smplh'  # Options: 'smpl', 'smplx', 'smplh'
+MODEL_NAME = 'smpl'  # Options: 'smpl', 'smplx', 'smplh'
 
 # Paths (adjust to your dataset)
 INPUT_DIR = "./data/"
 OUTPUT_DIR = "./results/"
-OBJ_FILE_NAME = "colored_data.obj"  # Example OBJ file name (without path)
+OBJ_FILE_NAME = "mri.obj"  # Example OBJ file name (without path)
 GENDER = "neutral"
 SEGMENTATION_JSON   = './support_data/json_files/smpl_vert_segmentation.json'
 

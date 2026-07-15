@@ -76,15 +76,19 @@ On Windows, activate the environment with:
 .venv\Scripts\activate
 ```
 
+If Windows reports a long filename or long path support error during install,
+extract the repository to a short path such as `C:\src\BODIESReg` and use the
+manual conda plus pip commands in [INSTALLATION.md](INSTALLATION.md).
+
 ## Support Data
 
 Model files are not redistributed with this repository. Download them from the official sources and follow their licenses.
 
 Required external files:
 
-- **SMPL Models**: [Download here](https://smpl.is.tue.mpg.de/download.php)
+- **SMPL Models**: [Download SMPL Python v1.1.0](https://download.is.tue.mpg.de/download.php?domain=smpl&sfile=SMPL_python_v.1.1.0.zip)
 - **SMPL-H Models**: [Download here](https://mano.is.tue.mpg.de/download.php)
-- **SMPL-X Models**: [Download here](https://smpl-x.is.tue.mpg.de/download.php)
+- **SMPL-X Models**: [Download full SMPL-X v1.1 model](https://download.is.tue.mpg.de/download.php?domain=smplx&sfile=models_smplx_v1_1.zip)
 - **VPoser**: [Download VPoser 2.0](https://download.is.tue.mpg.de/download.php?domain=smplx&sfile=V02_05.zip)
 - **MediaPipe Pose Task**: [pose_landmarker_heavy.task](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task)
 
@@ -125,26 +129,30 @@ Expected folder pattern:
 support_data/
 |-- body_models/
 |   |-- smpl/
-|   |   |-- neutral/
-|   |   |   `-- basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl
-|   |   |-- male/
-|   |   |   `-- basicmodel_m_lbs_10_207_0_v1.1.0.pkl
-|   |   `-- female/
-|   |       `-- basicmodel_f_lbs_10_207_0_v1.1.0.pkl
+|   |   |-- basicmodel_f_lbs_10_207_0_v1.1.0.pkl
+|   |   |-- basicmodel_m_lbs_10_207_0_v1.1.0.pkl
+|   |   `-- basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl
 |   |-- smplh/
-|   |   |-- neutral/
+|   |   |-- female/             # AMASS extended layout
 |   |   |   `-- model.npz
 |   |   |-- male/
 |   |   |   `-- model.npz
-|   |   `-- female/
-|   |       `-- model.npz
+|   |   |-- neutral/
+|   |   |   `-- model.npz
+|   |   |-- SMPLH_FEMALE.npz    # or 300-beta flat layout
+|   |   |-- SMPLH_MALE.npz
+|   |   `-- SMPLH_NEUTRAL.npz
 |   |-- smplx/
-|   |   |-- neutral/
-|   |   |   `-- model.npz
-|   |   |-- male/
-|   |   |   `-- model.npz
-|   |   `-- female/
-|   |       `-- model.npz
+|   |   |-- SMPLX_FEMALE.npz
+|   |   |-- SMPLX_MALE.npz
+|   |   `-- SMPLX_NEUTRAL.npz
+|   `-- dmpls/
+|       |-- neutral/
+|       |   `-- model.npz
+|       |-- male/
+|       |   `-- model.npz
+|       `-- female/
+|           `-- model.npz
 |-- json_files/
 |   |-- smpl_part_colors.json
 |   |-- smpl_vert_segmentation.json
@@ -158,7 +166,24 @@ support_data/
         `-- V02_05_epoch=08_val_loss=0.03.ckpt
 ```
 
-Each model and gender folder should contain exactly one model file. If multiple model files exist in one folder, BODIESReg stops and prints a clear error.
+For SMPL, open the extracted `smpl/models/` folder and copy the three `.pkl` files into `support_data/body_models/smpl/`; the other extracted SMPL folders are not needed. SMPL-H is accepted in either downloaded layout: the AMASS extended model uses `smplh/female/model.npz`, `smplh/male/model.npz`, and `smplh/neutral/model.npz`, while the 300-beta model uses flat `SMPLH_FEMALE.npz`, `SMPLH_MALE.npz`, and `SMPLH_NEUTRAL.npz`. For SMPL-X, copy the extracted `models/smplx/` folder so the final path is `support_data/body_models/smplx/`. For DMPLs, copy the downloaded `female/`, `male/`, and `neutral/` folders into `support_data/body_models/dmpls/`. No file renaming is needed.
+
+BODIESReg selects the file matching `MODEL_NAME` and `GENDER`. Do not mix both SMPL-H layouts for the same gender. If multiple files match the same model and gender, BODIESReg stops and prints a clear error.
+
+After copying support data, check the installation with:
+
+```bash
+python tests/check_support_data.py
+```
+
+The script reports which model families and genders are ready. Missing SMPL-H,
+SMPL-X, or DMPL files are fine if you do not plan to use them, but VPoser,
+MediaPipe, bundled JSON metadata, and at least one SMPL-family model are
+required.
+
+Advanced users can adjust shape-coefficient settings such as `num_betas` and
+`num_dmpls` in `utils_python/utils_config.py`; see
+[docs/user_manual.md](docs/user_manual.md#shape-and-dynamic-shape-settings).
 
 Multiple VPoser checkpoint files may remain in `snapshots/`; BODIESReg selects
 `V02_05_epoch=08_val_loss=0.03.ckpt` explicitly.

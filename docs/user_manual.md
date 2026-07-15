@@ -193,26 +193,30 @@ Model files are expected under:
 support_data/
 |-- body_models/
 |   |-- smpl/
-|   |   |-- neutral/
-|   |   |   `-- basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl
-|   |   |-- male/
-|   |   |   `-- basicmodel_m_lbs_10_207_0_v1.1.0.pkl
-|   |   `-- female/
-|   |       `-- basicmodel_f_lbs_10_207_0_v1.1.0.pkl
+|   |   |-- basicmodel_f_lbs_10_207_0_v1.1.0.pkl
+|   |   |-- basicmodel_m_lbs_10_207_0_v1.1.0.pkl
+|   |   `-- basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl
 |   |-- smplh/
-|   |   |-- neutral/
+|   |   |-- female/             # AMASS extended layout
 |   |   |   `-- model.npz
 |   |   |-- male/
 |   |   |   `-- model.npz
-|   |   `-- female/
-|   |       `-- model.npz
+|   |   |-- neutral/
+|   |   |   `-- model.npz
+|   |   |-- SMPLH_FEMALE.npz    # or 300-beta flat layout
+|   |   |-- SMPLH_MALE.npz
+|   |   `-- SMPLH_NEUTRAL.npz
 |   |-- smplx/
-|   |   |-- neutral/
-|   |   |   `-- model.npz
-|   |   |-- male/
-|   |   |   `-- model.npz
-|   |   `-- female/
-|   |       `-- model.npz
+|   |   |-- SMPLX_FEMALE.npz
+|   |   |-- SMPLX_MALE.npz
+|   |   `-- SMPLX_NEUTRAL.npz
+|   `-- dmpls/
+|       |-- neutral/
+|       |   `-- model.npz
+|       |-- male/
+|       |   `-- model.npz
+|       `-- female/
+|           `-- model.npz
 |-- pose_detector/
 |   `-- pose_landmarker_heavy.task
 |-- json_files/
@@ -225,6 +229,16 @@ support_data/
     `-- snapshots/
         `-- V02_05_epoch=08_val_loss=0.03.ckpt
 ```
+
+For SMPL, open the extracted `smpl/models/` folder and copy the three `.pkl`
+files into `support_data/body_models/smpl/`; the other extracted SMPL folders
+are not needed. SMPL-H is accepted in either downloaded layout: the AMASS
+extended model uses gender folders, while the 300-beta model uses flat
+`SMPLH_FEMALE.npz`, `SMPLH_MALE.npz`, and `SMPLH_NEUTRAL.npz`. Do not mix both
+SMPL-H layouts for the same gender. For SMPL-X, copy the extracted
+`models/smplx/` folder. For DMPLs, copy the downloaded `female/`, `male/`, and
+`neutral/` folders into `support_data/body_models/dmpls/`. No file renaming is
+needed.
 
 Extract the VPoser 2.0 archive directly into `support_data/vposer_v2_05/`.
 The archive may contain multiple checkpoint files. BODIESReg loads
@@ -240,6 +254,36 @@ zero. No AMASS motion sample is required. A user-provided `CUSTOM_PARAMETERS`
 file can override these defaults.
 
 If `CUSTOM_PARAMETERS` is used, tensor shapes are checked against the selected model before calling the body model. This catches common errors such as loading SMPL-H parameters with an SMPL-X model.
+
+### Shape And Dynamic Shape Settings
+
+Advanced users can change shape-coefficient settings in
+`utils_python/utils_config.py`:
+
+```python
+self.num_betas = 16
+self.num_dmpls = None
+```
+
+`num_betas` controls how many body-shape coefficients are passed to the selected
+SMPL-family model and optimized during registration. The intended default is
+`16`, which is conservative and works across the supported model families. Users
+can lower this value for a more constrained fit, or raise it up to the capacity
+of the downloaded model when more detailed shape variation is needed.
+
+The body model caps `num_betas` at the number of shape directions available in
+the downloaded file. For example, requesting `300` on a 16-beta SMPL-H model
+still uses 16 coefficients. To inspect the dimensions available in local model
+files, run:
+
+```bash
+python tests/inspect_parameter_dimensions.py
+```
+
+`num_dmpls` controls optional dynamic shape coefficients. The main BODIESReg
+pipeline leaves this as `None`, so DMPLs are disabled. Keep this default unless
+you intentionally add DMPL-based fitting or transfer for a compatible SMPL or
+SMPL-H workflow.
 
 ## Step 2: Unit Normalization And Alignment
 
@@ -1016,8 +1060,8 @@ BODIESREG_DEVICE=cpu BODIESREG_DISABLE_MPS=1 BODIESREG_THREAD_MODE=safe python s
 Missing model file:
 
 - check `support_data/body_models/`
-- make sure selected `MODEL_NAME` and `GENDER` match folder names
-- keep one model file per model/gender folder
+- make sure selected `MODEL_NAME` and `GENDER` match downloaded filenames
+- keep only one matching file for each model and gender
 
 Wrong saved parameters:
 

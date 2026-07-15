@@ -34,28 +34,54 @@ class BodyOutput:
 
 def resolve_body_model_file(support_dir, model_name, subject_gender):
     """Return unique body-model file for requested family and gender."""
+    model_name = model_name.lower()
+    subject_gender = subject_gender.lower()
     model_root = Path(support_dir) / "body_models" / model_name
-    candidates = (
-        model_root / subject_gender,
-        model_root / "models" / subject_gender,
-        model_root,
-    )
-    matches = []
-    for directory in candidates:
+
+    def model_files(directory):
         if not directory.is_dir():
-            continue
-        matches.extend(
+            return []
+        return [
             path
             for path in directory.iterdir()
             if not path.name.startswith(".") and path.suffix.lower() in {".npz", ".pkl"}
-        )
+        ]
+
+    def matches_gender(path):
+        name = path.name.lower()
+        if subject_gender == "female":
+            return "female" in name or "_f_" in name or name.startswith("basicmodel_f_")
+        if subject_gender == "male":
+            return (
+                ("male" in name and "female" not in name)
+                or "_m_" in name
+                or name.startswith("basicmodel_m_")
+            )
+        if subject_gender == "neutral":
+            return "neutral" in name
+        return subject_gender in name
+
+    matches = []
+    searched = [
+        model_root / subject_gender,
+        model_root / "models" / subject_gender,
+        model_root,
+    ]
+
+    for directory in searched[:2]:
+        matches.extend(model_files(directory))
+
+    flat_matches = [path for path in model_files(model_root) if matches_gender(path)]
+    if model_name == "smplx":
+        flat_matches = [path for path in flat_matches if path.suffix.lower() == ".npz"]
+    matches.extend(flat_matches)
     matches = sorted(set(matches))
 
     if not matches:
-        searched = "\n  ".join(path.as_posix() for path in candidates)
+        searched_paths = "\n  ".join(path.as_posix() for path in searched)
         raise FileNotFoundError(
             f"No .npz/.pkl body model found for {model_name}/{subject_gender}. "
-            f"Searched:\n  {searched}"
+            f"Searched:\n  {searched_paths}"
         )
     if len(matches) != 1:
         found = "\n  ".join(path.as_posix() for path in matches)

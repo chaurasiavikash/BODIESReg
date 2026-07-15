@@ -73,6 +73,12 @@ support_data/*
 !support_data/body_models/
 support_data/body_models/*
 !support_data/body_models/.gitkeep
+!support_data/body_models/smpl/
+support_data/body_models/smpl/*
+!support_data/body_models/smpl/.gitkeep
+!support_data/body_models/dmpls/
+support_data/body_models/dmpls/*
+!support_data/body_models/dmpls/.gitkeep
 !support_data/json_files/
 support_data/json_files/*
 !support_data/json_files/.gitkeep
