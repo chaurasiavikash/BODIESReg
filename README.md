@@ -597,10 +597,10 @@ See [docs/user_manual.md](docs/user_manual.md) for pipeline steps, settings, out
 
 BODIESReg was developed by Vikash Chaurasia at Delft University of Technology as part of the [BODIES lab](https://bodieslab.com/) and [Cognitive Robotics Lab](https://www.tudelft.nl/en/staff/j.m.prendergast/).
 
-For questions about the code, contact Vikash Chaurasia at `chaurasiavik@gmail.com`.
+For questions about the code, contact Vikash Chaurasia at `chaurasiavik@gmail.com` or `e.vanderkruk@tudelft.nl`.
 
 - Personal website: https://chaurasiavikash.github.io/
-- BODIESLab website: https://bodieslab.com/
+- BODIES Lab website: https://bodieslab.com/
 
 
 ## Acknowledgments
@@ -632,11 +632,14 @@ If you use BODIESReg in a publication, please cite the associated manuscript and
 The manuscript has been submitted to *Computers in Biology and Medicine*. Until publication details are available, use:
 
 ```bibtex
-@unpublished{chaurasia_bodiesreg_2026,
-  author = {Chaurasia, Vikash and {Cueto Fernandez}, Judit and Prendergast, Micah and van der Kruk, Eline},
-  title = {{BODIESReg}: An open-source pipeline for registering 3D body scans using pose-aligned initialization},
+@misc{chaurasia_bodiesreg_2026,
+  author = {Chaurasia, Vikash and {Cueto Fernandez}, Judit and Prendergast, Micah and {van der Kruk}, Eline},
+  title = {{BODIESReg}: An Open-Source Pipeline for Registering 3D Body Scans Using Pose-Aligned Initialization},
   year = {2026},
-  note = {Manuscript submitted to Computers in Biology and Medicine}
+  eprint = {2607.15463},
+  archivePrefix = {arXiv},
+  primaryClass = {q-bio.QM},
+  url = {https://arxiv.org/abs/2607.15463}
 }
 ``` 
 
