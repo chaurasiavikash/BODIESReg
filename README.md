@@ -418,7 +418,7 @@ adjusting the skeleton relative to that image.
 
 | Create Custom Pose | Create Custom Pose From Image |
 | --- | --- |
-| [![Create custom pose tutorial](docs/assets/images/thumb_create_custom_pose.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/create_custom_pose.mp4) | [![Create custom pose from image tutorial](docs/assets/images/thumb_create_custom_pose_image.jpg)](https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/create_custom_pose_image.mp4) |
+| <a href="https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/create_custom_pose.mp4"><img src="docs/assets/images/thumb_create_custom_pose.jpg" alt="Create custom pose tutorial" width="300"></a> | <a href="https://github.com/chaurasiavikash/BODIESReg/releases/download/v1.0.0/create_custom_pose_image.mp4"><img src="docs/assets/images/thumb_create_custom_pose_image.jpg" alt="Create custom pose from image tutorial" width="300"></a> |
 
 ## Runtime Settings
 
