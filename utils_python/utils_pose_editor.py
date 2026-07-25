@@ -25,6 +25,35 @@ import threading
 import gc
 from utils_python.utils_window_sizing import get_adaptive_figure_size
 
+
+def background_image_for_display(image, view):
+    """Return the background image as it should appear in a projection view."""
+    if view == 'xz':
+        return image
+    if view == 'yz':
+        return image
+    raise ValueError(f"Unknown background image view: {view}")
+
+
+def xz_display_x_from_model_x(x, camera_facing_front=False):
+    """Map model x to the displayed Front/XZ x coordinate."""
+    return -x if camera_facing_front else x
+
+
+def xz_model_x_from_display_x(x, camera_facing_front=False):
+    """Map displayed Front/XZ x back to the stored model x coordinate."""
+    return -x if camera_facing_front else x
+
+
+def background_view_name(view):
+    """Return the user-facing name for a projection background image."""
+    if view == 'xz':
+        return 'Front'
+    if view == 'yz':
+        return 'Side'
+    raise ValueError(f"Unknown background image view: {view}")
+
+
 class InteractiveJointEditor:
     """Interactive joint editor used before inverse-kinematics pose fitting."""
 
@@ -252,8 +281,8 @@ class InteractiveJointEditor:
         Args:
             point_cloud_vertices: Point cloud vertices as numpy array (N x 3)
             smpl_landmarks: Dictionary of SMPL landmarks
-            xz_image_path: Optional path to background image for XZ projection
-            yz_image_path: Optional path to background image for YZ projection
+            xz_image_path: Optional path to front background image for XZ projection
+            yz_image_path: Optional path to side background image for YZ projection
             confidence_threshold: Minimum confidence to display a landmark
             figsize: Figure size as tuple (width, height)
         """
@@ -421,17 +450,17 @@ class InteractiveJointEditor:
         if self.xz_image_path and os.path.exists(self.xz_image_path):
             try:
                 self.xz_image = plt.imread(self.xz_image_path)
-                print(f"Loaded XZ background image: {self.xz_image_path}")
+                print(f"Loaded Front background image: {self.xz_image_path}")
             except Exception as e:
-                print(f"Error loading XZ image: {e}")
+                print(f"Error loading Front image: {e}")
                 self.xz_image = None
         
         if self.yz_image_path and os.path.exists(self.yz_image_path):
             try:
                 self.yz_image = plt.imread(self.yz_image_path)
-                print(f"Loaded YZ background image: {self.yz_image_path}")
+                print(f"Loaded Side background image: {self.yz_image_path}")
             except Exception as e:
-                print(f"Error loading YZ image: {e}")
+                print(f"Error loading Side image: {e}")
                 self.yz_image = None
     def create_status_bar(self):
         """Create a professional status bar"""
@@ -515,16 +544,16 @@ class InteractiveJointEditor:
             'Light Theme', self.toggle_theme, 'default'
         )
 
-        # Load XZ Image button
+        # Load Front image button
         self.load_xz_img_btn, self.load_xz_img_btn_ax = self.create_styled_button(
             [button_start + (button_width + button_gap), row1_y, button_width, button_height],
-            'Load XZ', self.load_xz_background_image_dialog, 'default'
+            'Load Front', self.load_xz_background_image_dialog, 'default'
         )
 
-        # Load YZ Image button
+        # Load Side image button
         self.load_yz_img_btn, self.load_yz_img_btn_ax = self.create_styled_button(
             [button_start + 2*(button_width + button_gap), row1_y, button_width, button_height],
-            'Load YZ', self.load_yz_background_image_dialog, 'default'
+            'Load Side', self.load_yz_background_image_dialog, 'default'
         )
 
         # Image controls button
@@ -873,14 +902,10 @@ class InteractiveJointEditor:
 
     def _load_background_image_from_dialog(self, view):
         """Load a background image for the requested projection view."""
-        if view == 'xz':
-            title = "Select XZ (Side View) Background Image"
-        elif view == 'yz':
-            title = "Select YZ (Front View) Background Image"
-        else:
-            raise ValueError(f"Unknown background image view: {view}")
+        view_name = background_view_name(view)
+        title = f"Select {view_name} Background Image"
 
-        self.update_status(f"Opening {view.upper()} image file dialog...")
+        self.update_status(f"Opening {view_name} image file dialog...")
         image_path = self._ask_image_path(title)
         if not image_path:
             self.update_status("Image load cancelled")
@@ -889,8 +914,8 @@ class InteractiveJointEditor:
         try:
             image = plt.imread(image_path)
         except Exception as e:
-            print(f"Error loading {view.upper()} image: {e}")
-            self.update_status(f"Error loading {view.upper()} image")
+            print(f"Error loading {view_name} image: {e}")
+            self.update_status(f"Error loading {view_name} image")
             if view == 'xz':
                 self.xz_image = None
             else:
@@ -904,13 +929,31 @@ class InteractiveJointEditor:
             self.yz_image_path = image_path
             self.yz_image = image
 
-        print(f"Loaded {view.upper()} background image: {image_path}")
-        self.update_status(f"Loaded {view.upper()} background image")
+        print(f"Loaded {view_name} background image: {image_path}")
+        self.update_status(f"Loaded {view_name} background image")
         self.plot_data()
 
     def _has_background_image(self):
         """Return True when any projection has a loaded reference image."""
         return self.xz_image is not None or self.yz_image is not None
+
+    def _camera_facing_front_mode(self):
+        """Return True when the Front/XZ view should use camera-facing x display."""
+        return self.xz_image is not None
+
+    def _xz_display_x(self, x):
+        """Convert stored model x to displayed Front/XZ x."""
+        return xz_display_x_from_model_x(x, self._camera_facing_front_mode())
+
+    def _xz_model_x(self, x):
+        """Convert displayed Front/XZ x to stored model x."""
+        return xz_model_x_from_display_x(x, self._camera_facing_front_mode())
+
+    def _xz_display_xlim(self, xmin, xmax):
+        """Return Front/XZ x limits in display coordinates."""
+        x0 = self._xz_display_x(xmin)
+        x1 = self._xz_display_x(xmax)
+        return min(x0, x1), max(x0, x1)
 
     def _image_extent_for_axis(self, ax, scale, offset):
         """Return an image extent that fills the current projection window."""
@@ -954,7 +997,7 @@ class InteractiveJointEditor:
                 self.ax_xz, self.xz_img_scale, self.xz_img_offset
             )
             self.xz_img_box = self.ax_xz.imshow(
-                self.xz_image,
+                background_image_for_display(self.xz_image, 'xz'),
                 extent=extent,
                 origin='upper',
                 zorder=0
@@ -970,7 +1013,7 @@ class InteractiveJointEditor:
                 self.ax_yz, self.yz_img_scale, self.yz_img_offset
             )
             self.yz_img_box = self.ax_yz.imshow(
-                self.yz_image,
+                background_image_for_display(self.yz_image, 'yz'),
                 extent=extent,
                 origin='upper',
                 zorder=0
@@ -1109,7 +1152,8 @@ class InteractiveJointEditor:
 
         # --- 2D projection limits (tight to actual data) ---
         # XZ view: x on horizontal, z on vertical
-        self.ax_xz.set_xlim(xmin, xmax)
+        xz_xmin, xz_xmax = self._xz_display_xlim(xmin, xmax)
+        self.ax_xz.set_xlim(xz_xmin, xz_xmax)
         self.ax_xz.set_ylim(zmin, zmax)
 
         # YZ view: y on horizontal, z on vertical
@@ -1189,7 +1233,7 @@ class InteractiveJointEditor:
                     
                     # Draw XZ projection line
                     xz_line, = self.ax_xz.plot(
-                        [parent_point[0], child_point[0]],
+                        [self._xz_display_x(parent_point[0]), self._xz_display_x(child_point[0])],
                         [parent_point[2], child_point[2]],
                         c=line_color, linewidth=2, alpha=0.8
                     )
@@ -1239,9 +1283,10 @@ class InteractiveJointEditor:
 
             
             # XZ projection with glow
-            self.ax_xz.scatter(x, z, c=point_color, s=glow_size, alpha=0.3, edgecolors='none')
+            x_display = self._xz_display_x(x)
+            self.ax_xz.scatter(x_display, z, c=point_color, s=glow_size, alpha=0.3, edgecolors='none')
             xz_scatter = self.ax_xz.scatter(
-                x, z, c=point_color, s=point_size,
+                x_display, z, c=point_color, s=point_size,
                 alpha=0.9, edgecolors='white', linewidths=0.5,
                 picker=True, pickradius=5
             )
@@ -1270,7 +1315,7 @@ class InteractiveJointEditor:
             #     ha='center', va='center', color=self.get_text_color_for_theme(), weight='bold'
             # )
             xz_text = self.ax_xz.annotate(
-                f'{idx}', (x, z), fontsize=9,
+                f'{idx}', (x_display, z), fontsize=9,
                 xytext=(0, 0), textcoords='offset points',
                 ha='center', va='center', color="white", weight='bold'
             )
@@ -1521,7 +1566,7 @@ class InteractiveJointEditor:
             
             # Update the appropriate coordinate based on which view is active
             if event.inaxes == self.ax_xz:
-                x = event.xdata
+                x = self._xz_model_x(event.xdata)
                 z = event.ydata
             elif event.inaxes == self.ax_yz:
                 y = event.xdata
@@ -1686,7 +1731,7 @@ class InteractiveJointEditor:
                     )
 
                     xz_line, = self.ax_xz.plot(
-                        [parent_point[0], child_point[0]],
+                        [self._xz_display_x(parent_point[0]), self._xz_display_x(child_point[0])],
                         [parent_point[2], child_point[2]],
                         c=line_color, linewidth=2, alpha=0.8
                     )
@@ -1730,9 +1775,10 @@ class InteractiveJointEditor:
             self.ax_3d.text(joint_x, joint_y, joint_z, f'{joint_idx}', fontsize=9, color='white', weight='bold')
 
             # XZ projection with glow
-            self.ax_xz.scatter(joint_x, joint_z, c=joint_color, s=joint_glow_size, alpha=0.3, edgecolors='none')
+            joint_x_display = self._xz_display_x(joint_x)
+            self.ax_xz.scatter(joint_x_display, joint_z, c=joint_color, s=joint_glow_size, alpha=0.3, edgecolors='none')
             xz_scatter = self.ax_xz.scatter(
-                joint_x, joint_z, c=joint_color, s=joint_size,
+                joint_x_display, joint_z, c=joint_color, s=joint_size,
                 alpha=0.9, edgecolors='white', linewidths=0.5,
                 picker=True, pickradius=5
             )
@@ -1749,7 +1795,7 @@ class InteractiveJointEditor:
 
             # Add labels to projections
             xz_text = self.ax_xz.annotate(
-                f'{joint_idx}', (joint_x, joint_z), fontsize=9,
+                f'{joint_idx}', (joint_x_display, joint_z), fontsize=9,
                 xytext=(0, 0), textcoords='offset points',
                 ha='center', va='center', color='white', weight='bold'
             )
@@ -1881,7 +1927,7 @@ class InteractiveJointEditor:
         - Use 'Trans X+/X-', 'Trans Y+/Y-', 'Trans Z+/Z-' buttons to translate all joints
 
         Background Image Controls:
-        - Double-click on XZ or YZ view to load a background image
+        - Double-click on Front/XZ or Side/YZ view to load a background image
         - Middle-click and drag to move a background image
         - Use 'Image Controls' button to show/hide scaling and offset sliders
         - Sliders automatically hide after 5 seconds of inactivity
@@ -1889,7 +1935,7 @@ class InteractiveJointEditor:
         Buttons:
         - Reset: Restore original joint positions
         - Light/Dark Theme: Toggle between light and dark interface themes
-        - Load XZ/YZ Image: Load background images for reference
+        - Load Front/Side Image: Load background images for reference
         - Image Controls: Show/hide image adjustment controls
         - Done: Finish editing and return the modified joints
         - Help: Show this help information
@@ -2047,8 +2093,8 @@ def edit_smpl_joints(point_cloud_vertices=None, downsampling=None, smpl_landmark
     Args:
         point_cloud_vertices: Point cloud vertices as numpy array (N x 3)
         smpl_landmarks: Dictionary of SMPL landmarks
-        xz_image_path: Optional path to background image for XZ projection (side view)
-        yz_image_path: Optional path to background image for YZ projection (front view)
+        xz_image_path: Optional path to front background image for XZ projection
+        yz_image_path: Optional path to side background image for YZ projection
         confidence_threshold: Minimum confidence to display a landmark
         figsize: Figure size as tuple (width, height)
     
